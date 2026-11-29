@@ -1517,7 +1517,9 @@ fn symbols_disable_without_selection_and_explain_availability_on_home() {
 #[test]
 fn new_from_template_menu_groups_every_template_by_its_category() {
     use thinoda_core::templates::{TEMPLATES, TemplateCategory};
-    let mut h = harness(ThinodaApp::headless());
+    let mut app = ThinodaApp::headless();
+    app.settings.enable_software_board_features = true;
+    let mut h = harness(app);
     for category in TemplateCategory::ALL {
         h.get_by_role_and_label(Role::Button, thinoda_app::i18n::t("Main Menu"))
             .click();
@@ -1641,6 +1643,7 @@ fn template_sections_navigate_with_keyboard_and_return_without_changing_maps() {
     use thinoda_core::templates::{TEMPLATES, TemplateCategory};
     for width in [480.0, 1280.0] {
         let mut app = ThinodaApp::headless();
+        app.settings.enable_software_board_features = true;
         let source = app.doc().unwrap().doc.workbook().clone();
         app.exec(&egui::Context::default(), Cmd::Home);
         let mut h = Harness::builder()
@@ -1712,6 +1715,7 @@ fn every_template_is_created_from_the_preview_and_recents_survive_restart() {
         &[],
     );
     app.settings.reuse_last_theme = true;
+    app.settings.enable_software_board_features = true;
     app.settings.default_theme = "ocean".into();
     app.settings.reuse_last_structure = true;
     app.settings.default_structure = thinoda_core::Structure::FishboneLeft.xmind_class().into();
@@ -1853,6 +1857,7 @@ fn boards_category_lists_board_templates_and_creates_a_hidden_root_board() {
 fn home_templates_wrap_within_the_window() {
     for width in [480.0, 800.0, 1280.0, 2400.0] {
         let mut app = ThinodaApp::headless();
+        app.settings.enable_software_board_features = true;
         app.active = app.docs.len();
         let mut h = Harness::builder()
             .with_size(egui::vec2(width, 1600.0))
