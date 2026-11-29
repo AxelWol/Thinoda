@@ -110,6 +110,10 @@ impl ThinodaApp {
     pub fn file_menu_entries(&self) -> Vec<MenuEntry> {
         let templates = templates::TemplateCategory::ALL
             .iter()
+            .filter(|category| {
+                **category != templates::TemplateCategory::Software
+                    || self.settings.enable_software_board_features
+            })
             .map(|category| {
                 submenu(
                     category.label(),
@@ -395,6 +399,35 @@ mod tests {
                 .any(|(command, _)| matches!(command, Cmd::BoardTool(_))),
             "the first-level Board menu keeps its existing tool commands"
         );
+    }
+
+    #[test]
+    fn software_templates_are_hidden_from_the_file_menu_until_enabled() {
+        let mut app = ThinodaApp::headless();
+        let contains_software_category = |entries: Vec<MenuEntry>| {
+            entries
+                .into_iter()
+                .find_map(|entry| match entry {
+                    MenuEntry::Submenu { label, entries } if label == "New from Template…" => {
+                        Some(entries)
+                    }
+                    _ => None,
+                })
+                .expect("template submenu")
+                .iter()
+                .any(|entry| {
+                    matches!(entry, MenuEntry::Submenu { label, .. } if label == "Software")
+                })
+        };
+        assert!(!contains_software_category(app.file_menu_entries()));
+        let original = app.doc().map(|doc| doc.doc.workbook().clone());
+        app.exec(
+            &egui::Context::default(),
+            Cmd::NewFromTemplate("software-handoff"),
+        );
+        assert_eq!(app.doc().map(|doc| doc.doc.workbook().clone()), original);
+        app.settings.enable_software_board_features = true;
+        assert!(contains_software_category(app.file_menu_entries()));
     }
 
     #[test]

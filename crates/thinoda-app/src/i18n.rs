@@ -2732,6 +2732,18 @@ const DE: &[(&str, &str)] = &[
         "Show topic add buttons",
         "Thema-hinzufügen-Buttons anzeigen",
     ),
+    (
+        "Enable software board features",
+        "Software-Board-Funktionen aktivieren",
+    ),
+    (
+        "Shows software templates and socio-technical attributes.",
+        "Zeigt Softwarevorlagen und soziotechnische Attribute.",
+    ),
+    (
+        "Software board features are disabled in Settings.",
+        "Software-Board-Funktionen sind in den Einstellungen deaktiviert.",
+    ),
     ("Initial canvas zoom", "Anfänglicher Map-Zoom"),
     (
         "Applies to new and newly opened maps, not current views.",

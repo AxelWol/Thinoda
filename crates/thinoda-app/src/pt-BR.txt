@@ -569,6 +569,9 @@ Download requested. Check browser downloads; the original recovery data was kept
 Autosaved|Salvo automaticamente
 Autosave|Salvamento automático
 Autosave interval (s)|Intervalo de salvamento automático (s)
+Enable software board features|Ativar recursos de quadros de software
+Shows software templates and socio-technical attributes.|Exibe modelos de software e atributos sociotécnicos.
+Software board features are disabled in Settings.|Os recursos de quadros de software estão desativados em Configurações.
 Pick a target topic, or click blank space to create a connected floating topic|Escolha um tópico de destino ou clique em um espaço vazio para criar um tópico flutuante conectado
 Thinoda logo|Logotipo do Thinoda
 A fast, open mind mapping app.|Um aplicativo rápido e aberto de mapas mentais.

@@ -139,6 +139,12 @@ fn settings_defaults_and_empty_toml() {
     assert_eq!(toml::from_str::<Settings>("").unwrap(), defaults);
     assert_eq!(defaults.theme, ThemeMode::System);
     assert_eq!(defaults.language, Language::Auto);
+    assert!(!defaults.enable_software_board_features);
+    assert!(
+        toml::from_str::<Settings>("enable_software_board_features = true")
+            .unwrap()
+            .enable_software_board_features
+    );
     assert!(defaults.autosave && defaults.backup_on_save);
     assert!(!defaults.label_auto_sort);
     assert!(defaults.default_cjk_font.is_none());

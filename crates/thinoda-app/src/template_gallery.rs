@@ -238,11 +238,13 @@ pub(crate) fn show(
     category: Option<TemplateCategory>,
     choice: &mut Option<&'static str>,
     recent: &[String],
+    software_enabled: bool,
 ) -> Option<GalleryAction> {
     let mut action = None;
     let recent: Vec<_> = recent
         .iter()
         .filter_map(|id| templates::TEMPLATES.iter().find(|info| info.id == id))
+        .filter(|info| software_enabled || info.category != TemplateCategory::Software)
         .filter(|info| category.is_none_or(|category| category == info.category))
         .take(8)
         .collect();
@@ -257,6 +259,9 @@ pub(crate) fn show(
         ui.add_space(16.0);
     }
     for group in TemplateCategory::ALL {
+        if group == TemplateCategory::Software && !software_enabled {
+            continue;
+        }
         if category.is_some_and(|category| category != group) {
             continue;
         }
@@ -401,7 +406,7 @@ mod tests {
     fn only_visible_previews_are_resolved_and_scrolling_builds_new_ones() {
         let ctx = egui::Context::default();
         let mut choice = None;
-        let mut render = |category, offset, recent: &[String]| {
+        let mut render = |category, offset, recent: &[String], software_enabled| {
             SAMPLE_REQUESTS.with(|requests| requests.borrow_mut().clear());
             let mut max_offset = 0.0_f32;
             let mut output = ctx.run_ui(
@@ -415,7 +420,7 @@ mod tests {
                         .max_height(280.0)
                         .vertical_scroll_offset(offset)
                         .show(ui, |ui| {
-                            show(ui, category, &mut choice, recent);
+                            show(ui, category, &mut choice, recent, software_enabled);
                         });
                     max_offset = (scroll.content_size.y - scroll.inner_rect.height()).max(0.0);
                 },
@@ -426,7 +431,7 @@ mod tests {
                 max_offset,
             )
         };
-        let (initial, _) = render(None, 0.0, &[]);
+        let (initial, _) = render(None, 0.0, &[], true);
         assert!(!initial.is_empty());
         assert!(initial.len() < templates::TEMPLATES.len());
         assert!(!initial.contains(&"meeting-board"));
@@ -440,23 +445,27 @@ mod tests {
         );
 
         let recent = ["meeting-board".to_owned()];
-        let (with_recent, _) = render(None, 0.0, &recent);
+        let (with_recent, _) = render(None, 0.0, &recent, true);
         assert!(with_recent.contains(&"meeting-board"));
 
-        let (boards, max_offset) = render(Some(TemplateCategory::Boards), 0.0, &[]);
+        let (boards, max_offset) = render(Some(TemplateCategory::Boards), 0.0, &[], true);
         assert!(boards.contains(&"blank-canvas"));
         assert!(!boards.contains(&"meeting-board"));
-        let (bottom, _) = render(Some(TemplateCategory::Boards), max_offset, &[]);
+        let (bottom, _) = render(Some(TemplateCategory::Boards), max_offset, &[], true);
         let last_board = templates::TEMPLATES
             .iter()
             .rev()
             .find(|info| info.category == TemplateCategory::Boards)
             .unwrap();
         assert!(bottom.contains(&last_board.id), "{bottom:?}");
-        let (software, _) = render(Some(TemplateCategory::Software), 0.0, &[]);
+        let (software, _) = render(Some(TemplateCategory::Software), 0.0, &[], true);
         for id in ["software-handoff", "software-approval", "software-incident"] {
             assert!(software.contains(&id), "{id}: {software:?}");
         }
+        let (disabled, _) = render(None, 0.0, &["software-handoff".to_owned()], false);
+        assert!(!disabled.iter().any(|id| id.starts_with("software-")));
+        let (disabled_category, _) = render(Some(TemplateCategory::Software), 0.0, &[], false);
+        assert!(disabled_category.is_empty());
     }
 
     #[test]

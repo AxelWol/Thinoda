@@ -1109,11 +1109,18 @@ impl ThinodaApp {
                 self.new_doc(workbook);
             }
             Cmd::NewFromTemplate(id) => {
-                if !templates::TEMPLATES
+                let Some(template) = templates::TEMPLATES
                     .iter()
-                    .any(|template| template.id == id)
-                {
+                    .find(|template| template.id == id)
+                else {
                     self.toasts.error(t("Unknown template"));
+                    return;
+                };
+                if template.category == templates::TemplateCategory::Software
+                    && !self.settings.enable_software_board_features
+                {
+                    self.toasts
+                        .warning(t("Software board features are disabled in Settings."));
                     return;
                 }
                 self.new_doc(templates::instantiate_localized(id, &|s| t(s).to_owned()));
