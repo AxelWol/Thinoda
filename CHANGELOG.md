@@ -39,6 +39,13 @@ while the version is `0.x`, breaking changes bump the minor version). See
 - Dismissible update notices in all ten languages and light/dark mode,
   bounded networking/backoff, lifecycle tests and updated privacy documentation.
 
+## [0.32.0](https://github.com/AxelWol/Thinoda/compare/v0.31.0...v0.32.0) (2026-11-30)
+
+
+### Features
+
+* gate experimental software board features ([42a10cd](https://github.com/AxelWol/Thinoda/commit/42a10cd6e27085221f4b9cc49580e92b3ea0e847))
+
 ## [0.31.0](https://github.com/AxelWol/Thinoda/compare/v0.30.0...v0.31.0) (2026-11-25)
 
 
