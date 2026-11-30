@@ -27,7 +27,7 @@ async function createSankey(page: Page, index: number) {
     await frames(page);
     for (const position of [
         { x: 220, y: 128 }, // category filter
-        { x: 220, y: 268 }, // Sankey diagrams (after Software)
+        { x: 220, y: 246 }, // Sankey diagrams (Software is disabled by default)
         { x: 115 + index * 175, y: 252 }, // six original starters
         { x: 67, y: 722 }, // Create
     ]) {

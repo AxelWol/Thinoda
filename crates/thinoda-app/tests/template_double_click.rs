@@ -35,6 +35,7 @@ fn double_click_creates_each_template_once_and_preserves_unsaved_maps_in_both_la
                 Settings {
                     language,
                     theme,
+                    enable_software_board_features: true,
                     ..Default::default()
                 },
                 Services::default(),

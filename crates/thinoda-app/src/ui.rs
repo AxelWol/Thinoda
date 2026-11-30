@@ -6527,6 +6527,12 @@ impl ThinodaApp {
     fn home(&mut self, ui: &mut Ui) {
         let mut cmd = None;
         let p = Palette::of_ui(ui);
+        if !self.settings.enable_software_board_features
+            && self.template_category == Some(templates::TemplateCategory::Software)
+        {
+            self.template_category = None;
+            self.template_choice = None;
+        }
         egui::Frame::new()
             .fill(p.bg)
             .inner_margin(Margin::same(32))
@@ -6544,6 +6550,11 @@ impl ThinodaApp {
                         .show_ui(ui, |ui| {
                             ui.selectable_value(&mut self.template_category, None, t("All"));
                             for category in templates::TemplateCategory::ALL {
+                                if category == templates::TemplateCategory::Software
+                                    && !self.settings.enable_software_board_features
+                                {
+                                    continue;
+                                }
                                 ui.selectable_value(
                                     &mut self.template_category,
                                     Some(category),
@@ -6615,6 +6626,7 @@ impl ThinodaApp {
                             self.template_category,
                             &mut self.template_choice,
                             &self.settings.recent_templates,
+                            self.settings.enable_software_board_features,
                         ) {
                             match action {
                                 crate::template_gallery::GalleryAction::Navigate(category) => {
@@ -10226,6 +10238,17 @@ impl ThinodaApp {
                                 t("Show topic add buttons"),
                             )
                         });
+                        widgets::property_field(ui, t("Enable software board features"), |ui| {
+                            widgets::toggle(
+                                ui,
+                                &mut self.settings.enable_software_board_features,
+                                t("Enable software board features"),
+                            )
+                        });
+                        widgets::caption(
+                            ui,
+                            t("Shows software templates and socio-technical attributes."),
+                        );
                         widgets::property_field(ui, t("Initial canvas zoom"), |ui| {
                             ui.add(
                                 egui::Slider::new(

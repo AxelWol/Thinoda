@@ -2604,6 +2604,9 @@ impl ThinodaApp {
     }
 
     pub(crate) fn board_semantic_properties(&mut self, ui: &mut Ui) -> bool {
+        if !self.settings.enable_software_board_features {
+            return false;
+        }
         let Some(doc) = self.doc() else { return false };
         if doc.view.board_selection.len() != 1 || !doc.view.selection.is_empty() {
             widgets::caption(ui, t("Select one board object to edit its meaning."));
@@ -9423,8 +9426,26 @@ mod tests {
     }
 
     #[test]
+    fn semantic_properties_are_hidden_when_software_features_are_disabled() {
+        let app = ThinodaApp::headless();
+        let mut displayed = true;
+        let mut harness = Harness::builder()
+            .with_size(vec2(500.0, 600.0))
+            .build_ui_state(
+                |ui, app: &mut ThinodaApp| {
+                    displayed = app.board_semantic_properties(ui);
+                },
+                app,
+            );
+        harness.run_steps(2);
+        drop(harness);
+        assert!(!displayed);
+    }
+
+    #[test]
     fn semantic_properties_bind_a_selected_shape_as_a_participant() {
         let mut app = ThinodaApp::headless();
+        app.settings.enable_software_board_features = true;
         let object = app
             .doc_mut()
             .unwrap()
@@ -9548,6 +9569,7 @@ mod tests {
     #[test]
     fn semantic_properties_add_and_remove_entity_relationships() {
         let mut app = ThinodaApp::headless();
+        app.settings.enable_software_board_features = true;
         let (participant_object, role_object, approver_id) = app
             .doc_mut()
             .unwrap()
@@ -9686,6 +9708,7 @@ mod tests {
     #[test]
     fn semantic_properties_add_accountability_relationships() {
         let mut app = ThinodaApp::headless();
+        app.settings.enable_software_board_features = true;
         let process_object = app
             .doc_mut()
             .unwrap()
@@ -9785,6 +9808,7 @@ mod tests {
     #[test]
     fn semantic_properties_show_diagnostics_for_the_selected_entity() {
         let mut app = ThinodaApp::headless();
+        app.settings.enable_software_board_features = true;
         let step_object = app
             .doc_mut()
             .unwrap()
@@ -9880,6 +9904,7 @@ mod tests {
     #[test]
     fn semantic_properties_bind_a_selected_connector_as_sequence() {
         let mut app = ThinodaApp::headless();
+        app.settings.enable_software_board_features = true;
         let (process, first_step, second_step, connector) = app
             .doc_mut()
             .unwrap()
