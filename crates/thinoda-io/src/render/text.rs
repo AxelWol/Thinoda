@@ -169,7 +169,7 @@ impl TextMeasure for ExportText {
             ..Default::default()
         };
         wrap(text, size, style.strong, width, family, &options)
-            .map(|block| block.size)
+            .map(|block| Vec2::new(block.size.x, size * ApproxMeasure::LINE_HEIGHT))
             .unwrap_or_else(|_| ApproxMeasure.measure(text, size, style.strong, width))
     }
 }
@@ -274,5 +274,44 @@ mod tests {
         assert_eq!(layout.lines.len(), 1);
         assert_eq!(layout.links.len(), 1);
         assert!(layout.size.x > 0.0 && layout.size.y > 0.0);
+    }
+
+    #[test]
+    fn wrapped_export_layout_matches_shared_fixture_breaks_and_baselines() {
+        let sheet = Sheet::new("Export", "Root");
+        let export = ExportText::new(&sheet, false, crate::fonts::database()).unwrap();
+        let doc = markup::parse(
+            "alpha **bravo** charlie delta echo foxtrot golf hotel india juliet",
+            MarkupProfile::Inline,
+        );
+        let layout = doc.shape(&export, 14.0, 224.0);
+        let line_text = layout
+            .lines
+            .iter()
+            .map(|line| {
+                line.runs
+                    .iter()
+                    .map(|run| run.text.as_str())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            line_text,
+            [
+                "alpha bravo charlie delta echo ",
+                "foxtrot golf hotel india juliet"
+            ]
+        );
+
+        let shared = doc.shape(&ApproxMeasure, 14.0, 224.0);
+        assert_eq!(layout.lines.len(), shared.lines.len());
+        for (export_line, shared_line) in layout.lines.iter().zip(&shared.lines) {
+            assert!(
+                (export_line.baseline - shared_line.baseline).abs() <= 2.0,
+                "export/shared baseline difference exceeds 2 pt: {} vs {}",
+                export_line.baseline,
+                shared_line.baseline
+            );
+        }
     }
 }

@@ -95,4 +95,50 @@ mod tests {
         assert_eq!(export.links.len(), 1);
         assert_eq!(canvas.links[0].destination, export.links[0].destination);
     }
+
+    #[test]
+    fn wrapped_canvas_and_shared_export_layout_have_matching_baselines() {
+        let doc = markup::parse(
+            "alpha **bravo** charlie delta echo foxtrot golf hotel india juliet",
+            MarkupProfile::Inline,
+        );
+        let ctx = Context::default();
+        let mut canvas = None;
+        let mut shared_export = None;
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            canvas = Some(doc.shape(&EguiMeasure::new(ui.ctx()), 14.0, 224.0));
+            shared_export = Some(doc.shape(&ApproxMeasure, 14.0, 224.0));
+        });
+        output.textures_delta.clear();
+        let canvas = canvas.unwrap();
+        let shared_export = shared_export.unwrap();
+        let line_text = |layout: &thinoda_core::MarkupLayout| {
+            layout
+                .lines
+                .iter()
+                .map(|line| {
+                    line.runs
+                        .iter()
+                        .map(|run| run.text.as_str())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+        };
+        let expected = vec![
+            "alpha bravo charlie delta echo ".to_owned(),
+            "foxtrot golf hotel india juliet".to_owned(),
+        ];
+        assert_eq!(line_text(&canvas), expected);
+        assert_eq!(line_text(&shared_export), expected);
+        assert_eq!(canvas.lines.len(), 2, "fixture must exercise wrapping");
+        assert_eq!(canvas.lines.len(), shared_export.lines.len());
+        for (canvas_line, export_line) in canvas.lines.iter().zip(&shared_export.lines) {
+            assert!(
+                (canvas_line.baseline - export_line.baseline).abs() <= 2.0,
+                "baseline difference exceeds 2 pt: {} vs {}",
+                canvas_line.baseline,
+                export_line.baseline
+            );
+        }
+    }
 }
