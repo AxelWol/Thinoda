@@ -47,6 +47,7 @@ fn smart_object_clipboard_copies_table_and_remaps_all_stable_ids() {
     });
     let object_id = source.add_smart_object(object, table).unwrap();
     let payload = copy(&source, &[], &[object_id]);
+    assert_eq!(payload.text, "Revenue\n12.5");
     let encoded = encode_board_payload(&payload).unwrap();
     assert!(encoded.starts_with(SMART_OBJECT_BOARD_PREFIX));
     let decoded = decode_board_payload(&encoded).unwrap();

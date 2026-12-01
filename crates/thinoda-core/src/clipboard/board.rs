@@ -1329,6 +1329,16 @@ fn plain_text(
     roots: &[TopicId],
     objects: &[crate::board::CanvasObject],
 ) -> Result<String, String> {
+    if roots.is_empty()
+        && let [object] = objects
+        && let Some(smart) = &object.smart
+    {
+        let Some(DataTableRecord::Typed(table)) = sheet.data_tables.get(&smart.table) else {
+            return Err("unsupported Smart Object table cannot be copied as plain text".into());
+        };
+        return Ok(data_table_to_tsv(table));
+    }
+
     fn append(text: &mut String, title: &str, depth: usize) -> Result<(), String> {
         if text
             .len()
@@ -1365,6 +1375,67 @@ fn plain_text(
         text = "[Board selection]\n".into();
     }
     Ok(text)
+}
+
+fn data_table_to_tsv(table: &crate::data_table::DataTable) -> String {
+    fn escape(value: &str) -> String {
+        if value
+            .chars()
+            .any(|character| matches!(character, '\t' | '\n' | '\r' | '"'))
+        {
+            format!("\"{}\"", value.replace('"', "\"\""))
+        } else {
+            value.to_owned()
+        }
+    }
+
+    fn cell_text(cell: &crate::data_table::Cell) -> String {
+        use crate::data_table::Cell;
+        match cell {
+            Cell::Empty => String::new(),
+            Cell::Text(value) | Cell::Link(value) => value.clone(),
+            Cell::Number(value) => value.to_string(),
+            Cell::Date(value) => value.to_string(),
+            Cell::DateTime(value) => {
+                let mut text = format!(
+                    "{}T{:02}:{:02}:{:02}",
+                    value.date, value.hour, value.minute, value.second
+                );
+                if let Some(offset) = value.offset_minutes {
+                    if value.unknown_offset {
+                        text.push_str("-00:00");
+                    } else if offset == 0 {
+                        text.push('Z');
+                    } else {
+                        let sign = if offset < 0 { '-' } else { '+' };
+                        let minutes = i32::from(offset).abs();
+                        text.push_str(&format!("{sign}{:02}:{:02}", minutes / 60, minutes % 60));
+                    }
+                }
+                text
+            }
+            Cell::Boolean(value) => value.to_string(),
+            Cell::Invalid { raw, .. } => raw.clone(),
+        }
+    }
+
+    let mut lines = Vec::with_capacity(table.rows.len() + 1);
+    lines.push(
+        table
+            .columns
+            .iter()
+            .map(|column| escape(&column.name))
+            .collect::<Vec<_>>()
+            .join("\t"),
+    );
+    lines.extend(table.rows.iter().map(|row| {
+        row.cells
+            .iter()
+            .map(|cell| escape(&cell_text(cell)))
+            .collect::<Vec<_>>()
+            .join("\t")
+    }));
+    lines.join("\n")
 }
 
 /// Pastes legacy subtrees or parsed OS text as floating roots.

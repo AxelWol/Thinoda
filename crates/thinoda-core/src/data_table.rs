@@ -371,6 +371,153 @@ pub enum InvalidReason {
     Unsupported,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum NumberParse {
+    Value(f64),
+    Ambiguous { canonical: f64, locale: f64 },
+}
+
+/// Parses canonical or locale-formatted numbers without guessing when both
+/// interpretations are valid but different.
+pub fn parse_number_text(
+    raw: &str,
+    decimal_separator: char,
+    grouping_separator: Option<char>,
+) -> Result<NumberParse, String> {
+    if decimal_separator.is_ascii_digit()
+        || decimal_separator == '+'
+        || decimal_separator == '-'
+        || grouping_separator.is_some_and(|separator| {
+            separator.is_ascii_digit()
+                || separator == decimal_separator
+                || matches!(separator, '+' | '-')
+        })
+    {
+        return Err("invalid numeric separators".into());
+    }
+
+    let canonical = parse_canonical_number(raw);
+    let locale = parse_locale_number(raw, decimal_separator, grouping_separator);
+    match (canonical, locale) {
+        (Some(canonical), Some(locale)) if canonical != locale => {
+            Ok(NumberParse::Ambiguous { canonical, locale })
+        }
+        (Some(value), _) | (_, Some(value)) => Ok(NumberParse::Value(value)),
+        (None, None) => Err("invalid number".into()),
+    }
+}
+
+fn parse_canonical_number(raw: &str) -> Option<f64> {
+    let (mantissa, exponent) = raw
+        .split_once(['e', 'E'])
+        .map_or((raw, None), |(mantissa, exponent)| {
+            (mantissa, Some(exponent))
+        });
+    if exponent.is_some_and(|exponent| {
+        exponent.is_empty()
+            || !exponent
+                .strip_prefix(['+', '-'])
+                .unwrap_or(exponent)
+                .bytes()
+                .all(|byte| byte.is_ascii_digit())
+    }) {
+        return None;
+    }
+    let unsigned = mantissa.strip_prefix(['+', '-']).unwrap_or(mantissa);
+    let mut parts = unsigned.split('.');
+    let integer = parts.next()?;
+    let fraction = parts.next();
+    if parts.next().is_some()
+        || integer.is_empty()
+        || !integer.bytes().all(|byte| byte.is_ascii_digit())
+        || fraction.is_some_and(|digits| {
+            digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit())
+        })
+    {
+        return None;
+    }
+    finite_number(raw)
+}
+
+fn parse_locale_number(
+    raw: &str,
+    decimal_separator: char,
+    grouping_separator: Option<char>,
+) -> Option<f64> {
+    let (mantissa, exponent) = raw
+        .split_once(['e', 'E'])
+        .map_or((raw, None), |(mantissa, exponent)| {
+            (mantissa, Some(exponent))
+        });
+    if exponent.is_some_and(|exponent| {
+        exponent.is_empty()
+            || !exponent
+                .strip_prefix(['+', '-'])
+                .unwrap_or(exponent)
+                .bytes()
+                .all(|byte| byte.is_ascii_digit())
+    }) {
+        return None;
+    }
+    let (sign, unsigned) = if let Some(value) = mantissa.strip_prefix('-') {
+        ("-", value)
+    } else if let Some(value) = mantissa.strip_prefix('+') {
+        ("+", value)
+    } else {
+        ("", mantissa)
+    };
+    let mut parts = unsigned.split(decimal_separator);
+    let integer = parts.next()?;
+    let fraction = parts.next();
+    if parts.next().is_some()
+        || integer.is_empty()
+        || fraction.is_some_and(|digits| {
+            digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit())
+        })
+    {
+        return None;
+    }
+    let normalized_integer = if let Some(grouping) = grouping_separator {
+        if integer.contains(grouping) {
+            let groups: Vec<_> = integer.split(grouping).collect();
+            if groups.first()?.is_empty()
+                || groups.first()?.len() > 3
+                || !groups.first()?.bytes().all(|byte| byte.is_ascii_digit())
+                || groups.iter().skip(1).any(|group| {
+                    group.len() != 3 || !group.bytes().all(|byte| byte.is_ascii_digit())
+                })
+            {
+                return None;
+            }
+            groups.concat()
+        } else {
+            if !integer.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            integer.to_owned()
+        }
+    } else {
+        if !integer.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        integer.to_owned()
+    };
+    let mut normalized = format!("{sign}{normalized_integer}");
+    if let Some(fraction) = fraction {
+        normalized.push('.');
+        normalized.push_str(fraction);
+    }
+    if let Some(exponent) = exponent {
+        normalized.push('e');
+        normalized.push_str(exponent);
+    }
+    finite_number(&normalized)
+}
+
+fn finite_number(raw: &str) -> Option<f64> {
+    raw.parse::<f64>().ok().filter(|value| value.is_finite())
+}
+
 /// Lossless UTF-8 source for one JSON value, stored as a JSON string so serde
 /// round trips do not normalize unknown keys, number lexemes, or whitespace.
 ///
@@ -639,6 +786,27 @@ mod tests {
             vec![Cell::Text("sample".into()), Cell::Number(3.5)],
         )];
         table
+    }
+
+    #[test]
+    fn number_parser_requires_a_choice_for_ambiguous_canonical_and_locale_values() {
+        assert_eq!(
+            parse_number_text("1.234,5", ',', Some('.')).unwrap(),
+            NumberParse::Value(1234.5)
+        );
+        assert_eq!(
+            parse_number_text("1.234", ',', Some('.')).unwrap(),
+            NumberParse::Ambiguous {
+                canonical: 1.234,
+                locale: 1234.0,
+            }
+        );
+        assert_eq!(
+            parse_number_text("1,234", '.', Some(',')).unwrap(),
+            NumberParse::Value(1234.0)
+        );
+        assert!(parse_number_text("12,34,567", '.', Some(',')).is_err());
+        assert!(parse_number_text("1e9999", '.', Some(',')).is_err());
     }
 
     #[test]
