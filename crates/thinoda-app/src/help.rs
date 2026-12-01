@@ -17,6 +17,7 @@ struct Page {
 pub(crate) const BOARD_INK_GUIDE: &str = "Pen and Highlighter draw freehand. Adjust Ink color, Ink width and Opacity, or Eraser radius for erasing; settings are captured when each gesture begins.";
 pub(crate) const BOARD_TOOLS_GUIDE: &str = "Object eraser removes whole ink strokes; Pixel eraser removes parts of strokes. Lasso selects topics and objects. Image card opens a local PNG/JPEG picker.";
 pub(crate) const BOARD_DUPLICATION_GUIDE: &str = "On boards, Alt-drag or Alt+arrow duplicates movable items (Shift makes arrow steps larger). Ctrl+Alt+Left/Right rotates by 1° (Shift: 15°); use Command+Option on macOS. Locked items and groups cannot be duplicated by these gestures.";
+pub(crate) const BOARD_MATRIX_GUIDE: &str = "Edit > Arrange > Distribute as Matrix places two or more selected floating topics, cards, shapes or groups in a grid. Rows First keeps vertical order, Columns First keeps horizontal order and Auto makes a near-square grid. Move an item and distribute again to reassign it; locked items stay in place.";
 pub(crate) const BOARD_TOOLBAR_FALLBACK_GUIDE: &str =
     "If the selected-topic toolbar cannot fit, use the main menu or the topic's context menu.";
 
@@ -35,11 +36,14 @@ const PAGES: &[Page] = &[
             "Moodboard has six independent image cards and an ideas note. Select a card and choose Local Image to add a picture; cards do not arrange themselves automatically.",
             "User Journey Map has three visual stages for actions, feelings and opportunities. Frames are visual guides: moving a frame does not move notes, and moving a note does not assign a stage.",
             "Use the board toolbar to add sticky notes, text cards, shapes, connectors and frames. Use the select tool to move items and the hand tool to pan. The Board menu includes grouping, locking, grid and minimap options.",
+            "On a board, Insert > Smart Objects adds a chart or data-bound timeline. Select it and choose Edit data to change its table, bindings and rows/columns; the preview updates in the draft and Apply commits one undoable edit.",
+            "Smart Object tables accept typed text, numbers, dates, date-times, booleans and links. Copy and paste TSV ranges; ambiguous numbers ask whether to use the interface locale or canonical decimal notation. Unsupported or invalid values stay visible for correction.",
             BOARD_TOOLBAR_FALLBACK_GUIDE,
             BOARD_INK_GUIDE,
             BOARD_TOOLS_GUIDE,
             BOARD_DUPLICATION_GUIDE,
             "Select a table cell to show its table handles: + inserts a row below or a column to the right, the row and column handles resize by dragging or with the arrow keys, and × deletes the cell's row or column. Tab moves between the handles. A table keeps at least one row and one column, locked tables show no handles, and Undo reverses each change.",
+            BOARD_MATRIX_GUIDE,
             "Board > Hide central topic moves any central-topic content to a floating topic. Board > Show central topic shows the central topic again; floating topics stay separate. FIM sheets always show a central topic.",
             "Select a topic. Tab adds a child; Enter adds a sibling. Space or F2 edits its title. Escape cancels an edit or clears selection.",
             "Use the Style sidebar for topic appearance and the Map sidebar for layout and theme. Select a topic to see its current properties.",
@@ -121,6 +125,7 @@ const PAGES: &[Page] = &[
             "Save boards as .thinoda to preserve cards, shapes, connectors, frames and board settings. Other formats may change or omit board content; review the export warnings.",
             "Frame clipping is visual, not secure redaction. Content outside a frame can remain in saved files or exports, and some exports may not apply clipping.",
             "Public XMind export materializes supported topic styles. Editable custom-theme registries, native curve interchange and exact XMind visual parity are not verified.",
+            "Smart Object charts and timelines render in visual exports, but hover details are interactive-only. Export preflight lists omitted event details and captures the timeline today marker at one local date. Thinoda native files and the XMind private snapshot retain editable data; draw.io uses a Thinoda extension, while other editors may show only the shape projection.",
             "Map Shot (F7) captures the visible GPU-rendered canvas, with a crop preview and PNG or clipboard output. Export renders the complete sheet, including offscreen topics.",
             "Print (Ctrl+P) previews the current sheet on one page, including offscreen topics. Set paper, orientation, margins, source resolution and colors, then open the native OS printer dialog or save a PDF. Choose a printer and its driver settings there. The whole preview page fits proportionally inside the selected printable area; OS paper changes scale it without reflow. Submitted means accepted by the OS, not physically printed. Native dialogs use the OS language and appearance.",
             "External image references are not embedded attachments. Check imported content and exported files before relying on them in another application.",
@@ -131,6 +136,7 @@ const PAGES: &[Page] = &[
         paragraphs: &[
             "Settings controls system/light/dark appearance, language, scaling and editor preferences. Installed fonts are local to each machine; companion devices may need the same fonts.",
             "AI commands require a configured provider and may send selected topic content to that provider. Review provider settings and do not submit confidential content without permission.",
+            "AI on boards works on selected cards, shapes, connectors, containers and table cells. Only visible text, shape kinds and structure are sent; notes and attachments stay local. Every change is listed for review and applied only when you confirm; one Undo reverts it. FIM sheets are read-only for AI: Explain and Summarize show an answer without changing the document. Generate Diagram adds a new board sheet from your description, laid out by Thinoda.",
             "AI > AI settings opens provider settings. Ollama uses its own chat and embedding models. CLI providers use their own login and separate API embeddings; browsers cannot run CLIs. Unconfigured AI actions and Copilot generation are disabled.",
             "Send Feedback opens the public GitHub issue chooser in your browser. It does not upload maps, settings or logs. Review anything you include before submitting an issue.",
             "Project News opens the repository commit history, not an automatic updater. Signing, native platform installation checks and additional cloud services remain under development.",

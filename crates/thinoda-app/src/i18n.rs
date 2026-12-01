@@ -182,6 +182,9 @@ pub(crate) fn import_warning_label(warning: thinoda_io::ImportWarning) -> &'stat
         ImportWarning::DrawioSankeyStale => {
             "draw.io Sankey metadata was stale or edited; imported ordinary editable cells without weights. Widths remain visual approximations."
         }
+        ImportWarning::DrawioSmartObjectStale => {
+            "draw.io Smart Object metadata was missing, invalid, or edited; imported the visible editable shapes without restoring the data binding"
+        }
         ImportWarning::DrawioBackgroundAdjusted => {
             "draw.io page background was approximated or omitted"
         }
@@ -1109,6 +1112,33 @@ const DE: &[(&str, &str)] = &[
     ("Layer deleted", "Ebene gelöscht"),
     ("Moved selection to layer", "Auswahl auf Ebene verschoben"),
     ("Insert table", "Tabelle einfügen"),
+    ("Smart Objects", "Intelligente Objekte"),
+    ("Smart chart", "Intelligentes Diagramm"),
+    ("Column chart", "Säulendiagramm"),
+    ("Bar chart", "Balkendiagramm"),
+    ("Line chart", "Liniendiagramm"),
+    ("Area chart", "Flächendiagramm"),
+    ("Pie chart", "Kreisdiagramm"),
+    ("Doughnut chart", "Ringdiagramm"),
+    ("Scatter chart", "Punktdiagramm"),
+    (
+        "Unsupported Smart Object view",
+        "Nicht unterstützte Smart-Objekt-Ansicht",
+    ),
+    ("Show title", "Titel anzeigen"),
+    ("Show subtitle", "Untertitel anzeigen"),
+    ("Show legend", "Legende anzeigen"),
+    ("Show hover values", "Werte beim Überfahren anzeigen"),
+    ("Show category axis", "Kategorienachse anzeigen"),
+    ("Chart title", "Diagrammtitel"),
+    ("Chart subtitle", "Diagrammuntertitel"),
+    ("Data labels", "Datenbeschriftungen"),
+    ("Category", "Kategorie"),
+    ("Percent", "Prozent"),
+    ("Empty cells", "Leere Zellen"),
+    ("Gap", "Lücke"),
+    ("Connect gaps", "Lücken verbinden"),
+    ("Zero", "Null"),
     ("Rows", "Zeilen"),
     ("Columns", "Spalten"),
     ("Table", "Tabelle"),
@@ -2512,6 +2542,10 @@ const DE: &[(&str, &str)] = &[
         "KI-Befehle benötigen einen konfigurierten Anbieter und können ausgewählte Themeninhalte an ihn senden. Anbietereinstellungen prüfen und vertrauliche Inhalte nicht ohne Erlaubnis übermitteln.",
     ),
     (
+        "AI on boards works on selected cards, shapes, connectors, containers and table cells. Only visible text, shape kinds and structure are sent; notes and attachments stay local. Every change is listed for review and applied only when you confirm; one Undo reverts it. FIM sheets are read-only for AI: Explain and Summarize show an answer without changing the document. Generate Diagram adds a new board sheet from your description, laid out by Thinoda.",
+        "KI auf Boards arbeitet mit ausgewählten Karten, Formen, Verbindern, Containern und Tabellenzellen. Nur sichtbarer Text, Formarten und Struktur werden gesendet; Notizen und Anhänge bleiben lokal. Jede Änderung wird zur Prüfung aufgelistet und erst nach Bestätigung angewendet; ein Rückgängig macht sie ungeschehen. FIM-Blätter sind für KI schreibgeschützt: Erklären und Zusammenfassen zeigen eine Antwort, ohne das Dokument zu ändern. Diagramm generieren fügt aus Ihrer Beschreibung ein neues Board-Blatt hinzu, das Thinoda anordnet.",
+    ),
+    (
         "Send Feedback opens the public GitHub issue chooser in your browser. It does not upload maps, settings or logs. Review anything you include before submitting an issue.",
         "Feedback senden öffnet die öffentliche GitHub-Issue-Auswahl im Browser. Maps, Einstellungen und Protokolle werden nicht hochgeladen. Alle Angaben vor dem Absenden prüfen.",
     ),
@@ -2642,6 +2676,26 @@ const DE: &[(&str, &str)] = &[
     (
         "Distribute Vertical Centers",
         "Mittelpunkte vertikal verteilen",
+    ),
+    (
+        "Distribute as Matrix (Rows First)",
+        "Als Matrix verteilen (zeilenweise)",
+    ),
+    (
+        "Distribute as Matrix (Columns First)",
+        "Als Matrix verteilen (spaltenweise)",
+    ),
+    (
+        "Distribute as Matrix (Auto)",
+        "Als Matrix verteilen (automatisch)",
+    ),
+    (
+        "Matrix: rows follow vertical order, columns horizontal order; move an item, then distribute again to reassign it.",
+        "Matrix: Zeilen folgen der vertikalen, Spalten der horizontalen Reihenfolge; verschieben Sie ein Element und verteilen Sie erneut, um es neu zuzuordnen.",
+    ),
+    (
+        crate::help::BOARD_MATRIX_GUIDE,
+        "Bearbeiten > Anordnen > Als Matrix verteilen ordnet zwei oder mehr ausgewählte freie Themen, Karten, Formen oder Gruppen in einem Raster an. Zeilenweise behält die vertikale Reihenfolge bei, spaltenweise die horizontale, und automatisch erzeugt ein nahezu quadratisches Raster. Verschieben Sie ein Element und verteilen Sie erneut, um es neu zuzuordnen; gesperrte Elemente bleiben an ihrem Platz.",
     ),
     ("Layout", "Layout"),
     ("Select by Tag", "Nach Tag auswählen"),
@@ -3281,6 +3335,68 @@ const DE: &[(&str, &str)] = &[
     ("Test Connection", "Verbindung testen"),
     ("Connected", "Verbunden"),
     ("Generate Map with AI", "Map mit KI erstellen"),
+    // AI on boards and objects (issue #180).
+    ("AI: Generate Diagram…", "KI: Diagramm erstellen…"),
+    ("AI Diagram", "KI-Diagramm"),
+    (
+        "Describe the diagram to create:",
+        "Beschreiben Sie das zu erstellende Diagramm:",
+    ),
+    (
+        "Only visible text, shape kinds and structure are sent. Notes and attachments stay local.",
+        "Nur sichtbarer Text, Formarten und Struktur werden gesendet. Notizen und Anhänge bleiben lokal.",
+    ),
+    (
+        "Some items were left out of the AI context.",
+        "Einige Elemente wurden im KI-Kontext ausgelassen.",
+    ),
+    (
+        "This answer is shown only and is not applied.",
+        "Diese Antwort wird nur angezeigt und nicht angewendet.",
+    ),
+    (
+        "Choose the changes to apply.",
+        "Wählen Sie die anzuwendenden Änderungen.",
+    ),
+    (
+        "Select at least one change.",
+        "Wählen Sie mindestens eine Änderung.",
+    ),
+    (
+        "The AI proposal was rejected",
+        "Der KI-Vorschlag wurde abgelehnt",
+    ),
+    (
+        "The selected item no longer exists",
+        "Das ausgewählte Element existiert nicht mehr",
+    ),
+    ("Change text", "Text ändern"),
+    ("Change table cell", "Tabellenzelle ändern"),
+    ("Change alt text", "Alternativtext ändern"),
+    ("Add sticky note", "Haftnotiz hinzufügen"),
+    ("Add text card", "Textkarte hinzufügen"),
+    ("Add shape", "Form hinzufügen"),
+    ("Add connector", "Verbinder hinzufügen"),
+    (
+        "Not available for board selections",
+        "Für Board-Auswahlen nicht verfügbar",
+    ),
+    (
+        "Not available for this selection",
+        "Für diese Auswahl nicht verfügbar",
+    ),
+    (
+        "Select a card, shape or connector first",
+        "Wählen Sie zuerst eine Karte, Form oder einen Verbinder",
+    ),
+    (
+        "The selected items are locked or formatted",
+        "Die ausgewählten Elemente sind gesperrt oder formatiert",
+    ),
+    (
+        "AI cannot change FIM sheets. Use Explain or Summarize to read them.",
+        "KI kann FIM-Blätter nicht ändern. Verwenden Sie Erklären oder Zusammenfassen, um sie zu lesen.",
+    ),
     (
         "Describe the topic of your mind map:",
         "Beschreiben Sie das Thema Ihrer Mindmap:",
@@ -5139,6 +5255,170 @@ const DE: &[(&str, &str)] = &[
         "Drag to adjust; use arrow keys to nudge, Shift for larger steps.",
         "Zum Anpassen ziehen oder Pfeiltasten verwenden; Umschalt für größere Schritte.",
     ),
+    (
+        "Smart Object pointer interaction omitted",
+        "Zeigerinteraktion des Smart Objects entfällt",
+    ),
+    ("Today marker fixed to", "Heutiger Marker fixiert auf"),
+    (
+        "On a board, Insert > Smart Objects adds a chart or data-bound timeline. Select it and choose Edit data to change its table, bindings and rows/columns; the preview updates in the draft and Apply commits one undoable edit.",
+        "Auf einem Board fügt Einfügen > Smart Objects ein Diagramm oder eine datenbasierte Zeitachse ein. Wähle das Objekt und dann Daten bearbeiten, um Tabelle, Zuordnungen und Zeilen/Spalten zu ändern; die Vorschau wird im Entwurf aktualisiert und Anwenden übernimmt eine einzelne rückgängig machbare Änderung.",
+    ),
+    (
+        "Smart Object tables accept typed text, numbers, dates, date-times, booleans and links. Copy and paste TSV ranges; ambiguous numbers ask whether to use the interface locale or canonical decimal notation. Unsupported or invalid values stay visible for correction.",
+        "Smart-Object-Tabellen unterstützen Text, Zahlen, Datums- und Zeitwerte, Wahrheitswerte und Links. Bereiche lassen sich als TSV kopieren und einfügen; bei mehrdeutigen Zahlen wird nach Gebietsschema oder kanonischer Dezimalschreibweise gefragt. Nicht unterstützte oder ungültige Werte bleiben zur Korrektur sichtbar.",
+    ),
+    (
+        "Smart Object charts and timelines render in visual exports, but hover details are interactive-only. Export preflight lists omitted event details and captures the timeline today marker at one local date. Thinoda native files and the XMind private snapshot retain editable data; draw.io uses a Thinoda extension, while other editors may show only the shape projection.",
+        "Smart-Object-Diagramme und Zeitachsen werden in visuellen Exporten dargestellt, Details beim Darüberfahren sind jedoch nur interaktiv verfügbar. Die Exportprüfung nennt ausgelassene Ereignisdetails und hält das Datum des Heute-Markers für den Export fest. Thinoda-Dateien und der private XMind-Schnappschuss bewahren bearbeitbare Daten; draw.io verwendet eine Thinoda-Erweiterung, andere Editoren zeigen möglicherweise nur die Formdarstellung.",
+    ),
+    (
+        "Timeline event details or clusters omitted",
+        "Zeitachsen-Ereignisdetails oder -Gruppen entfallen",
+    ),
+    (
+        "Smart Objects flattened for other editors",
+        "Smart Objects werden für andere Editoren abgeflacht",
+    ),
+    (
+        "Smart Object data is not editable in this format",
+        "Smart-Object-Daten sind in diesem Format nicht bearbeitbar",
+    ),
+    (
+        "Smart Objects omitted from the public XMind projection",
+        "Smart Objects entfallen in der öffentlichen XMind-Projektion",
+    ),
+    ("Edit data…", "Daten bearbeiten…"),
+    ("Horizontal timeline", "Horizontale Zeitachse"),
+    ("Vertical timeline", "Vertikale Zeitachse"),
+    ("Show timeline axis", "Zeitachsen anzeigen"),
+    ("Show event labels", "Ereignisbezeichnungen anzeigen"),
+    (
+        "Show unplaced events",
+        "Nicht platzierte Ereignisse anzeigen",
+    ),
+    ("Timeline layout", "Zeitachsenlayout"),
+    ("Single lane", "Einzelne Bahn"),
+    ("Alternating", "Abwechselnd"),
+    ("Swimlanes", "Schwimmbahnen"),
+    ("Timeline scale", "Zeitmaßstab"),
+    ("Proportional time", "Proportionale Zeit"),
+    (
+        "Sequence (not proportional)",
+        "Abfolge (nicht proportional)",
+    ),
+    ("Timeline labels", "Zeitachsenbeschriftungen"),
+    ("Title and date", "Titel und Datum"),
+    (
+        "Title, date and description",
+        "Titel, Datum und Beschreibung",
+    ),
+    ("Show today marker", "Heutigen Marker anzeigen"),
+    ("(missing column)", "(fehlende Spalte)"),
+    (
+        "A table must have at least one column.",
+        "Eine Tabelle muss mindestens eine Spalte enthalten.",
+    ),
+    (
+        "A table must have at least one row.",
+        "Eine Tabelle muss mindestens eine Zeile enthalten.",
+    ),
+    ("Bindings", "Zuordnungen"),
+    ("Cancel paste", "Einfügen abbrechen"),
+    (
+        "Changing kind will preserve incompatible cells as Invalid",
+        "Beim Ändern des Typs bleiben inkompatible Zellen als ungültig erhalten",
+    ),
+    (
+        "Clipboard text exceeds the size limit.",
+        "Der Clipboard-Text überschreitet das Größenlimit.",
+    ),
+    (
+        "Column cannot be moved further.",
+        "Die Spalte kann nicht weiter verschoben werden.",
+    ),
+    (
+        "Column name cannot be empty.",
+        "Der Spaltenname darf nicht leer sein.",
+    ),
+    (
+        "Column name contains an unsupported control character.",
+        "Der Spaltenname enthält ein nicht unterstütztes Steuerzeichen.",
+    ),
+    (
+        "Column name exceeds the 256-character limit.",
+        "Der Spaltenname überschreitet das Limit von 256 Zeichen.",
+    ),
+    ("Confirm kind change", "Typänderung bestätigen"),
+    ("Copy TSV", "TSV kopieren"),
+    ("Data table", "Datentabelle"),
+    (
+        "Data table revision is exhausted.",
+        "Die Revision der Datentabelle ist ausgeschöpft.",
+    ),
+    ("Diagnostics", "Diagnosen"),
+    (
+        "Invalid value is preserved as entered.",
+        "Der ungültige Wert bleibt wie eingegeben erhalten.",
+    ),
+    ("Locked — read-only", "Gesperrt — schreibgeschützt"),
+    (
+        "Malformed quoted TSV cell.",
+        "Fehlerhafte Anführungszeichen in der TSV-Zelle.",
+    ),
+    ("No active document.", "Kein aktives Dokument."),
+    (
+        "Paste exceeds the data table size limit; no cells were changed.",
+        "Das Einfügen überschreitet das Größenlimit der Datentabelle; keine Zellen wurden geändert.",
+    ),
+    (
+        "Pasted numbers have more than one valid interpretation.",
+        "Für eingefügte Zahlen gibt es mehrere gültige Interpretationen.",
+    ),
+    ("Preview", "Vorschau"),
+    (
+        "Row cannot be moved further.",
+        "Die Zeile kann nicht weiter verschoben werden.",
+    ),
+    ("Series from columns", "Datenreihen aus Spalten"),
+    ("Series from rows", "Datenreihen aus Zeilen"),
+    ("Smart Object data", "Smart-Object-Daten"),
+    (
+        "The original document or sheet is no longer active. Cancel and reopen this dialog.",
+        "Das ursprüngliche Dokument oder Blatt ist nicht mehr aktiv. Dialog abbrechen und erneut öffnen.",
+    ),
+    (
+        "The selected view has a limit on value series",
+        "Die ausgewählte Ansicht hat eine Begrenzung für Datenreihen",
+    ),
+    (
+        "This Smart Object changed while the data dialog was open. Reopen it to review the latest version.",
+        "Dieses Smart Object wurde während des geöffneten Datendialogs geändert. Öffnen Sie den Dialog erneut, um die aktuelle Version zu prüfen.",
+    ),
+    (
+        "This Smart Object uses an unsupported data schema and is read-only.",
+        "Dieses Smart Object verwendet ein nicht unterstütztes Datenschema und ist schreibgeschützt.",
+    ),
+    (
+        "This orientation supports at most 32 series rows.",
+        "Diese Ausrichtung unterstützt höchstens 32 Datenreihen.",
+    ),
+    (
+        "This orientation would exceed the 32-series limit.",
+        "Diese Ausrichtung würde das Limit von 32 Datenreihen überschreiten.",
+    ),
+    ("Unbound", "Nicht zugeordnet"),
+    ("Use canonical", "Kanonisches Format verwenden"),
+    ("Use locale", "Gebietsschema verwenden"),
+    (
+        "Value series must use Number columns.",
+        "Datenreihen müssen Zahlenspalten verwenden.",
+    ),
+    (
+        "Values / series order",
+        "Werte / Reihenfolge der Datenreihen",
+    ),
+    ("cells", "Zellen"),
 ];
 
 #[cfg(test)]
@@ -5921,6 +6201,30 @@ mod tests {
             "Layer deleted",
             "Moved selection to layer",
             "Insert table",
+            "Smart Objects",
+            "Smart chart",
+            "Column chart",
+            "Bar chart",
+            "Line chart",
+            "Area chart",
+            "Pie chart",
+            "Doughnut chart",
+            "Scatter chart",
+            "Unsupported Smart Object view",
+            "Show title",
+            "Show subtitle",
+            "Show legend",
+            "Show hover values",
+            "Show category axis",
+            "Chart title",
+            "Chart subtitle",
+            "Data labels",
+            "Category",
+            "Percent",
+            "Empty cells",
+            "Gap",
+            "Connect gaps",
+            "Zero",
             "Rows",
             "Columns",
             "Table",
@@ -6440,6 +6744,7 @@ mod tests {
             include_str!("ui.rs"),
             include_str!("app.rs"),
             include_str!("board_ui.rs"),
+            include_str!("board_smart_data.rs"),
             include_str!("board_layers_ui.rs"),
             include_str!("board_table_ui.rs"),
             include_str!("board_shape_style_ui.rs"),
@@ -6447,6 +6752,7 @@ mod tests {
             include_str!("sankey_ui.rs"),
             include_str!("ai.rs"),
             include_str!("ai/review.rs"),
+            include_str!("ai/board.rs"),
             include_str!("ai/chat.rs"),
             include_str!("ai/chat_history.rs"),
             include_str!("ai/prompts.rs"),

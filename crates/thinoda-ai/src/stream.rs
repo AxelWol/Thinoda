@@ -13,10 +13,14 @@ use crate::{
     parse_models, pick_model,
 };
 
-const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_EVENT_BYTES: usize = 64 * 1024;
 const MAX_TEXT_BYTES: usize = 1024 * 1024;
 const MAX_STREAM_EVENTS: usize = 4096;
+/// Servers usually send one event per generated token, reasoning included, and
+/// each event carries a few hundred bytes of envelope.
+const STREAM_EVENT_HEADROOM: usize = 1024;
+const STREAM_BYTES_PER_EVENT: usize = 1024;
 const MAX_PENDING_EVENTS: usize = 4096;
 
 /// One increment of preview text or the request's terminal result.
@@ -249,8 +253,9 @@ impl<T> Drop for AiStreamJob<T> {
 
 impl AiStreamJob<AiResult> {
     /// Stream an existing mind-map task and parse its final response into `AiResult`.
-    pub fn spawn(cfg: AiConfig, task: AiTask) -> Self {
+    pub fn spawn(mut cfg: AiConfig, task: AiTask) -> Self {
         let messages = task.messages_in(&cfg.reply_language);
+        cfg.max_tokens = task.max_tokens(cfg.max_tokens);
         spawn_job(cfg, move |cfg, shared| async move {
             let (model, text) = stream_chat(cfg, None, messages, shared).await?;
             finish(&task, &text, model)
@@ -352,12 +357,25 @@ struct SseDecoder {
     swallow_lf: bool,
     total_bytes: usize,
     events: usize,
+    max_bytes: usize,
+    max_events: usize,
     done: bool,
 }
 
 impl SseDecoder {
+    #[cfg(test)]
     fn new() -> Self {
+        Self::for_budget(0)
+    }
+
+    /// Limits scale with the requested completion budget so a reply that stays
+    /// within `max_tokens` is never cut off by the transport bounds.
+    fn for_budget(max_tokens: u32) -> Self {
+        let max_events =
+            MAX_STREAM_EVENTS.max((max_tokens as usize).saturating_add(STREAM_EVENT_HEADROOM));
         Self {
+            max_events,
+            max_bytes: MAX_RESPONSE_BYTES.max(max_events.saturating_mul(STREAM_BYTES_PER_EVENT)),
             line: Vec::new(),
             data: Vec::new(),
             has_data: false,
@@ -370,7 +388,7 @@ impl SseDecoder {
 
     fn feed(&mut self, bytes: &[u8]) -> Result<Vec<String>> {
         self.total_bytes = self.total_bytes.saturating_add(bytes.len());
-        if self.total_bytes > MAX_RESPONSE_BYTES {
+        if self.total_bytes > self.max_bytes {
             return Err(stream_error("stream response size limit exceeded"));
         }
         let mut deltas = Vec::new();
@@ -441,7 +459,7 @@ impl SseDecoder {
             return Ok(());
         }
         self.events += 1;
-        if self.events > MAX_STREAM_EVENTS {
+        if self.events > self.max_events {
             return Err(stream_error("stream event count limit exceeded"));
         }
         let mut data = std::mem::take(&mut self.data);
@@ -596,7 +614,7 @@ async fn stream_chat(
     }
 
     let mut response = response;
-    let mut decoder = SseDecoder::new();
+    let mut decoder = SseDecoder::for_budget(cfg.max_tokens);
     let mut text = String::new();
     while let Some(chunk) = response
         .chunk()
@@ -703,6 +721,7 @@ pub(crate) async fn web_response_raw(
 pub(crate) async fn read_web_body<F>(
     response: web_sys::Response,
     shared: &Shared<impl Sized>,
+    limit: usize,
     mut on_chunk: F,
 ) -> Result<()>
 where
@@ -743,7 +762,7 @@ where
             .dyn_into::<js_sys::Uint8Array>()
             .map_err(|_| stream_error("stream chunk is not a byte array"))?;
         received = received.saturating_add(array.length() as usize);
-        if received > MAX_RESPONSE_BYTES {
+        if received > limit {
             return Err(stream_error("stream response size limit exceeded"));
         }
         let chunk = array.to_vec();
@@ -761,7 +780,7 @@ async fn resolve_web_model(cfg: &AiConfig, shared: &Shared<impl Sized>) -> Resul
     }
     let response = web_response(cfg, "models", "GET", None, shared).await?;
     let mut body = Vec::new();
-    read_web_body(response, shared, |chunk| {
+    read_web_body(response, shared, MAX_RESPONSE_BYTES, |chunk| {
         if body.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
             return Err(stream_error("model response size limit exceeded"));
         }
@@ -800,9 +819,9 @@ async fn stream_chat(
         &shared,
     )
     .await?;
-    let mut decoder = SseDecoder::new();
+    let mut decoder = SseDecoder::for_budget(cfg.max_tokens);
     let mut text = String::new();
-    read_web_body(response, &shared, |chunk| {
+    read_web_body(response, &shared, decoder.max_bytes, |chunk| {
         append_deltas(&shared, &mut text, decoder.feed(chunk)?)?;
         Ok(decoder.done)
     })
@@ -886,6 +905,13 @@ mod tests {
             too_many.feed(event).unwrap();
         }
         assert!(too_many.feed(event).is_err());
+
+        // A large completion budget raises the limits instead of truncating.
+        let mut budgeted = SseDecoder::for_budget(8192);
+        for _ in 0..8192 {
+            budgeted.feed(event).unwrap();
+        }
+        assert!(budgeted.max_bytes >= 8192 * 300);
     }
 
     #[test]

@@ -714,6 +714,7 @@ impl Drawing {
 
     fn board_object(
         &mut self,
+        sheet: &thinoda_core::Sheet,
         item: &thinoda_core::SceneItem,
         object: &thinoda_core::board::CanvasObject,
         background: Color,
@@ -886,6 +887,200 @@ impl Drawing {
                 }
             }
         }
+        if object.smart.is_some() {
+            self.smart_object(sheet, object, visual)?;
+        }
+        Ok(())
+    }
+
+    fn smart_object(
+        &mut self,
+        sheet: &thinoda_core::Sheet,
+        object: &thinoda_core::board::CanvasObject,
+        visual: VisualExportContext,
+    ) -> Result<(), IoError> {
+        let Some(scene) = super::smart_scene(sheet, object, visual.as_of()) else {
+            self.label(
+                object.rect,
+                "Smart Object data or definition is unavailable",
+                12.0,
+                Color::rgb(155, 28, 28),
+            );
+            return Ok(());
+        };
+        for mark in &scene.marks {
+            match mark {
+                thinoda_core::smart_view::SmartMark::Rect { bounds, fill, .. } => {
+                    let id = self.id();
+                    self.shape(
+                        id,
+                        "Smart Object mark",
+                        Rect::from_min_size(
+                            Vec2::new(bounds.x as f32, bounds.y as f32),
+                            Vec2::new(bounds.width.max(0.0) as f32, bounds.height.max(0.0) as f32),
+                        ),
+                        "rect",
+                        Some(*fill),
+                        Color::TRANSPARENT,
+                        0.0,
+                        false,
+                    );
+                }
+                thinoda_core::smart_view::SmartMark::Path {
+                    points,
+                    closed,
+                    fill,
+                    stroke,
+                    ..
+                } => {
+                    let points = points
+                        .iter()
+                        .map(|point| Vec2::new(point[0] as f32, point[1] as f32))
+                        .collect::<Vec<_>>();
+                    self.poly(
+                        "Smart Object path",
+                        &points,
+                        *closed,
+                        *fill,
+                        Some((*stroke, 1.5)),
+                        None,
+                    )?;
+                }
+                thinoda_core::smart_view::SmartMark::Arc {
+                    center,
+                    inner_radius,
+                    outer_radius,
+                    start_radians,
+                    end_radians,
+                    fill,
+                    ..
+                } => {
+                    let steps = (((end_radians - start_radians).abs() * outer_radius / 5.0).ceil()
+                        as usize)
+                        .clamp(2, 128);
+                    let mut points = Vec::with_capacity((steps + 1) * 2);
+                    for step in 0..=steps {
+                        let angle = start_radians
+                            + (end_radians - start_radians) * step as f64 / steps as f64;
+                        points.push(Vec2::new(
+                            (center[0] + angle.cos() * outer_radius) as f32,
+                            (center[1] + angle.sin() * outer_radius) as f32,
+                        ));
+                    }
+                    if *inner_radius > 0.0 {
+                        for step in (0..=steps).rev() {
+                            let angle = start_radians
+                                + (end_radians - start_radians) * step as f64 / steps as f64;
+                            points.push(Vec2::new(
+                                (center[0] + angle.cos() * inner_radius) as f32,
+                                (center[1] + angle.sin() * inner_radius) as f32,
+                            ));
+                        }
+                    } else {
+                        points.push(Vec2::new(center[0] as f32, center[1] as f32));
+                    }
+                    self.poly("Smart Object arc", &points, true, Some(*fill), None, None)?;
+                }
+                thinoda_core::smart_view::SmartMark::Point {
+                    center,
+                    radius,
+                    fill,
+                    ..
+                } => {
+                    let id = self.id();
+                    let diameter = (*radius * 2.0).max(0.0) as f32;
+                    self.shape(
+                        id,
+                        "Smart Object point",
+                        Rect::from_center_size(
+                            Vec2::new(center[0] as f32, center[1] as f32),
+                            Vec2::new(diameter, diameter),
+                        ),
+                        "ellipse",
+                        Some(*fill),
+                        Color::TRANSPARENT,
+                        0.0,
+                        false,
+                    );
+                }
+                thinoda_core::smart_view::SmartMark::Axis {
+                    start,
+                    end,
+                    ticks,
+                    horizontal,
+                    ..
+                } => {
+                    let start = Vec2::new(start[0] as f32, start[1] as f32);
+                    let end = Vec2::new(end[0] as f32, end[1] as f32);
+                    self.path(
+                        "Smart Object axis",
+                        &[start, end],
+                        false,
+                        Color::rgb(102, 102, 102),
+                        1.0,
+                        false,
+                        false,
+                    );
+                    let count = (*ticks).clamp(1, thinoda_core::smart_view::MAX_TICKS_PER_AXIS);
+                    for index in 0..=count {
+                        let point = start + (end - start) * (index as f32 / count as f32);
+                        let tick = point
+                            + if *horizontal {
+                                Vec2::new(0.0, 4.0)
+                            } else {
+                                Vec2::new(-4.0, 0.0)
+                            };
+                        self.path(
+                            "Smart Object tick",
+                            &[point, tick],
+                            false,
+                            Color::rgb(102, 102, 102),
+                            1.0,
+                            false,
+                            false,
+                        );
+                    }
+                }
+                thinoda_core::smart_view::SmartMark::Legend { bounds, color, .. } => {
+                    let id = self.id();
+                    self.shape(
+                        id,
+                        "Smart Object legend",
+                        Rect::from_min_size(
+                            Vec2::new(bounds.x as f32, bounds.y as f32),
+                            Vec2::new(bounds.width.max(0.0) as f32, bounds.height.max(0.0) as f32),
+                        ),
+                        "rect",
+                        Some(*color),
+                        Color::TRANSPARENT,
+                        0.0,
+                        false,
+                    );
+                }
+            }
+        }
+        for run in &scene.text_runs {
+            self.label(
+                Rect::from_min_size(
+                    Vec2::new(run.bounds.x as f32, run.bounds.y as f32),
+                    Vec2::new(
+                        run.bounds.width.max(0.0) as f32,
+                        run.bounds.height.max(0.0) as f32,
+                    ),
+                ),
+                &run.text,
+                11.0,
+                Color::rgb(34, 34, 34),
+            );
+        }
+        if scene.placeholder {
+            self.label(
+                object.rect,
+                &scene.accessible_summary,
+                12.0,
+                Color::rgb(155, 28, 28),
+            );
+        }
         Ok(())
     }
 }
@@ -948,7 +1143,7 @@ pub(crate) fn editable_slide(
     for (item, object) in super::board::band_items(sheet, &scene, thinoda_core::SceneBand::BelowMap)
     {
         let object = &*object;
-        draw.board_object(item, object, page, options.dark, visual)?;
+        draw.board_object(sheet, item, object, page, options.dark, visual)?;
     }
     for boundary in &layout.boundaries {
         let source = sheet
@@ -1338,7 +1533,7 @@ pub(crate) fn editable_slide(
     for (item, object) in super::board::band_items(sheet, &scene, thinoda_core::SceneBand::AboveMap)
     {
         let object = &*object;
-        draw.board_object(item, object, page, options.dark, visual)?;
+        draw.board_object(sheet, item, object, page, options.dark, visual)?;
     }
     if sheet
         .sankey
@@ -1728,6 +1923,7 @@ mod tests {
         };
         drawing
             .board_object(
+                &sheet,
                 &item,
                 sheet.canvas.object(id).unwrap(),
                 Color::WHITE,
@@ -1886,6 +2082,78 @@ mod tests {
         for mark in thinoda_core::sankey::WEIGHT_COLOR_SCALE_MARKS {
             assert!(slide.shapes.contains(&format!(">{mark:.0}%</a:t>")));
         }
+    }
+
+    #[test]
+    fn editable_slide_renders_smart_object_marks_as_shapes() {
+        use std::collections::BTreeMap;
+        use thinoda_core::{
+            CanvasObject, ShapeKind,
+            data_table::{Cell, Column, ColumnId, ColumnKind, DataTable, DataTableId, Row, RowId},
+            smart_object::{SmartObjectRef, SmartViewRef},
+        };
+
+        let mut sheet = Sheet::new("Smart chart", "Root");
+        let category = ColumnId(1);
+        let value = ColumnId(2);
+        let table_id = DataTableId(1);
+        let mut table = DataTable::new(table_id);
+        table.columns = vec![
+            Column::new(category, "Category", ColumnKind::Text),
+            Column::new(value, "Value", ColumnKind::Number),
+        ];
+        table.rows.push(Row::new(
+            RowId(1),
+            vec![Cell::Text("A".into()), Cell::Number(12.5)],
+        ));
+        let definition =
+            thinoda_core::smart_view::builtin_smart_view("thinoda.smart", "chart.column").unwrap();
+        let mut object = CanvasObject::shape(
+            ShapeKind::Rectangle,
+            Rect::from_min_size(Vec2::ZERO, Vec2::new(120.0, 80.0)),
+        );
+        object.smart = Some(SmartObjectRef {
+            table: table_id,
+            view: SmartViewRef {
+                package: definition.package.clone(),
+                definition: definition.id.clone(),
+                definition_hash: definition.content_hash(),
+                package_resource: None,
+            },
+            edit_revision: 0,
+            bindings: BTreeMap::from([
+                ("category".into(), vec![category]),
+                ("values".into(), vec![value]),
+            ]),
+            elements: BTreeMap::new(),
+            options: BTreeMap::new(),
+            series_orientation: Default::default(),
+        });
+        sheet.add_smart_object(object, table).unwrap();
+        sheet
+            .add_presentation_slide(
+                "Smart chart",
+                PresentationSource::Viewport,
+                Rect::from_min_size(Vec2::ZERO, Vec2::new(160.0, 120.0)),
+            )
+            .unwrap();
+
+        let layout = super::super::presentation_layout(&sheet, false).unwrap();
+        let resolved =
+            resolve_presentation_slide(&sheet, &sheet.presentation.slides[0], &layout).unwrap();
+        let slide = editable_slide(
+            &sheet,
+            &sheet,
+            &resolved,
+            &ExportOptions::default(),
+            1,
+            (9_144_000, 6_858_000),
+            thinoda_core::resources::MAX_WORKBOOK_RESOURCE_BYTES,
+            VisualExportContext::default(),
+        )
+        .unwrap();
+        assert!(slide.shapes.contains("name=\"Smart Object mark\""));
+        assert!(slide.shapes.contains("name=\"Smart Object axis\""));
     }
 
     #[test]

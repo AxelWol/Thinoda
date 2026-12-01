@@ -72,6 +72,7 @@ enum Action {
         format: Format,
         allow_symbol_color_loss: bool,
         allow_note_format_loss: bool,
+        visual: VisualExportContext,
     },
     Save {
         path: PathBuf,
@@ -120,6 +121,20 @@ pub(crate) fn export_loss_report(
     format: Format,
     options: &ExportOptions,
 ) -> LossReport {
+    export_loss_report_with_visual_context(
+        workbook,
+        format,
+        options,
+        VisualExportContext::default(),
+    )
+}
+
+pub(crate) fn export_loss_report_with_visual_context(
+    workbook: &Workbook,
+    format: Format,
+    options: &ExportOptions,
+    visual: VisualExportContext,
+) -> LossReport {
     let flattened_viewport_slides = if format == Format::PowerPoint {
         workbook
             .sheets
@@ -141,7 +156,7 @@ pub(crate) fn export_loss_report(
         0
     };
     LossReport {
-        losses: thinoda_io::export_losses(workbook, format, options),
+        losses: thinoda_io::export_losses_with_visual_context(workbook, format, options, visual),
         flattened_viewport_slides,
     }
 }
@@ -255,6 +270,24 @@ pub(crate) fn loss_lines(report: &LossReport, format: Format) -> Vec<String> {
                 }
                 ExportLoss::OtherSheetsDropped(count) => (*count, "Other sheets omitted"),
                 ExportLoss::SlidesDropped(count) => (*count, "Presentation slides omitted"),
+                ExportLoss::SmartObjectInteractivityDropped(count) => {
+                    (*count, "Smart Object pointer interaction omitted")
+                }
+                ExportLoss::SmartObjectTodayMarkerCaptured(date) => {
+                    return format!("{} {date}", t("Today marker fixed to"));
+                }
+                ExportLoss::SmartObjectEventDetailsOmitted(count) => {
+                    (*count, "Timeline event details or clusters omitted")
+                }
+                ExportLoss::SmartObjectsFlattenedForOtherEditors(count) => {
+                    (*count, "Smart Objects flattened for other editors")
+                }
+                ExportLoss::SmartObjectDataNotEditableInTarget(count) => {
+                    (*count, "Smart Object data is not editable in this format")
+                }
+                ExportLoss::SmartObjectsDropped(count) => {
+                    (*count, "Smart Objects omitted from the public XMind projection")
+                }
                 ExportLoss::BoardSettingsDropped => {
                     return t("Board grid and snapping settings omitted").to_owned();
                 }
@@ -370,13 +403,20 @@ impl ThinodaApp {
             return;
         }
         let owner = Owner::of(doc);
-        let losses = export_loss_report(doc.doc.workbook(), format, &ExportOptions::default());
+        let visual = crate::visual_export::for_view(doc.view.accent, doc.view.dark);
+        let losses = export_loss_report_with_visual_context(
+            doc.doc.workbook(),
+            format,
+            &ExportOptions::default(),
+            visual,
+        );
         if losses.is_empty() && !format.is_drawio_image() {
             self.perform_preflight_export(
                 format,
                 allow_symbol_color_loss,
                 allow_note_format_loss,
                 false,
+                visual,
             );
         } else {
             self.dialogs.board_export = Some(BoardPreflight {
@@ -388,6 +428,7 @@ impl ThinodaApp {
                     format,
                     allow_symbol_color_loss,
                     allow_note_format_loss,
+                    visual,
                 },
             });
         }
@@ -618,14 +659,18 @@ impl ThinodaApp {
                 || self.doc().is_some_and(|active| active.key == owner.key);
         }
         match &pending.action {
-            Action::Export { format, .. } => {
+            Action::Export { format, visual, .. } => {
                 self.doc().is_some_and(|active| active.key == owner.key)
                     && !doc.view.has_title_changes()
                     && !doc.view.has_board_label_changes()
                     && doc.inspector_edit.is_none()
                     && doc.fim_edit.is_none()
-                    && export_loss_report(doc.doc.workbook(), *format, &ExportOptions::default())
-                        == pending.losses
+                    && export_loss_report_with_visual_context(
+                        doc.doc.workbook(),
+                        *format,
+                        &ExportOptions::default(),
+                        *visual,
+                    ) == pending.losses
             }
             Action::Save { sheet_only, .. } => save_losses(doc, *sheet_only, pending.format)
                 .is_ok_and(|losses| losses == pending.losses),
@@ -680,11 +725,13 @@ impl ThinodaApp {
                 format,
                 allow_symbol_color_loss,
                 allow_note_format_loss,
+                visual,
             } => self.perform_preflight_export(
                 format,
                 allow_symbol_color_loss,
                 allow_note_format_loss,
                 true,
+                visual,
             ),
             Action::Presentation {
                 sheet,

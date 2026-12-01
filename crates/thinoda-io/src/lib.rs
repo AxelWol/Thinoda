@@ -257,11 +257,21 @@ impl Default for ExportOptions {
     }
 }
 
-/// Optional view appearance for visual exports. The default retains the
-/// historical export colors, independently of any application UI settings.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// Captured view context for a visual export. The default retains historical
+/// colors and captures the local clock once for timeline markers and disclosure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VisualExportContext {
     automatic_board_stroke: Option<thinoda_core::Color>,
+    as_of: Option<thinoda_core::smart_view::SmartViewAsOf>,
+}
+
+impl Default for VisualExportContext {
+    fn default() -> Self {
+        Self {
+            automatic_board_stroke: None,
+            as_of: current_local_as_of(),
+        }
+    }
 }
 
 impl VisualExportContext {
@@ -275,6 +285,36 @@ impl VisualExportContext {
         self.automatic_board_stroke = Some(color);
         self
     }
+
+    /// Fix the local-clock and UTC reference instant for deterministic exports.
+    pub fn with_as_of(mut self, as_of: thinoda_core::smart_view::SmartViewAsOf) -> Self {
+        self.as_of = Some(as_of);
+        self
+    }
+
+    pub fn as_of(self) -> Option<thinoda_core::smart_view::SmartViewAsOf> {
+        self.as_of
+    }
+}
+
+fn current_local_as_of() -> Option<thinoda_core::smart_view::SmartViewAsOf> {
+    use chrono::{Datelike, Timelike};
+
+    let now = chrono::Local::now();
+    let local_date = thinoda_core::schedule::LocalDate::new(
+        u16::try_from(now.year()).ok()?,
+        u8::try_from(now.month()).ok()?,
+        u8::try_from(now.day()).ok()?,
+    )
+    .ok()?;
+    let local = thinoda_core::data_table::DateTimeValue::floating(
+        local_date,
+        u8::try_from(now.hour()).ok()?,
+        u8::try_from(now.minute()).ok()?,
+        u8::try_from(now.second()).ok()?,
+    );
+    let utc_seconds = now.timestamp().checked_add(62_135_596_800)?;
+    Some(thinoda_core::smart_view::SmartViewAsOf { local, utc_seconds })
 }
 
 /// Import/export error.
@@ -381,8 +421,8 @@ pub enum DrawIoHtmlError {
 }
 
 pub use board_export::{
-    ExportLoss, NATIVE_FORMAT_VERSION, export_losses, outline_sheet, required_native_version,
-    synthesized_root_title, uses_board_semantics,
+    ExportLoss, NATIVE_FORMAT_VERSION, export_losses, export_losses_with_visual_context,
+    outline_sheet, required_native_version, synthesized_root_title, uses_board_semantics,
 };
 pub use gantt::{
     GanttBounds, GanttDocument, GanttRow, MAX_GANTT_CSV_BYTES, MAX_GANTT_IMAGE_PIXELS,
@@ -417,6 +457,8 @@ pub enum ImportWarning {
     DrawioGridAdjusted,
     /// Stale/edited semantic metadata was discarded; ordinary editable cells retained.
     DrawioSankeyStale,
+    /// Stale/edited Smart Object metadata was discarded; editable shapes were retained.
+    DrawioSmartObjectStale,
     /// A draw.io page background was approximated or omitted.
     DrawioBackgroundAdjusted,
     /// A draw.io folded note's appearance was approximated.
@@ -967,17 +1009,29 @@ pub fn export_bytes_with_consent_and_visual_context(
             | Format::PowerPoint
     );
     if exported_sheets(book, format, opts).any(|sheet| {
-        !sheet.resources.is_empty()
-            && !(format.is_drawio() && drawio_keeps_resources(sheet))
-            && (!supports_embedded_resources
-                || (format == Format::PowerPoint
-                    && (sheet
-                        .topics
-                        .values()
-                        .any(|topic| topic.attachment.is_some())
-                        || sheet.resources.entries.values().any(|resource| {
-                            !matches!(resource.media_type.as_str(), "image/png" | "image/jpeg")
-                        }))))
+        sheet.resources.entries.iter().any(|(id, resource)| {
+            let reference = format!("{}{id}", thinoda_core::resources::RESOURCE_PREFIX);
+            let smart_view_definition = resource.media_type == "application/json"
+                && sheet.canvas.objects.iter().any(|object| {
+                    object
+                        .smart
+                        .as_ref()
+                        .and_then(|smart| smart.view.package_resource.as_deref())
+                        == Some(reference.as_str())
+                });
+            !smart_view_definition
+                && !(format.is_drawio() && drawio_keeps_resources(sheet))
+                && (!supports_embedded_resources
+                    || (format == Format::PowerPoint
+                        && (sheet
+                            .topics
+                            .values()
+                            .any(|topic| topic.attachment.is_some())
+                            || !matches!(
+                                resource.media_type.as_str(),
+                                "image/png" | "image/jpeg"
+                            ))))
+        })
     }) {
         return Err(IoError::Invalid(
             "this format cannot yet preserve embedded resources; save as .thinoda to retain all bytes".into(),

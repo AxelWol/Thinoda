@@ -76,6 +76,11 @@ pub(crate) fn native_import(bytes: &[u8]) -> Result<Workbook, IoError> {
                 "draw.io group source IDs require native format version 56".into(),
             ));
         }
+        if version < 57 && (book.has_smart_objects() || book.has_data_tables()) {
+            return Err(IoError::NewerVersion(
+                "Smart Objects and data tables require native format version 57".into(),
+            ));
+        }
         if version < 55 && book.has_drawio_topic_source_ids() {
             return Err(IoError::NewerVersion(
                 "draw.io topic source IDs require native format version 55".into(),
@@ -352,6 +357,11 @@ pub(crate) fn native_import(bytes: &[u8]) -> Result<Workbook, IoError> {
         if book.has_text_markup() || book.has_drawio_page_math() {
             return Err(IoError::NewerVersion(
                 "markup syntax metadata requires native format version 58".into(),
+            ));
+        }
+        if book.has_smart_objects() || book.has_data_tables() {
+            return Err(IoError::NewerVersion(
+                "Smart Objects and data tables require native format version 57".into(),
             ));
         }
         if book.has_drawio_group_source_ids() {

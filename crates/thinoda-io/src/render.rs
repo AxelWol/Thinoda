@@ -2,10 +2,15 @@ use crate::{ExportOptions, IoError, VisualExportContext};
 use std::{borrow::Cow, collections::HashMap, io::Cursor};
 use thinoda_core::{
     Rect, Sheet, TextAlign, TopicId, Workbook,
+    data_table::DataTableRecord,
     equations::{self as math, Layout as EquationLayout, Primitive as EquationPrimitive},
     geometry::{Color, Vec2},
     layout::{ConnectorKind, Dir, TextMeasure, layout_sheet},
     model::TopicShape,
+    smart_view::{
+        InterpreterBudget, SceneRect, SmartMark, SmartViewContext, interpret_smart_view,
+        resolve_smart_view_definition,
+    },
     theme::Theme,
 };
 
@@ -802,6 +807,7 @@ fn svg_layout_with_fonts(
         let object = &*object;
         let clipped = clip_scene && open_scene_clip(&mut out, item.clip, "object", object.id.0);
         out.push_str(&board_object_svg(
+            s,
             item,
             object,
             bg,
@@ -1205,6 +1211,7 @@ fn svg_layout_with_fonts(
         let object = &*object;
         let clipped = clip_scene && open_scene_clip(&mut out, item.clip, "object", object.id.0);
         out.push_str(&board_object_svg(
+            s,
             item,
             object,
             bg,
@@ -1473,6 +1480,7 @@ fn open_scene_clip(out: &mut String, clip: Option<Rect>, kind: &str, id: u64) ->
 }
 
 fn board_object_svg(
+    sheet: &Sheet,
     item: &thinoda_core::SceneItem,
     object: &thinoda_core::board::CanvasObject,
     background: Color,
@@ -1666,6 +1674,207 @@ fn board_object_svg(
                 opacity,
             } => out.push_str(&styled_label_svg(&layout, &style, color, opacity)),
         }
+    }
+    if object.smart.is_some() {
+        out.push_str(&smart_object_svg(sheet, object, visual.as_of()));
+    }
+    out.push_str("</g>");
+    out
+}
+
+pub(super) fn smart_scene(
+    sheet: &Sheet,
+    object: &thinoda_core::board::CanvasObject,
+    as_of: Option<thinoda_core::smart_view::SmartViewAsOf>,
+) -> Option<thinoda_core::smart_view::SmartScene> {
+    let smart = object.smart.as_ref()?;
+    let Some(DataTableRecord::Typed(table)) = sheet.data_tables.get(&smart.table) else {
+        return None;
+    };
+    let definition = match resolve_smart_view_definition(&smart.view, &sheet.resources) {
+        Ok(definition) => definition,
+        Err(error) => {
+            log::warn!("Could not resolve Smart Object definition for visual export: {error}");
+            return None;
+        }
+    };
+    let context = SmartViewContext {
+        rect: SceneRect {
+            x: f64::from(object.rect.min.x),
+            y: f64::from(object.rect.min.y),
+            width: f64::from(object.rect.size.x),
+            height: f64::from(object.rect.size.y),
+        },
+        palette: Theme::for_settings(&sheet.theme).palette,
+        locale: table.locale_hint.clone().unwrap_or_else(|| "en".into()),
+        as_of,
+    };
+    Some(interpret_smart_view(
+        table,
+        smart,
+        definition.as_ref(),
+        &context,
+        InterpreterBudget::default(),
+    ))
+}
+
+fn smart_object_svg(
+    sheet: &Sheet,
+    object: &thinoda_core::board::CanvasObject,
+    as_of: Option<thinoda_core::smart_view::SmartViewAsOf>,
+) -> String {
+    let rect = object.rect;
+    let unavailable = |message: &str| {
+        format!(
+            "<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"middle\" dominant-baseline=\"central\" font-size=\"12\" fill=\"#9B1C1C\">{}</text>",
+            rect.center().x,
+            rect.center().y,
+            esc(message)
+        )
+    };
+    let Some(scene) = smart_scene(sheet, object, as_of) else {
+        return unavailable("Smart Object data or definition is unavailable");
+    };
+    let mut out = format!(
+        "<g class=\"smart-object\" role=\"img\" aria-label=\"{}\">",
+        esc(&scene.accessible_summary)
+    );
+    if scene.placeholder {
+        out.push_str(&unavailable(&scene.accessible_summary));
+        out.push_str("</g>");
+        return out;
+    }
+    for mark in &scene.marks {
+        match mark {
+            SmartMark::Rect { bounds, fill, .. } => out.push_str(&format!(
+                "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" fill=\"{}\"/>",
+                bounds.x,
+                bounds.y,
+                bounds.width.max(0.0),
+                bounds.height.max(0.0),
+                col(*fill)
+            )),
+            SmartMark::Path {
+                points,
+                closed,
+                fill,
+                stroke,
+                ..
+            } => {
+                let Some(first) = points.first() else {
+                    continue;
+                };
+                let mut path = format!("M {:.2},{:.2}", first[0], first[1]);
+                for point in &points[1..] {
+                    path.push_str(&format!(" L {:.2},{:.2}", point[0], point[1]));
+                }
+                if *closed {
+                    path.push_str(" Z");
+                }
+                out.push_str(&format!(
+                    "<path d=\"{path}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"1.5\"/>",
+                    fill.map_or_else(|| "none".into(), col),
+                    col(*stroke)
+                ));
+            }
+            SmartMark::Arc {
+                center,
+                inner_radius,
+                outer_radius,
+                start_radians,
+                end_radians,
+                fill,
+                ..
+            } => {
+                let steps = (((end_radians - start_radians).abs() * outer_radius / 5.0).ceil()
+                    as usize)
+                    .clamp(2, 128);
+                let mut points = Vec::with_capacity((steps + 1) * 2);
+                for step in 0..=steps {
+                    let angle =
+                        start_radians + (end_radians - start_radians) * step as f64 / steps as f64;
+                    points.push([
+                        center[0] + angle.cos() * outer_radius,
+                        center[1] + angle.sin() * outer_radius,
+                    ]);
+                }
+                if *inner_radius > 0.0 {
+                    for step in (0..=steps).rev() {
+                        let angle = start_radians
+                            + (end_radians - start_radians) * step as f64 / steps as f64;
+                        points.push([
+                            center[0] + angle.cos() * inner_radius,
+                            center[1] + angle.sin() * inner_radius,
+                        ]);
+                    }
+                } else {
+                    points.push(*center);
+                }
+                let Some(first) = points.first() else {
+                    continue;
+                };
+                let mut path = format!("M {:.2},{:.2}", first[0], first[1]);
+                for point in &points[1..] {
+                    path.push_str(&format!(" L {:.2},{:.2}", point[0], point[1]));
+                }
+                path.push_str(" Z");
+                out.push_str(&format!(
+                    "<path d=\"{path}\" fill=\"{}\" stroke=\"none\"/>",
+                    col(*fill)
+                ));
+            }
+            SmartMark::Point {
+                center,
+                radius,
+                fill,
+                ..
+            } => out.push_str(&format!(
+                "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{:.2}\" fill=\"{}\"/>",
+                center[0],
+                center[1],
+                radius.max(0.0),
+                col(*fill)
+            )),
+            SmartMark::Axis {
+                start,
+                end,
+                ticks,
+                horizontal,
+                ..
+            } => {
+                out.push_str(&format!(
+                    "<path d=\"M {:.2},{:.2} L {:.2},{:.2}\" fill=\"none\" stroke=\"#666666\" stroke-width=\"1\"/>",
+                    start[0], start[1], end[0], end[1]
+                ));
+                let count = (*ticks).clamp(1, thinoda_core::smart_view::MAX_TICKS_PER_AXIS);
+                for index in 0..=count {
+                    let ratio = index as f64 / count as f64;
+                    let x = start[0] + (end[0] - start[0]) * ratio;
+                    let y = start[1] + (end[1] - start[1]) * ratio;
+                    let (dx, dy) = if *horizontal { (0.0, 4.0) } else { (-4.0, 0.0) };
+                    out.push_str(&format!(
+                        "<path d=\"M {:.2},{:.2} L {:.2},{:.2}\" fill=\"none\" stroke=\"#666666\" stroke-width=\"1\"/>",
+                        x, y, x + dx, y + dy
+                    ));
+                }
+            }
+            SmartMark::Legend { bounds, color, .. } => out.push_str(&format!(
+                "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" fill=\"{}\"/>",
+                bounds.x,
+                bounds.y,
+                bounds.width.max(0.0),
+                bounds.height.max(0.0),
+                col(*color)
+            )),
+        }
+    }
+    for run in &scene.text_runs {
+        out.push_str(&format!(
+            "<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"middle\" dominant-baseline=\"central\" font-family=\"Segoe UI, Helvetica, Arial, sans-serif\" font-size=\"11\" fill=\"#222222\">{}</text>",
+            run.bounds.x + run.bounds.width / 2.0,
+            run.bounds.y + run.bounds.height / 2.0,
+            esc(&run.text)
+        ));
     }
     out.push_str("</g>");
     out
@@ -2245,6 +2454,7 @@ mod tests {
         let object = sheet.canvas.object(id).unwrap();
         let draw = |item: &thinoda_core::SceneItem| {
             board_object_svg(
+                &sheet,
                 item,
                 object,
                 Color::WHITE,
@@ -2377,6 +2587,7 @@ mod tests {
                             .find(|item| item.id == SceneId::Object(id))
                             .unwrap();
                         let actual = board_object_svg(
+                            &sheet,
                             item,
                             sheet.canvas.object(id).unwrap(),
                             Color::WHITE,

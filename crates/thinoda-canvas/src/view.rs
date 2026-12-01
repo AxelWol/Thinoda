@@ -696,6 +696,8 @@ pub struct MapView {
     /// Settings for subsequently started ink gestures.
     pub ink_settings: InkSettings,
     pub board_labels: BoardLabels,
+    /// Locale identifier for data-bound chart formatting.
+    pub smart_locale: String,
     /// Host-provided installed families for rich board-label editing.
     pub label_font_families: Option<Arc<[String]>>,
     pub selected_object: Option<ObjectSelection>,
@@ -763,6 +765,7 @@ impl Default for MapView {
             board_tool: BoardTool::Select,
             ink_settings: InkSettings::default(),
             board_labels: BoardLabels::default(),
+            smart_locale: "en".into(),
             label_font_families: None,
             selected_object: None,
             context_marker: None,
@@ -2387,6 +2390,7 @@ impl MapCanvas {
             &PaintOptions {
                 dark: view.dark,
                 accent: view.accent,
+                locale: Some(&view.smart_locale),
                 show_grid: true,
                 ..Default::default()
             },
@@ -3379,6 +3383,7 @@ impl MapCanvas {
             editing: view.editing_topic(),
             accent: view.accent,
             dark: view.dark,
+            locale: Some(&view.smart_locale),
             filter: filter.as_deref(),
             dimmed,
             selected_object: view.selected_object,

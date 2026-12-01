@@ -1,4 +1,4 @@
-_Last updated: 2026-11-21 13:21:20 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-01 12:30:59 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 <p align="center"><img src="assets/icon.svg" alt="Thinoda logo" width="128"></p>
 
@@ -158,6 +158,18 @@ those system-owned controls. WinGet publishing remains paused.
   waypoints or markers. Layout is basic, without crossing minimization. The color
   legend is inspector-only; exports retain numeric labels. Physical touch/pen,
   high-DPI devices and external-viewer appearance still require exploratory QA.
+- **Smart Objects and Timelines (v1):** Insert > Smart Objects adds bounded,
+  editable chart and event-timeline views to a board. Each object owns a typed
+  table; use **Edit data** for spreadsheet-like cell edits, row/column changes,
+  role bindings, diagnostics and a live draft preview. Chart definitions are
+  versioned and pinned in the document; timeline events use the same table and
+  link rules. Apply commits one undoable edit, and native files retain the data.
+  SVG, raster, PDF and Office exports render a static view; hover details are
+  unavailable there and export preflight identifies omitted timeline details
+  and the captured local date for an enabled today marker. Thinoda's draw.io
+  extension and XMind private snapshot preserve Thinoda-specific semantics;
+  other editors may show only the visual shape projection. This is not a claim
+  of PowerPoint, Excel, draw.io or XMind feature fidelity.
 - **Live Pitch** presents saved slides and crops inside the app. Previous/Next
   buttons, arrows/Page Up/Page Down/Space, Home/End and First/Last buttons navigate;
   Escape or Exit Pitch closes only the player. Choose None, Fade, Slide, Push or
@@ -528,6 +540,11 @@ those system-owned controls. WinGet publishing remains paused.
 - Select submenu offers visible siblings, descendants, inversion and central-topic
   navigation. Arrange offers natural child-title sorting and floating-topic edge/
   center alignment or equal center spacing, each in one undo step.
+  Distribute as Matrix (Rows First, Columns First or Auto) places two or more
+  floating topics, cards, shapes or groups in a grid anchored at the selection's
+  top-left; rows follow vertical order and columns horizontal order. Move an item
+  and distribute again to reassign it. Locked items stay in place; interior empty
+  cells are not kept.
   Sorting is rejected if it would split a Summary/boundary's source membership.
 - Tools > Merge Map Files appends complete `.thinoda`/`.xmind` sheets in one undo step.
   All inputs must load successfully; source files stay untouched and destination
@@ -970,6 +987,12 @@ those system-owned controls. WinGet publishing remains paused.
   generate a whole map — with any OpenAI-compatible server
   Replies use the selected UI language (Auto follows the OS locale) and fall back to
   English when the model cannot write it; *Translate* keeps the target language you ask for.
+- AI on boards and objects (#180): the same commands work on selected cards, shapes,
+  connectors, containers and table cells; *AI: Generate Diagram…* creates a new board
+  sheet laid out by Thinoda. Models return a bounded, typed proposal that is listed for
+  review; only the changes you accept are applied, as one undo step. Notes and
+  attachments are never sent, positions are never taken from the model, and FIM sheets
+  are read-only (answers are shown, not applied). See [AI issue #180 plan](docs/AI-ISSUE-180.md).
 
 ## AI setup (LM Studio)
 

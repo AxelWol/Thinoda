@@ -1,0 +1,12 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 1,
+  "package": "thinoda.smart",
+  "id": "chart.scatter",
+  "title": "Scatter chart",
+  "revision": 1,
+  "requires": ["mark.axis", "mark.legend", "mark.point", "mark.text", "scale.civil-time", "scale.linear"],
+  "roles": ["x", "values"],
+  "mark": "scatter"
+}

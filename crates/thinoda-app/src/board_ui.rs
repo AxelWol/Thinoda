@@ -851,6 +851,19 @@ pub(crate) fn configure_board_labels(ctx: &Context, key: &str, view: &mut MapVie
     if ctx.data(|data| data.get_temp::<i18n::Lang>(id)) == Some(language) {
         return;
     }
+    view.smart_locale = match language {
+        i18n::Lang::En => "en",
+        i18n::Lang::De => "de",
+        i18n::Lang::Es => "es",
+        i18n::Lang::Fr => "fr",
+        i18n::Lang::Da => "da",
+        i18n::Lang::Nl => "nl",
+        i18n::Lang::Pt => "pt-PT",
+        i18n::Lang::It => "it",
+        i18n::Lang::Pl => "pl",
+        i18n::Lang::PtBr => "pt-BR",
+    }
+    .into();
     let labels = &mut view.board_labels;
     labels.sticky = t("Sticky note").into();
     labels.text = t("Text card").into();
@@ -1214,6 +1227,7 @@ impl ThinodaApp {
         let mut command = None;
         let mut insert_shape = None;
         let mut insert_table = None;
+        let mut insert_smart_view = None;
         let content_width = (canvas.width() - 36.0).max(0.0);
         let toolbar_width = if collapsed {
             content_width.min(34.0)
@@ -1335,6 +1349,24 @@ impl ThinodaApp {
                                 }
                             },
                         );
+                        board_tool_popup(
+                            ui,
+                            CommandIcon::from(icons::TABLE).with_tone(ribbon::IconTone::Create),
+                            "Smart Objects",
+                            collapsed,
+                            false,
+                            row_height,
+                            |ui| {
+                                for definition in
+                                    thinoda_core::smart_view::builtin_smart_view_definitions()
+                                {
+                                    if ui.button(t(&definition.title)).clicked() {
+                                        insert_smart_view = Some(definition.id.clone());
+                                        ui.close_kind(egui::UiKind::Menu);
+                                    }
+                                }
+                            },
+                        );
                         for (value, label) in [
                             (BoardTool::Connector, "Connector tool"),
                             (BoardTool::Frame, "Frame tool"),
@@ -1407,6 +1439,9 @@ impl ThinodaApp {
         }
         if let Some((rows, columns)) = insert_table {
             self.insert_board_table(ctx, rows, columns);
+        }
+        if let Some(definition_id) = insert_smart_view {
+            self.insert_board_smart_object(ctx, &definition_id);
         }
         Some(toolbar.response.rect)
     }
@@ -2007,6 +2042,29 @@ impl ThinodaApp {
         }
         let Some(doc) = self.doc_mut() else { return };
         match doc.view.insert_board_shape(&mut doc.doc, shape) {
+            Ok(_) => {
+                ctx.memory_mut(|memory| memory.request_focus(thinoda_canvas::MapCanvas::id()));
+            }
+            Err(error) => {
+                self.toasts
+                    .error(format!("{}: {error}", t("Not possible here")));
+            }
+        }
+    }
+
+    fn insert_board_smart_object(&mut self, ctx: &Context, definition_id: &str) {
+        if !self.command_available(&Cmd::BoardTool(BoardTool::Select)) {
+            self.toasts.warning(t("Not possible here"));
+            return;
+        }
+        if !self.finish_canvas_text_edit() {
+            return;
+        }
+        let Some(doc) = self.doc_mut() else { return };
+        match doc
+            .view
+            .insert_board_smart_object(&mut doc.doc, definition_id)
+        {
             Ok(_) => {
                 ctx.memory_mut(|memory| memory.request_focus(thinoda_canvas::MapCanvas::id()));
             }
@@ -3671,6 +3729,7 @@ impl ThinodaApp {
         let gesture_active = doc.view.has_active_canvas_gesture();
         let mut edited = original.clone();
         let mut clear_waypoints = false;
+        let mut open_smart_data = false;
         let mut open_link = None;
         let mut label_error = None;
         let mut edit_extra_label = None;
@@ -3858,6 +3917,10 @@ impl ThinodaApp {
                     optional_color(ui, "Fill", &mut edited.style.fill, Color::WHITE);
                     optional_color(ui, "Stroke", &mut edited.style.stroke, Color::BLACK);
                     width_field(ui, &mut edited.style.stroke_width);
+                    smart_object_properties(ui, edited.smart.as_mut());
+                    if edited.smart.is_some() && ui.button(t("Edit data…")).clicked() {
+                        open_smart_data = true;
+                    }
                 }
                 CanvasObjectKind::Connector(connector) => {
                     if connector.sankey.is_some() {
@@ -4131,6 +4194,7 @@ impl ThinodaApp {
                         current.double_ellipse_margin = edited.double_ellipse_margin;
                         current.stencil = edited.stencil;
                         current.data = edited.data;
+                        current.smart = edited.smart;
                         match (&mut current.kind, edited.kind) {
                             (
                                 CanvasObjectKind::Shape { shape, .. },
@@ -4195,6 +4259,12 @@ impl ThinodaApp {
             self.board_label_style_properties(ui);
         }
         self.board_structure_properties(ui);
+        if open_smart_data
+            && let Some(doc) = self.doc()
+            && let Err(error) = crate::board_smart_data::open(ui.ctx(), doc, id)
+        {
+            self.toasts.error(error);
+        }
         true
     }
 
@@ -5137,6 +5207,223 @@ fn shape_grid(
         }
     });
     selected
+}
+
+fn smart_object_properties(
+    ui: &mut Ui,
+    smart: Option<&mut thinoda_core::smart_object::SmartObjectRef>,
+) {
+    let Some(smart) = smart else {
+        return;
+    };
+    let Some(definition) =
+        thinoda_core::smart_view::builtin_smart_view(&smart.view.package, &smart.view.definition)
+    else {
+        widgets::caption(ui, t("Unsupported Smart Object view"));
+        return;
+    };
+
+    ui.separator();
+    let is_timeline = definition.mark == thinoda_core::smart_view::SmartMarkFamily::Timeline;
+    ui.strong(t(if is_timeline {
+        "Timeline"
+    } else {
+        "Smart chart"
+    }));
+    let mut elements = vec![
+        ("title", "Show title"),
+        ("subtitle", "Show subtitle"),
+        ("legend", "Show legend"),
+        ("hoverValues", "Show hover values"),
+    ];
+    if is_timeline {
+        elements.extend([
+            ("axis", "Show timeline axis"),
+            ("labels", "Show event labels"),
+            ("unplaced", "Show unplaced events"),
+        ]);
+    } else if !matches!(
+        definition.mark,
+        thinoda_core::smart_view::SmartMarkFamily::Pie
+            | thinoda_core::smart_view::SmartMarkFamily::Doughnut
+    ) {
+        elements.push(("categoryAxis", "Show category axis"));
+    }
+    for (key, label) in elements {
+        let mut enabled = smart.elements.get(key).copied().unwrap_or(true);
+        if ui.checkbox(&mut enabled, t(label)).changed() {
+            smart.elements.insert(key.into(), enabled);
+        }
+    }
+
+    for (key, label, default) in [
+        ("titleText", "Chart title", definition.title.as_str()),
+        ("subtitleText", "Chart subtitle", ""),
+    ] {
+        let mut value = smart
+            .options
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(default)
+            .to_owned();
+        let response = widgets::property_field(ui, t(label), |ui| {
+            ui.add(egui::TextEdit::singleline(&mut value).char_limit(256))
+        });
+        if response.changed() {
+            smart
+                .options
+                .insert(key.into(), serde_json::Value::String(value));
+        }
+    }
+
+    if is_timeline {
+        for (key, label, default, values) in [
+            (
+                "layout",
+                "Timeline layout",
+                "alternating",
+                &[
+                    ("single", "Single lane"),
+                    ("alternating", "Alternating"),
+                    ("lanes", "Swimlanes"),
+                ][..],
+            ),
+            (
+                "timeScale",
+                "Timeline scale",
+                "proportional",
+                &[
+                    ("proportional", "Proportional time"),
+                    ("sequence", "Sequence (not proportional)"),
+                ][..],
+            ),
+            (
+                "labels",
+                "Timeline labels",
+                "titleDate",
+                &[
+                    ("title", "Title"),
+                    ("titleDate", "Title and date"),
+                    ("titleDateDescription", "Title, date and description"),
+                ][..],
+            ),
+        ] {
+            let current = smart
+                .options
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(default);
+            let mut selected = current.to_owned();
+            widgets::property_field(ui, t(label), |ui| {
+                egui::ComboBox::from_id_salt(("smart_timeline_option", smart.table, key))
+                    .selected_text(t(values
+                        .iter()
+                        .find(|(value, _)| *value == selected)
+                        .map_or(values[0].1, |(_, label)| *label)))
+                    .show_ui(ui, |ui| {
+                        for (value, label) in values {
+                            ui.selectable_value(&mut selected, (*value).into(), t(label));
+                        }
+                    })
+                    .response
+            });
+            if selected != current {
+                smart
+                    .options
+                    .insert(key.into(), serde_json::Value::String(selected));
+            }
+        }
+        let mut today_marker = smart
+            .options
+            .get("todayMarker")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        if ui
+            .checkbox(&mut today_marker, t("Show today marker"))
+            .changed()
+        {
+            smart
+                .options
+                .insert("todayMarker".into(), serde_json::Value::Bool(today_marker));
+        }
+        return;
+    }
+
+    let part_to_whole = matches!(
+        definition.mark,
+        thinoda_core::smart_view::SmartMarkFamily::Pie
+            | thinoda_core::smart_view::SmartMarkFamily::Doughnut
+    );
+    let current_labels = smart
+        .options
+        .get("dataLabels")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("off");
+    let mut labels = current_labels.to_owned();
+    widgets::property_field(ui, t("Data labels"), |ui| {
+        egui::ComboBox::from_id_salt(("smart_data_labels", smart.table))
+            .selected_text(t(match labels.as_str() {
+                "value" => "Value",
+                "category" => "Category",
+                "percent" => "Percent",
+                _ => "Off",
+            }))
+            .show_ui(ui, |ui| {
+                for (value, label) in [("off", "Off"), ("value", "Value"), ("category", "Category")]
+                {
+                    ui.selectable_value(&mut labels, value.into(), t(label));
+                }
+                if part_to_whole {
+                    ui.selectable_value(&mut labels, "percent".into(), t("Percent"));
+                }
+            })
+            .response
+    });
+    if labels != current_labels {
+        smart
+            .options
+            .insert("dataLabels".into(), serde_json::Value::String(labels));
+    }
+
+    if matches!(
+        definition.mark,
+        thinoda_core::smart_view::SmartMarkFamily::Column
+            | thinoda_core::smart_view::SmartMarkFamily::Bar
+            | thinoda_core::smart_view::SmartMarkFamily::Line
+            | thinoda_core::smart_view::SmartMarkFamily::Area
+    ) {
+        let current_empty = smart
+            .options
+            .get("emptyCells")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("gap");
+        let mut empty = current_empty.to_owned();
+        widgets::property_field(ui, t("Empty cells"), |ui| {
+            egui::ComboBox::from_id_salt(("smart_empty_cells", smart.table))
+                .selected_text(t(match empty.as_str() {
+                    "zero" => "Zero",
+                    "connect" => "Connect gaps",
+                    _ => "Gap",
+                }))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut empty, "gap".into(), t("Gap"));
+                    ui.selectable_value(&mut empty, "zero".into(), t("Zero"));
+                    if matches!(
+                        definition.mark,
+                        thinoda_core::smart_view::SmartMarkFamily::Line
+                            | thinoda_core::smart_view::SmartMarkFamily::Area
+                    ) {
+                        ui.selectable_value(&mut empty, "connect".into(), t("Connect gaps"));
+                    }
+                })
+                .response
+        });
+        if empty != current_empty {
+            smart
+                .options
+                .insert("emptyCells".into(), serde_json::Value::String(empty));
+        }
+    }
 }
 
 fn shape_tile(
@@ -6724,6 +7011,85 @@ mod tests {
                 "{width}"
             );
         }
+    }
+
+    #[test]
+    fn smart_object_gallery_inserts_a_chart_with_its_bound_data_table() {
+        let mut harness = Harness::builder()
+            .with_size(vec2(800.0, 900.0))
+            .build_ui_state(expanded_toolbar, ThinodaApp::headless());
+        harness.run_steps(3);
+        harness.get_by_label("Smart Objects").click();
+        harness.run_steps(3);
+        harness
+            .get_by_role_and_label(egui::Role::Button, "Line chart")
+            .click();
+        harness.run_steps(3);
+
+        let sheet = harness.state().doc().unwrap().doc.sheet();
+        assert_eq!(sheet.canvas.objects.len(), 1);
+        let object = &sheet.canvas.objects[0];
+        let smart = object.smart.as_ref().unwrap();
+        assert_eq!(smart.view.definition, "chart.line");
+        assert!(sheet.data_tables.contains_key(&smart.table));
+        assert_eq!(
+            harness.state().doc().unwrap().view.board_selection,
+            vec![object.id]
+        );
+    }
+
+    #[test]
+    fn smart_object_inspector_toggles_are_persisted_and_undoable() {
+        let mut app = ThinodaApp::headless();
+        let doc = app.doc_mut().unwrap();
+        let id = doc
+            .view
+            .insert_board_smart_object(&mut doc.doc, "chart.column")
+            .unwrap();
+        let mut harness = Harness::builder()
+            .with_size(vec2(500.0, 900.0))
+            .build_ui_state(
+                |ui, app: &mut ThinodaApp| {
+                    app.board_object_properties(ui);
+                },
+                app,
+            );
+        harness.run_steps(3);
+        harness.get_by_label("Show title").click();
+        harness.run_steps(3);
+
+        let doc = harness.state().doc().unwrap();
+        assert_eq!(
+            doc.doc
+                .sheet()
+                .canvas
+                .object(id)
+                .unwrap()
+                .smart
+                .as_ref()
+                .unwrap()
+                .elements
+                .get("title"),
+            Some(&false)
+        );
+        assert!(doc.doc.undo_label().is_some());
+        assert!(harness.state_mut().doc_mut().unwrap().doc.undo());
+        assert!(
+            harness
+                .state()
+                .doc()
+                .unwrap()
+                .doc
+                .sheet()
+                .canvas
+                .object(id)
+                .unwrap()
+                .smart
+                .as_ref()
+                .unwrap()
+                .elements
+                .is_empty()
+        );
     }
 
     #[test]

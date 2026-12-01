@@ -9,6 +9,22 @@ use thinoda_ui::{
     ribbon::{CommandIcon, IconTone as T},
 };
 
+fn arrangement_icon(arrangement: FloatingArrangement) -> (&'static str, Option<&'static str>) {
+    match arrangement {
+        FloatingArrangement::Left => (I::ALIGN_LEFT, None),
+        FloatingArrangement::HorizontalCenter => (I::ALIGN_CENTER, None),
+        FloatingArrangement::Right => (I::ALIGN_RIGHT, None),
+        FloatingArrangement::Top => (I::ALIGN_TOP, None),
+        FloatingArrangement::VerticalCenter => (I::ALIGN_MIDDLE, None),
+        FloatingArrangement::Bottom => (I::ALIGN_BOTTOM, None),
+        FloatingArrangement::DistributeHorizontal => (I::DISTRIBUTE_HORIZONTAL, None),
+        FloatingArrangement::DistributeVertical => (I::DISTRIBUTE_VERTICAL, None),
+        FloatingArrangement::DistributeMatrixRows => (I::TABLE, Some(I::ARROW_RIGHT)),
+        FloatingArrangement::DistributeMatrixColumns => (I::TABLE, Some(I::ARROW_DOWN)),
+        FloatingArrangement::DistributeMatrixAuto => (I::TABLE, None),
+    }
+}
+
 pub(crate) fn board_tool_glyph(tool: BoardTool) -> CommandIcon {
     let (symbol, badge) = match tool {
         BoardTool::Select => (I::BOARD_SELECT, None),
@@ -90,20 +106,10 @@ pub(crate) fn command_glyph(command: &Cmd) -> CommandIcon {
                 }),
                 T::Edit,
             ),
-            thinoda_canvas::BoardAction::Arrange(arrangement) => (
-                match arrangement {
-                    FloatingArrangement::Left => I::ALIGN_LEFT,
-                    FloatingArrangement::HorizontalCenter => I::ALIGN_CENTER,
-                    FloatingArrangement::Right => I::ALIGN_RIGHT,
-                    FloatingArrangement::Top => I::ALIGN_TOP,
-                    FloatingArrangement::VerticalCenter => I::ALIGN_MIDDLE,
-                    FloatingArrangement::Bottom => I::ALIGN_BOTTOM,
-                    FloatingArrangement::DistributeHorizontal => I::DISTRIBUTE_HORIZONTAL,
-                    FloatingArrangement::DistributeVertical => I::DISTRIBUTE_VERTICAL,
-                },
-                None,
-                T::Edit,
-            ),
+            thinoda_canvas::BoardAction::Arrange(arrangement) => {
+                let (icon, badge) = arrangement_icon(*arrangement);
+                (icon, badge, T::Edit)
+            }
             thinoda_canvas::BoardAction::Layout(kind) => (
                 match kind {
                     GraphLayout::TreeDown | GraphLayout::TreeRight => I::MAP,
@@ -175,6 +181,7 @@ pub(crate) fn command_glyph(command: &Cmd) -> CommandIcon {
             AiCommand::Explain => (I::EXPLAIN, None, T::Ai),
             AiCommand::Summarize => (I::SUMMARIZE, None, T::Ai),
             AiCommand::GenerateMap => (I::MAP, Some(I::AI), T::Ai),
+            AiCommand::GenerateDiagram => (I::BOARD_SHAPES, Some(I::AI), T::Ai),
             AiCommand::Rewrite => (I::EDIT, Some(I::AI), T::Ai),
             AiCommand::Translate => (I::TRANSLATE, None, T::Ai),
             AiCommand::Grow => (I::SUBTOPIC, Some(I::AI), T::Ai),
@@ -242,20 +249,10 @@ pub(crate) fn command_glyph(command: &Cmd) -> CommandIcon {
             Action::InvertSelection => (I::INVERT, None, T::Edit),
             Action::SortAscending => (I::SORT, Some(I::ARROW_UP), T::Edit),
             Action::SortDescending => (I::SORT, Some(I::ARROW_DOWN), T::Edit),
-            Action::AlignFloating(arrangement) => (
-                match arrangement {
-                    FloatingArrangement::Left => I::ALIGN_LEFT,
-                    FloatingArrangement::HorizontalCenter => I::ALIGN_CENTER,
-                    FloatingArrangement::Right => I::ALIGN_RIGHT,
-                    FloatingArrangement::Top => I::ALIGN_TOP,
-                    FloatingArrangement::VerticalCenter => I::ALIGN_MIDDLE,
-                    FloatingArrangement::Bottom => I::ALIGN_BOTTOM,
-                    FloatingArrangement::DistributeHorizontal => I::DISTRIBUTE_HORIZONTAL,
-                    FloatingArrangement::DistributeVertical => I::DISTRIBUTE_VERTICAL,
-                },
-                None,
-                T::Edit,
-            ),
+            Action::AlignFloating(arrangement) => {
+                let (icon, badge) = arrangement_icon(*arrangement);
+                (icon, badge, T::Edit)
+            }
             Action::ToggleMarker(_) => (I::MARKER, Some(I::ADD), T::Format),
             Action::ToggleMarkerColor(..) | Action::SetMarkerColor(..) => {
                 (I::MARKER, Some(I::FORMAT), T::Format)
