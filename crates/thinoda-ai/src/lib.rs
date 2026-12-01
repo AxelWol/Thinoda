@@ -12,6 +12,7 @@ pub mod harness;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mock;
 pub mod outline;
+pub mod proposal;
 mod stream;
 pub mod tasks;
 #[cfg(target_arch = "wasm32")]
@@ -30,8 +31,9 @@ use serde_json::{Value, json};
 
 pub use embeddings::AiEmbeddingJob;
 pub use outline::{Outline, OutlineNode, parse_outline, strip_reasoning};
+pub use proposal::{Proposal, ProposalError, RequestPolicy, parse_proposal};
 pub use stream::{AiStreamEvent, AiStreamJob};
-pub use tasks::{AiTask, OutputKind, TopicContext, TransformAction};
+pub use tasks::{AiTask, OutputKind, ProposeAction, TopicContext, TransformAction};
 
 /// Default endpoint: LM Studio's local server.
 pub const DEFAULT_BASE_URL: &str = "http://127.0.0.1:1234/v1";
@@ -255,6 +257,16 @@ fn finish(task: &AiTask, text: &str, model: String) -> Result<AiResult> {
                 return Err(AiError::Parse(
                     "expected a single title of at most 1024 bytes".into(),
                 ));
+            }
+            AiOutput::Text(t)
+        }
+        OutputKind::Proposal => {
+            let t = strip_reasoning(text);
+            if t.is_empty() {
+                return Err(AiError::Empty);
+            }
+            if t.len() > proposal::MAX_REPLY_BYTES {
+                return Err(AiError::Parse("proposal exceeds 64 KiB".into()));
             }
             AiOutput::Text(t)
         }

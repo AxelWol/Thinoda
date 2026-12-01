@@ -249,10 +249,16 @@ impl ThinodaApp {
             vec![CtxEntry::Submenu {
                 label: "AI",
                 icon: Some(thinoda_ui::icons::AI),
-                entries: vec![cmd(
-                    AiCommand::GenerateMap.label(),
-                    Cmd::Ai(AiCommand::GenerateMap),
-                )],
+                entries: vec![
+                    cmd(
+                        AiCommand::GenerateMap.label(),
+                        Cmd::Ai(AiCommand::GenerateMap),
+                    ),
+                    cmd(
+                        AiCommand::GenerateDiagram.label(),
+                        Cmd::Ai(AiCommand::GenerateDiagram),
+                    ),
+                ],
             }],
             vec![cmd("Command Palette…", Cmd::Palette)],
         ])
@@ -335,7 +341,7 @@ impl ThinodaApp {
             self.short_select_menu(),
             self.tools_menu(),
         ]);
-        if target.cards && !target.objects {
+        if target.cards || target.objects {
             submenus.push(self.ai_menu());
         }
         submenus.push(self.view_menu(false));
