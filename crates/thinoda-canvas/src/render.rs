@@ -331,9 +331,9 @@ pub(crate) fn paint_map_scene(
             6.0 * z,
             4.0 * z,
         );
-        if let Some(t) = bd.and_then(|x| x.title.as_ref()) {
+        if let Some(t) = bd.and_then(|x| x.display_title()) {
             let font = FontId::proportional(12.0 * z);
-            let g = painter.layout_no_wrap(t.clone(), font, Color32::WHITE);
+            let g = painter.layout_no_wrap(t.into_owned(), font, Color32::WHITE);
             let tr = Rect::from_min_size(
                 r.left_top() + vec2(8.0 * z, -g.size().y - 2.0 * z),
                 g.size() + vec2(10.0 * z, 4.0 * z),
@@ -501,9 +501,9 @@ pub(crate) fn paint_map_scene(
                 painter.circle(xf.pos(point), 5.0, bg, Stroke::new(1.5, opts.accent));
             }
         }
-        if let Some(title) = rel.map(|x| x.title.as_str()).filter(|t| !t.is_empty()) {
+        if let Some(title) = rel.map(|x| x.display_title()).filter(|t| !t.is_empty()) {
             let font = FontId::proportional(CANVAS_LABEL_FONT_SIZE * z);
-            let g = painter.layout_no_wrap(title.to_owned(), font, color);
+            let g = painter.layout_no_wrap(title.into_owned(), font, color);
             let m = xf.pos(r.mid);
             let rr = Rect::from_center_size(m, g.size() + vec2(8.0, 4.0) * z);
             painter.rect_filled(rr, CornerRadius::same((4.0 * z) as u8), bg);

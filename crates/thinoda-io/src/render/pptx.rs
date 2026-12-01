@@ -973,7 +973,8 @@ pub(crate) fn editable_slide(
             1.0,
             true,
         );
-        if let Some(title) = &source.title {
+        if let Some(title) = source.display_title() {
+            let title = title.as_ref();
             draw.label(
                 Rect::from_min_size(
                     boundary.rect.min + Vec2::new(6.0, 2.0),
@@ -1049,11 +1050,12 @@ pub(crate) fn editable_slide(
             true,
             true,
         );
-        if !source.title.is_empty() {
-            let size = Vec2::new((source.title.chars().count() as f32 * 7.0).max(10.0), 18.0);
+        let title = source.display_title();
+        if !title.is_empty() {
+            let size = Vec2::new((title.chars().count() as f32 * 7.0).max(10.0), 18.0);
             draw.label(
                 Rect::from_center_size(relationship.mid, size),
-                &source.title,
+                &title,
                 12.0,
                 grey,
             );

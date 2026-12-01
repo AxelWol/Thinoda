@@ -9075,6 +9075,15 @@ impl ThinodaApp {
         let label = ui.label(t("Relationship title"));
         let (response, title) = buffered_text(ui, (&salt, "title"), &rel.title, 0, "");
         response.labelled_by(label.id);
+        let mut use_markup = rel.title_syntax.is_some();
+        let markup =
+            (ui.checkbox(&mut use_markup, t("Markdown")).changed() && touch_allowed).then(|| {
+                use_markup.then(|| {
+                    thinoda_core::markup::MarkupSyntax::gfm(
+                        thinoda_core::markup::MarkupProfile::Inline,
+                    )
+                })
+            });
         let mut from = rel.from;
         let mut to = rel.to;
         for (name, value, other) in [
@@ -9179,12 +9188,19 @@ impl ThinodaApp {
             .clicked()
             && touch_allowed;
         let reconnect = touch_allowed && (from != rel.from || to != rel.to);
-        let changed =
-            title.is_some() || color.is_some() || reset || changed_points.is_some() || reconnect;
+        let changed = title.is_some()
+            || markup.is_some()
+            || color.is_some()
+            || reset
+            || changed_points.is_some()
+            || reconnect;
         let result = if changed {
             d.doc.edit_sheet("Edit Relationship", |s| {
                 if let Some(title) = title {
                     s.set_relationship_title(id, &title)?;
+                }
+                if let Some(markup) = markup {
+                    s.set_relationship_title_syntax(id, markup)?;
                 }
                 if reconnect {
                     s.reconnect_relationship(id, from, to)?;

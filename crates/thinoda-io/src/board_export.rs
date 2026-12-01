@@ -489,6 +489,16 @@ pub fn export_losses(book: &Workbook, format: Format, opts: &ExportOptions) -> V
                                     .is_some_and(thinoda_core::notes::NoteContent::is_markdown_v2)
                         })
                         .count()
+                        + sheet
+                            .relationships
+                            .iter()
+                            .filter(|relationship| relationship.title_syntax.is_some())
+                            .count()
+                        + sheet
+                            .boundaries
+                            .iter()
+                            .filter(|boundary| boundary.title_syntax.is_some())
+                            .count()
                 })
                 .sum(),
         );

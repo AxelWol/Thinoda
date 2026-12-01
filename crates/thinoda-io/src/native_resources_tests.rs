@@ -93,6 +93,76 @@ fn markup_syntax_requires_native_format_58_and_round_trips() {
 }
 
 #[test]
+fn relationship_and_boundary_markup_round_trips_and_renders_projection() {
+    let mut book = empty_book(1);
+    let sheet = &mut book.sheets[0];
+    let a = sheet.insert_child(sheet.root, "A").unwrap();
+    let b = sheet.insert_child(sheet.root, "B").unwrap();
+    let rel = sheet.add_relationship(a, b).unwrap();
+    let boundary = sheet.add_boundary(&[a, b]).unwrap();
+    sheet
+        .set_relationship_title(rel, "**Rel** <x> & y")
+        .unwrap();
+    sheet
+        .set_boundary_title(boundary, Some("_Zone_ one".into()))
+        .unwrap();
+    let inline =
+        thinoda_core::markup::MarkupSyntax::gfm(thinoda_core::markup::MarkupProfile::Inline);
+    sheet
+        .set_relationship_title_syntax(rel, Some(inline.clone()))
+        .unwrap();
+    sheet
+        .set_boundary_title_syntax(boundary, Some(inline))
+        .unwrap();
+
+    assert_eq!(crate::required_native_version(&book), 58);
+    let encoded = crate::formats::native_export(&book).unwrap();
+    assert_eq!(crate::formats::native_import(&encoded).unwrap(), book);
+    assert_eq!(
+        crate::export_losses(&book, Format::XMind, &ExportOptions::default())
+            .into_iter()
+            .filter(|loss| matches!(loss, crate::ExportLoss::MarkupExportedAsSource(_)))
+            .collect::<Vec<_>>(),
+        vec![crate::ExportLoss::MarkupExportedAsSource(2)]
+    );
+    let xmind = crate::export_bytes(&book, Format::XMind, &ExportOptions::default()).unwrap();
+    assert_eq!(import_bytes(Format::XMind, &xmind).unwrap(), book);
+
+    let svg = String::from_utf8(
+        crate::export_bytes(&book, Format::Svg, &ExportOptions::default()).unwrap(),
+    )
+    .unwrap();
+    assert!(svg.contains("Rel &lt;x&gt; &amp; y"), "{svg}");
+    assert!(svg.contains("Zone one"), "{svg}");
+    assert!(!svg.contains("**Rel") && !svg.contains("_Zone_"), "{svg}");
+}
+
+#[test]
+fn table_cell_markup_uses_object_labels_without_changing_column_tracks() {
+    let mut book = Workbook::new(Sheet::new("Board", ""));
+    let sheet = &mut book.sheets[0];
+    let table = sheet.insert_canvas_table(Vec2::ZERO, 2, 2, None).unwrap();
+    let before = sheet.canvas.scene.tables[&table].clone();
+    let cell = before.cells[0].id;
+    let object = sheet.canvas.object_mut(cell).unwrap();
+    object.set_label("**Cell** <1>").unwrap();
+    object.label_syntax = Some(thinoda_core::markup::MarkupSyntax::gfm(
+        thinoda_core::markup::MarkupProfile::Label,
+    ));
+    sheet.validate().unwrap();
+    assert_eq!(sheet.canvas.scene.tables[&table], before);
+    assert_eq!(crate::required_native_version(&book), 58);
+    let encoded = crate::formats::native_export(&book).unwrap();
+    assert_eq!(crate::formats::native_import(&encoded).unwrap(), book);
+    let svg = String::from_utf8(
+        crate::export_bytes(&book, Format::Svg, &ExportOptions::default()).unwrap(),
+    )
+    .unwrap();
+    assert!(svg.contains("Cell") && svg.contains("&lt;1&gt;"), "{svg}");
+    assert!(!svg.contains("**Cell"), "{svg}");
+}
+
+#[test]
 fn markdown_v2_notes_require_native_format_58_and_survive_xmind() {
     let mut book = empty_book(1);
     let root = book.sheets[0].root;

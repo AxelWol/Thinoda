@@ -677,6 +677,7 @@ mod tests {
                 title: "Connection".into(),
                 color: None,
                 control_points: None,
+                title_syntax: None,
             });
         }
         sheet.presentation =

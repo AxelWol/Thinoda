@@ -1010,6 +1010,7 @@ mod tests {
             title: "Across frame".into(),
             color: None,
             control_points: None,
+            title_syntax: None,
         });
         let zone = sheet
             .create_zone("Ideas", vec![floating], frame(180.0, 40.0, 180.0, 160.0))

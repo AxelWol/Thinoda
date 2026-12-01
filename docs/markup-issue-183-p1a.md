@@ -230,3 +230,29 @@ Cuts recorded for P5:
   import/export work is pending owner approval and was not started.
 - FIM refuses markup, because it cannot carry provenance for the syntax
   metadata.
+
+## P7 secondary surfaces status
+
+- **Relationship and boundary labels.** `Relationship.title_syntax` and
+  `Boundary.title_syntax` (optional, `Inline` profile only, validated in
+  `Sheet::validate` and by `set_relationship_title_syntax` /
+  `set_boundary_title_syntax`) join `Sheet::has_text_markup`, so they inherit
+  the P4 persistence matrix unchanged: native format 58, board clipboard 47,
+  XMind source + private snapshot (round-trip tested), source-with-consent text
+  formats (`MarkupExportedAsSource` counts labels), and draw.io/FIM refusal.
+  Canvas, SVG/raster/PDF/print and PPTX paint the visible projection
+  (`display_title`, escaped) at the existing single-line label metrics; the
+  label is plain-styled (no bold/italic runs) because relationship/boundary
+  labels have no rich-run renderer. Math in these labels shows its linear source.
+- **Editing.** The relationship panel has an undoable "Markdown" toggle. The app
+  has no boundary-title editor at all, so boundary markup is reachable only
+  through files/clipboard (gap; no new UI added in #183).
+- **Table cells (D4).** Scene-table cells are canvas objects, so cell markup uses
+  the object `label` profile and existing object label toggle/rendering (the
+  contract proposed `inline`; `label` is kept for consistency with every other
+  board object). Column/row tracks are explicit sizes and are not text-measured,
+  so markup never changes column sizing (tested); overflow clips as for plain
+  labels.
+- **Summary labels.** Summaries are ordinary topics and already carry P4 title
+  markup.
+

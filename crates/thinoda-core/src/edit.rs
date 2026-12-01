@@ -843,6 +843,7 @@ impl Sheet {
             title: String::new(),
             color: None,
             control_points: None,
+            title_syntax: None,
         });
         Ok(id)
     }
@@ -864,6 +865,36 @@ impl Sheet {
             .find(|r| r.id == id)
             .ok_or(EditError::NotFound)?;
         r.title = title.to_string();
+        Ok(())
+    }
+
+    /// Sets or clears the markup syntax of a relationship label (Inline profile).
+    pub fn set_relationship_title_syntax(
+        &mut self,
+        id: RelationshipId,
+        syntax: Option<crate::markup::MarkupSyntax>,
+    ) -> EditResult<()> {
+        let syntax = checked_label_syntax(syntax)?;
+        self.relationships
+            .iter_mut()
+            .find(|r| r.id == id)
+            .ok_or(EditError::NotFound)?
+            .title_syntax = syntax;
+        Ok(())
+    }
+
+    /// Sets or clears the markup syntax of a boundary label (Inline profile).
+    pub fn set_boundary_title_syntax(
+        &mut self,
+        id: BoundaryId,
+        syntax: Option<crate::markup::MarkupSyntax>,
+    ) -> EditResult<()> {
+        let syntax = checked_label_syntax(syntax)?;
+        self.boundaries
+            .iter_mut()
+            .find(|b| b.id == id)
+            .ok_or(EditError::NotFound)?
+            .title_syntax = syntax;
         Ok(())
     }
 
@@ -957,6 +988,7 @@ impl Sheet {
             range,
             title: None,
             color: None,
+            title_syntax: None,
         });
         Ok(id)
     }
@@ -1105,6 +1137,23 @@ fn natural_key(s: &str) -> Vec<(u8, String, u64)> {
         out.push((1, txt, 0));
     }
     out
+}
+
+/// Relationship and boundary labels accept only valid Inline-profile markup.
+fn checked_label_syntax(
+    syntax: Option<crate::markup::MarkupSyntax>,
+) -> EditResult<Option<crate::markup::MarkupSyntax>> {
+    if let Some(syntax) = &syntax {
+        syntax
+            .validate()
+            .map_err(|error| EditError::Invalid(error.to_string()))?;
+        if syntax.profile != crate::markup::MarkupProfile::Inline {
+            return Err(EditError::Invalid(
+                "label markup must use the Inline profile".into(),
+            ));
+        }
+    }
+    Ok(syntax)
 }
 
 #[cfg(test)]

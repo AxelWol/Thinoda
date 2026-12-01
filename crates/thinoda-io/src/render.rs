@@ -822,8 +822,9 @@ fn svg_layout_with_fonts(
             boundary.id.0,
         );
         let title = source
-            .and_then(|source| source.title.as_deref())
-            .unwrap_or("");
+            .and_then(|source| source.display_title())
+            .unwrap_or_default();
+        let title = title.as_ref();
         let color = source
             .and_then(|source| source.color)
             .unwrap_or(Color::rgb(0x8A, 0x9B, 0xB0));
@@ -924,7 +925,10 @@ fn svg_layout_with_fonts(
             None
         };
         let clipped = open_scene_clip(&mut out, clip, "relationship", r.id.0);
-        let title = source.map(|source| source.title.as_str()).unwrap_or("");
+        let title = source
+            .map(|source| source.display_title())
+            .unwrap_or_default();
+        let title = title.as_ref();
         out.push_str(&format!("<path d=\"M {} C {} {} {}\" fill=\"none\" stroke=\"#777777\" stroke-dasharray=\"5 4\" marker-end=\"url(#arrow)\"/>",xy(r.start),xy(r.c1),xy(r.c2),xy(r.end)));
         if !title.is_empty() {
             out.push_str(&format!(

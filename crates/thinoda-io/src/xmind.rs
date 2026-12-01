@@ -3664,6 +3664,7 @@ fn parse_topic(
                     .and_then(|x| x.get("svg:fill").or_else(|| x.get("fill")))
                     .and_then(Value::as_str)
                     .and_then(color),
+                title_syntax: None,
             });
         }
     }
@@ -3887,6 +3888,7 @@ fn place_linked_floating(s: &mut Sheet, links: &[(TopicId, TopicId, Option<Vec2>
             control_points: None,
             title: String::new(),
             color: None,
+            title_syntax: None,
         });
     }
 }
@@ -4064,6 +4066,7 @@ pub(crate) fn import_with_report(bytes: &[u8]) -> Result<(Workbook, Vec<ImportWa
                                     .and_then(|props| props.get("line-color"))
                                     .and_then(Value::as_str)
                                     .and_then(color),
+                                title_syntax: None,
                             });
                         } else {
                             context.warn(ImportWarning::Other);
@@ -4884,6 +4887,7 @@ fn legacy_import_topic(
                     .map(LegacyXmlNode::text)
                     .filter(|title| !title.is_empty()),
                 color: boundary_color,
+                title_syntax: None,
             });
         }
     }
@@ -5056,6 +5060,7 @@ fn import_legacy_xml_with_resources(
                             .unwrap_or_default(),
                         color: relation_color,
                         control_points: None,
+                        title_syntax: None,
                     });
                 } else {
                     context.warnings.insert(ImportWarning::Other);
@@ -9189,6 +9194,7 @@ mod tests {
             range: Some(ChildRange { start: 1, end: 2 }),
             title: Some("Group".into()),
             color: Color::from_hex("#336699"),
+            title_syntax: None,
         });
         let relationship_id = sheet.alloc_relationship_id();
         sheet.relationships.push(thinoda_core::Relationship {
@@ -9198,6 +9204,7 @@ mod tests {
             title: "relates".into(),
             color: Color::from_hex("#AA0000"),
             control_points: Some([Vec2::new(40.0, -30.0), Vec2::new(-20.0, 15.5)]),
+            title_syntax: None,
         });
         let reference = sheet
             .resources
