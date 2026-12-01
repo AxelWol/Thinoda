@@ -1,0 +1,1888 @@
+//! Draft-based editor for the typed table behind a Smart Object.
+
+use std::collections::BTreeMap;
+
+use egui::{Color32, Context, Ui, Vec2, pos2, vec2};
+use thinoda_core::{
+    CanvasObjectId,
+    data_table::{
+        Cell, Column, ColumnId, ColumnKind, DataDiagnosticCode, DataTable, DataTableId,
+        DataTableRecord, InvalidReason, NumberParse, Row, RowId, diagnose_data_table,
+        parse_cell_text, parse_number_text,
+    },
+    model::Sheet,
+    smart_object::{SeriesOrientation, SmartObjectRef, SmartObjectRevision, SmartViewRef},
+    smart_view::{
+        InterpreterBudget, SmartMark, SmartScene, SmartViewContext, interpret_smart_view,
+    },
+};
+
+use crate::{app::ThinodaApp, i18n::t};
+
+#[derive(Clone)]
+struct DataDialog {
+    object: CanvasObjectId,
+    document_key: String,
+    document_instance: u64,
+    sheet_index: usize,
+    table_id: DataTableId,
+    view: SmartViewRef,
+    elements: BTreeMap<String, bool>,
+    options: BTreeMap<String, serde_json::Value>,
+    base_revision: SmartObjectRevision,
+    draft: DataTable,
+    bindings: BTreeMap<String, Vec<ColumnId>>,
+    orientation: SeriesOrientation,
+    locked: bool,
+    selected: (usize, usize),
+    selection_end: (usize, usize),
+    editing_cell: Option<(usize, usize)>,
+    edit_focus_pending: bool,
+    grid_focused: bool,
+    typing_cell: Option<(usize, usize)>,
+    cell_text: BTreeMap<(usize, usize), String>,
+    undo: Vec<(
+        DataTable,
+        BTreeMap<String, Vec<ColumnId>>,
+        SeriesOrientation,
+    )>,
+    redo: Vec<(
+        DataTable,
+        BTreeMap<String, Vec<ColumnId>>,
+        SeriesOrientation,
+    )>,
+    pending_paste: Option<Vec<Vec<String>>>,
+    error: Option<String>,
+    pending_kind: Option<(ColumnId, ColumnKind)>,
+    provisional_columns: Vec<ColumnId>,
+    provisional_rows: Vec<RowId>,
+    next_provisional: u64,
+}
+
+struct SheetDraft<'a> {
+    object_id: CanvasObjectId,
+    base_revision: &'a SmartObjectRevision,
+    table: DataTable,
+    bindings: BTreeMap<String, Vec<ColumnId>>,
+    orientation: SeriesOrientation,
+    provisional_rows: &'a [RowId],
+    provisional_columns: &'a [ColumnId],
+}
+
+impl DataDialog {
+    fn snapshot(
+        &self,
+    ) -> (
+        DataTable,
+        BTreeMap<String, Vec<ColumnId>>,
+        SeriesOrientation,
+    ) {
+        (self.draft.clone(), self.bindings.clone(), self.orientation)
+    }
+
+    fn checkpoint(&mut self) {
+        self.undo.push(self.snapshot());
+        self.redo.clear();
+    }
+
+    fn provisional_id(&mut self) -> u64 {
+        let value = self.next_provisional;
+        self.next_provisional = self.next_provisional.saturating_sub(1);
+        value
+    }
+}
+
+/// Open from the inspector. Opaque data remains selectable but is read-only.
+pub(crate) fn open(
+    ctx: &Context,
+    document: &crate::doc::OpenDoc,
+    object_id: CanvasObjectId,
+) -> Result<(), String> {
+    let sheet = document.doc.sheet();
+    let object = sheet
+        .canvas
+        .object(object_id)
+        .ok_or_else(|| format!("canvas object {object_id} not found"))?;
+    let smart = object
+        .smart
+        .as_ref()
+        .ok_or_else(|| format!("canvas object {object_id} is not a Smart Object"))?;
+    let Some(record) = sheet.data_tables.get(&smart.table) else {
+        return Err(format!("data table {} not found", smart.table));
+    };
+    let (draft, locked) = match record {
+        DataTableRecord::Typed(table) => (table.clone(), sheet.canvas.is_locked(object_id)),
+        DataTableRecord::Opaque(_) => {
+            return Err(
+                t("This Smart Object uses an unsupported data schema and is read-only.").into(),
+            );
+        }
+    };
+    let state = DataDialog {
+        object: object_id,
+        document_key: document.key.clone(),
+        document_instance: document.doc.instance_id(),
+        sheet_index: document.doc.active_index(),
+        table_id: smart.table,
+        view: smart.view.clone(),
+        elements: smart.elements.clone(),
+        options: smart.options.clone(),
+        base_revision: sheet.smart_object_revision(object_id)?,
+        draft,
+        bindings: smart.bindings.clone(),
+        orientation: smart.series_orientation,
+        locked,
+        selected: (0, 0),
+        selection_end: (0, 0),
+        editing_cell: None,
+        edit_focus_pending: false,
+        grid_focused: false,
+        typing_cell: None,
+        cell_text: BTreeMap::new(),
+        undo: Vec::new(),
+        redo: Vec::new(),
+        pending_paste: None,
+        error: None,
+        pending_kind: None,
+        provisional_columns: Vec::new(),
+        provisional_rows: Vec::new(),
+        next_provisional: u64::MAX,
+    };
+    ctx.data_mut(|data| {
+        data.insert_temp(dialog_id(object_id), state.clone());
+        data.insert_temp(egui::Id::unique("smart_object_data_dialog_active"), state);
+    });
+    Ok(())
+}
+
+fn dialog_id(object: CanvasObjectId) -> egui::Id {
+    egui::Id::unique(("smart_object_data_dialog", object))
+}
+
+pub(crate) fn show(ctx: &Context, app: &mut ThinodaApp) {
+    // The dialog owns its object ID and remains open even if canvas selection changes.
+    let state = ctx.data(|data| {
+        data.get_temp::<DataDialog>(egui::Id::unique("smart_object_data_dialog_active"))
+    });
+    let Some(mut state) = state else { return };
+    let owner_matches = app.doc().is_some_and(|document| {
+        document.key == state.document_key
+            && document.doc.instance_id() == state.document_instance
+            && document.doc.active_index() == state.sheet_index
+    });
+    ctx.data_mut(|data| {
+        data.insert_temp(
+            egui::Id::unique("smart_object_data_dialog_active"),
+            state.clone(),
+        )
+    });
+
+    let mut open = true;
+    let mut apply = false;
+    let mut cancel = false;
+    let mut copy_clipboard = false;
+    let mut read_clipboard = false;
+    egui::Window::new(t("Smart Object data"))
+        .id(dialog_id(state.object))
+        .open(&mut open)
+        .resizable(true)
+        .default_size(vec2(940.0, 620.0))
+        .min_size(vec2(460.0, 320.0))
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.strong(t("Data table"));
+                if state.locked {
+                    ui.label(t("Locked — read-only"));
+                }
+                if ui
+                    .add_enabled(
+                        !state.locked && !state.undo.is_empty(),
+                        egui::Button::new(t("Undo")),
+                    )
+                    .clicked()
+                    && let Some(snapshot) = state.undo.pop()
+                {
+                    state.redo.push(state.snapshot());
+                    restore(&mut state, snapshot);
+                }
+                if ui
+                    .add_enabled(
+                        !state.locked && !state.redo.is_empty(),
+                        egui::Button::new(t("Redo")),
+                    )
+                    .clicked()
+                    && let Some(snapshot) = state.redo.pop()
+                {
+                    state.undo.push(state.snapshot());
+                    restore(&mut state, snapshot);
+                }
+                if ui.button(t("Copy TSV")).clicked() {
+                    copy_clipboard = true;
+                }
+            });
+            ui.separator();
+
+            if let Some(message) = &state.error {
+                ui.colored_label(Color32::LIGHT_RED, message);
+            }
+            if !owner_matches {
+                ui.colored_label(
+                    Color32::LIGHT_RED,
+                    t("The original document or sheet is no longer active. Cancel and reopen this dialog."),
+                );
+            }
+
+            if let Some(paste) = state.pending_paste.clone() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(t("Pasted numbers have more than one valid interpretation."));
+                    if ui.button(t("Use locale")).clicked() {
+                        apply_paste(&mut state, &paste, NumberChoice::Locale);
+                        state.pending_paste = None;
+                    }
+                    if ui.button(t("Use canonical")).clicked() {
+                        apply_paste(&mut state, &paste, NumberChoice::Canonical);
+                        state.pending_paste = None;
+                    }
+                    if ui.button(t("Cancel paste")).clicked() {
+                        state.pending_paste = None;
+                    }
+                });
+            }
+
+            if ui.available_width() < 720.0 {
+                show_grid(ui, &mut state, &mut copy_clipboard, &mut read_clipboard);
+                ui.separator();
+                show_preview(ui, &state);
+            } else {
+                ui.columns(2, |columns| {
+                    show_grid(
+                        &mut columns[0],
+                        &mut state,
+                        &mut copy_clipboard,
+                        &mut read_clipboard,
+                    );
+                    show_preview(&mut columns[1], &state);
+                });
+            }
+
+            ui.separator();
+            show_bindings(ui, &mut state);
+            ui.separator();
+            show_diagnostics(ui, &mut state);
+
+            ui.separator();
+            ui.horizontal(|ui| {
+                if !state.locked && owner_matches && ui.button(t("Apply")).clicked() {
+                    apply = true;
+                }
+                if ui.button(t("Cancel")).clicked() {
+                    cancel = true;
+                }
+            });
+        });
+
+    if apply {
+        match apply_draft(app, &state) {
+            Ok(()) => {
+                ctx.data_mut(|data| {
+                    data.remove::<DataDialog>(dialog_id(state.object));
+                    data.remove::<DataDialog>(egui::Id::unique("smart_object_data_dialog_active"));
+                });
+                return;
+            }
+            Err(error) => state.error = Some(error),
+        }
+    }
+    if !open || cancel {
+        ctx.data_mut(|data| {
+            data.remove::<DataDialog>(dialog_id(state.object));
+            data.remove::<DataDialog>(egui::Id::unique("smart_object_data_dialog_active"));
+        });
+        return;
+    }
+    ctx.data_mut(|data| {
+        data.insert_temp(dialog_id(state.object), state.clone());
+        data.insert_temp(egui::Id::unique("smart_object_data_dialog_active"), state);
+    });
+    if copy_clipboard {
+        let state = ctx.data(|data| {
+            data.get_temp::<DataDialog>(egui::Id::unique("smart_object_data_dialog_active"))
+        });
+        if let Some(state) = state {
+            app.copy_smart_table(ctx, selected_tsv(&state), &selected_rows(&state));
+        }
+    }
+    if read_clipboard {
+        app.clipboard_action(ctx, thinoda_canvas::Action::Paste(None));
+    }
+}
+
+fn restore(
+    state: &mut DataDialog,
+    snapshot: (
+        DataTable,
+        BTreeMap<String, Vec<ColumnId>>,
+        SeriesOrientation,
+    ),
+) {
+    state.draft = snapshot.0;
+    state.bindings = snapshot.1;
+    state.orientation = snapshot.2;
+    state.cell_text.clear();
+    state.editing_cell = None;
+    state.edit_focus_pending = false;
+    state.typing_cell = None;
+}
+
+fn show_grid(
+    ui: &mut Ui,
+    state: &mut DataDialog,
+    copy_clipboard: &mut bool,
+    read_clipboard: &mut bool,
+) {
+    ui.heading(t("Table"));
+    ui.horizontal_wrapped(|ui| {
+        for (label, action) in [
+            ("Add row", 0),
+            ("Remove row", 1),
+            ("Move row up", 2),
+            ("Move row down", 3),
+            ("Add column", 4),
+            ("Remove column", 5),
+            ("Move column left", 6),
+            ("Move column right", 7),
+        ] {
+            if ui
+                .add_enabled(!state.locked, egui::Button::new(t(label)))
+                .clicked()
+            {
+                structure_action(state, action);
+            }
+        }
+    });
+
+    if !state.locked {
+        let paste_shortcut = state.grid_focused
+            && state.editing_cell.is_none()
+            && ui.input(|input| input.modifiers.command && input.key_pressed(egui::Key::V));
+        if paste_shortcut {
+            let modifiers = ui.input(|input| input.modifiers);
+            ui.input_mut(|input| {
+                input.consume_key(modifiers, egui::Key::V);
+            });
+            *read_clipboard = true;
+        }
+        let pasted = (state.editing_cell.is_none() && !paste_shortcut)
+            .then(|| {
+                ui.input(|input| {
+                    input.events.iter().find_map(|event| match event {
+                        egui::Event::Paste(text) => Some(text.clone()),
+                        _ => None,
+                    })
+                })
+            })
+            .flatten();
+        if let Some(text) = pasted {
+            match parse_tsv(&text) {
+                Ok(values) => {
+                    if paste_has_ambiguity(state, &values) {
+                        state.pending_paste = Some(values);
+                    } else {
+                        apply_paste(state, &values, NumberChoice::Auto);
+                    }
+                }
+                Err(error) => state.error = Some(error),
+            }
+        }
+        let typed = if state.grid_focused && state.editing_cell.is_none() {
+            ui.input(|input| {
+                input.events.iter().find_map(|event| match event {
+                    egui::Event::Text(text)
+                        if !input.modifiers.command
+                            && !input.modifiers.ctrl
+                            && !input.modifiers.alt
+                            && !text.chars().all(char::is_control) =>
+                    {
+                        Some(text.clone())
+                    }
+                    _ => None,
+                })
+            })
+        } else {
+            None
+        };
+        if let Some(text) = typed {
+            let key = state.selected;
+            if state.typing_cell != Some(key) {
+                state.checkpoint();
+                state.cell_text.insert(key, String::new());
+                state.typing_cell = Some(key);
+            }
+            let raw = state.cell_text.entry(key).or_default();
+            raw.push_str(&text);
+            let kind = state.draft.columns.get(key.1).map(|column| column.kind);
+            let decimal = decimal_separator(&state.draft);
+            let grouping = grouping_separator(&state.draft);
+            if let Some(kind) = kind
+                && let Some(row) = state.draft.rows.get_mut(key.0)
+            {
+                match parse_cell_text(raw, kind, decimal, grouping) {
+                    Ok(value) => row.cells[key.1] = value,
+                    Err(error) => state.error = Some(error),
+                }
+            }
+        }
+        if state.editing_cell.is_some() && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+            if let Some(key) = state.editing_cell.take()
+                && let Some(cell) = state
+                    .draft
+                    .rows
+                    .get(key.0)
+                    .and_then(|row| row.cells.get(key.1))
+            {
+                state.cell_text.insert(key, cell_text(cell, &state.draft));
+            }
+            state.typing_cell = None;
+        }
+        if state.editing_cell.is_none() && ui.input(|input| input.key_pressed(egui::Key::Delete)) {
+            let modifiers = ui.input(|input| input.modifiers);
+            if modifiers.alt {
+                structure_action(state, 5);
+            } else if modifiers.ctrl {
+                structure_action(state, 1);
+            } else {
+                clear_selection(state);
+            }
+        }
+        if state.grid_focused
+            && state.editing_cell.is_none()
+            && ui.input(|input| input.modifiers.command && input.key_pressed(egui::Key::C))
+        {
+            let modifiers = ui.input(|input| input.modifiers);
+            ui.input_mut(|input| {
+                input.consume_key(modifiers, egui::Key::C);
+            });
+            *copy_clipboard = true;
+        }
+        if state.editing_cell.is_some() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+            state.editing_cell = None;
+            move_selection(state, egui::Key::Enter, ui.input(|input| input.modifiers));
+            state.typing_cell = None;
+        }
+    }
+
+    let columns = state.draft.columns.clone();
+    egui::Grid::new(("smart_data_header", state.object))
+        .striped(false)
+        .min_col_width(68.0)
+        .show(ui, |ui| {
+            ui.strong("#");
+            for (index, column) in columns.iter().enumerate() {
+                ui.vertical(|ui| {
+                    let mut name = state.draft.columns[index].name.clone();
+                    let name_response = ui.add(
+                        egui::TextEdit::singleline(&mut name)
+                            .desired_width(112.0)
+                            .interactive(!state.locked),
+                    );
+                    if name_response.has_focus() {
+                        state.grid_focused = false;
+                    }
+                    if name_response.changed() && !state.locked {
+                        if let Err(error) = validate_column_name(&name) {
+                            state.error = Some(error);
+                        } else {
+                            state.checkpoint();
+                            state.draft.columns[index].name = name;
+                            state.error = None;
+                        }
+                    }
+                    if ui
+                        .add(egui::Button::selectable(
+                            state.selected.1 == index
+                                && state.selection_end.1 == index
+                                && state.selection_end.0 + 1 == state.draft.rows.len(),
+                            &column.name,
+                        ))
+                        .clicked()
+                    {
+                        state.selected = (0, index);
+                        state.selection_end = (state.draft.rows.len().saturating_sub(1), index);
+                        state.grid_focused = true;
+                    }
+                    ui.small(kind_name(column.kind));
+                    if !state.locked {
+                        let mut kind = column.kind;
+                        egui::ComboBox::from_id_salt((
+                            "smart_column_kind",
+                            state.object,
+                            column.id,
+                        ))
+                        .selected_text(t(kind_name(kind)))
+                        .show_ui(ui, |ui| {
+                            for candidate in [
+                                ColumnKind::Text,
+                                ColumnKind::Number,
+                                ColumnKind::Date,
+                                ColumnKind::DateTime {
+                                    zone_mode: thinoda_core::data_table::DateTimeZoneMode::Floating,
+                                },
+                                ColumnKind::DateTime {
+                                    zone_mode: thinoda_core::data_table::DateTimeZoneMode::Offset,
+                                },
+                                ColumnKind::Boolean,
+                                ColumnKind::Link,
+                            ] {
+                                let label = match candidate {
+                                    ColumnKind::DateTime {
+                                        zone_mode:
+                                            thinoda_core::data_table::DateTimeZoneMode::Floating,
+                                    } => "Date/time (floating)",
+                                    ColumnKind::DateTime {
+                                        zone_mode:
+                                            thinoda_core::data_table::DateTimeZoneMode::Offset,
+                                    } => "Date/time (offset)",
+                                    _ => kind_name(candidate),
+                                };
+                                ui.selectable_value(&mut kind, candidate, t(label));
+                            }
+                        });
+                        if kind != column.kind {
+                            state.pending_kind = Some((column.id, kind));
+                        }
+                    }
+                });
+            }
+            ui.end_row();
+        });
+
+    if state.grid_focused && state.editing_cell.is_none() && !state.locked {
+        let nav = ui.input(|input| {
+            let key = [
+                egui::Key::ArrowLeft,
+                egui::Key::ArrowRight,
+                egui::Key::ArrowUp,
+                egui::Key::ArrowDown,
+                egui::Key::Tab,
+                egui::Key::Enter,
+                egui::Key::Home,
+                egui::Key::End,
+                egui::Key::PageUp,
+                egui::Key::PageDown,
+                egui::Key::F2,
+                egui::Key::Escape,
+                egui::Key::Insert,
+            ]
+            .into_iter()
+            .find(|key| input.key_pressed(*key));
+            key.map(|key| (key, input.modifiers))
+        });
+        if let Some((key, modifiers)) = nav {
+            match key {
+                egui::Key::Insert => structure_action(state, if modifiers.shift { 4 } else { 0 }),
+                egui::Key::ArrowUp if modifiers.alt => structure_action(state, 2),
+                egui::Key::ArrowDown if modifiers.alt => structure_action(state, 3),
+                egui::Key::ArrowLeft if modifiers.alt => structure_action(state, 6),
+                egui::Key::ArrowRight if modifiers.alt => structure_action(state, 7),
+                _ => move_selection(state, key, modifiers),
+            }
+        }
+    }
+
+    let row_count = state.draft.rows.len();
+    egui::ScrollArea::both()
+        .id_salt(("smart_data_grid", state.object))
+        .auto_shrink([false, false])
+        .show_rows(ui, 28.0, row_count, |ui, visible_rows| {
+            egui::Grid::new(("smart_data_grid_table", state.object))
+                .striped(true)
+                .min_col_width(68.0)
+                .show(ui, |ui| {
+                    let col_count = state.draft.columns.len();
+                    for row_index in visible_rows {
+                        let row_button = ui.button((row_index + 1).to_string());
+                        if row_button.clicked() {
+                            state.selected = (row_index, 0);
+                            state.selection_end =
+                                (row_index, state.draft.columns.len().saturating_sub(1));
+                            state.grid_focused = true;
+                        }
+                        for col_index in 0..col_count {
+                            let cell_key = (row_index, col_index);
+                            let cell = state.draft.rows[row_index].cells[col_index].clone();
+                            let mut value = state
+                                .cell_text
+                                .get(&cell_key)
+                                .cloned()
+                                .unwrap_or_else(|| cell_text(&cell, &state.draft));
+                            let editing = state.editing_cell == Some(cell_key) && !state.locked;
+                            let response = if editing {
+                                ui.add_sized([112.0, 24.0], egui::TextEdit::singleline(&mut value))
+                            } else {
+                                ui.add_sized(
+                                    [112.0, 24.0],
+                                    egui::Button::selectable(
+                                        state.selected == cell_key
+                                            && state.selection_end == cell_key,
+                                        value.as_str(),
+                                    ),
+                                )
+                            };
+                            if response.clicked() {
+                                if ui.input(|input| input.modifiers.shift) {
+                                    state.selection_end = cell_key;
+                                } else {
+                                    state.selected = cell_key;
+                                    state.selection_end = cell_key;
+                                }
+                                state.grid_focused = true;
+                                state.typing_cell = None;
+                            }
+                            if response.double_clicked() && !state.locked {
+                                state.editing_cell = Some(cell_key);
+                                state.edit_focus_pending = true;
+                                state.grid_focused = true;
+                                state.typing_cell = None;
+                            }
+                            if editing
+                                && state.edit_focus_pending
+                                && state.editing_cell == Some(cell_key)
+                            {
+                                response.request_focus();
+                                state.edit_focus_pending = false;
+                            }
+                            if response.changed() && !state.locked {
+                                let kind = state.draft.columns[col_index].kind;
+                                match parse_cell_text(
+                                    &value,
+                                    kind,
+                                    decimal_separator(&state.draft),
+                                    grouping_separator(&state.draft),
+                                ) {
+                                    Ok(parsed)
+                                        if state.draft.rows[row_index].cells[col_index]
+                                            != parsed =>
+                                    {
+                                        if state.typing_cell != Some(cell_key) {
+                                            state.checkpoint();
+                                            state.typing_cell = Some(cell_key);
+                                        }
+                                        state.editing_cell = Some(cell_key);
+                                        state.draft.rows[row_index].cells[col_index] = parsed;
+                                    }
+                                    Err(error) => state.error = Some(error),
+                                    _ => {}
+                                }
+                            }
+                            state.cell_text.insert(cell_key, value);
+                            if response.lost_focus() && state.editing_cell == Some(cell_key) {
+                                state.editing_cell = None;
+                                state.edit_focus_pending = false;
+                                state.typing_cell = None;
+                            }
+                            if matches!(cell, Cell::Invalid { .. }) {
+                                response.on_hover_text(t("Invalid value is preserved as entered."));
+                            }
+                        }
+                        ui.end_row();
+                    }
+                });
+        });
+
+    let diagnostics = diagnose_data_table(&DataTableRecord::Typed(state.draft.clone()));
+    ui.label(format!("{} {}", t("Rows"), state.draft.rows.len()));
+    ui.label(format!("{} {}", t("Diagnostics"), diagnostics.len()));
+
+    if let Some((column_id, kind)) = state.pending_kind {
+        let invalid = state
+            .draft
+            .columns
+            .iter()
+            .position(|column| column.id == column_id)
+            .map(|index| {
+                state
+                    .draft
+                    .rows
+                    .iter()
+                    .filter(|row| !matches!(row.cells[index], Cell::Empty | Cell::Invalid { .. }))
+                    .count()
+            })
+            .unwrap_or(0);
+        ui.horizontal(|ui| {
+            ui.label(format!(
+                "{}: {invalid} {}",
+                t("Changing kind will preserve incompatible cells as Invalid"),
+                t("cells")
+            ));
+            if ui.button(t("Confirm kind change")).clicked() {
+                state.checkpoint();
+                state.error = state.draft.change_column_kind(column_id, kind).err();
+                state.pending_kind = None;
+            }
+
+            if ui.button(t("Dismiss")).clicked() {
+                state.pending_kind = None;
+            }
+        });
+    }
+}
+
+fn move_selection(state: &mut DataDialog, key: egui::Key, modifiers: egui::Modifiers) {
+    let (mut row, mut column) = if modifiers.shift {
+        state.selection_end
+    } else {
+        state.selected
+    };
+    match key {
+        egui::Key::ArrowLeft => column = column.saturating_sub(1),
+        egui::Key::ArrowRight => {
+            column = (column + 1).min(state.draft.columns.len().saturating_sub(1))
+        }
+        egui::Key::ArrowUp => row = row.saturating_sub(1),
+        egui::Key::ArrowDown => row = (row + 1).min(state.draft.rows.len().saturating_sub(1)),
+        egui::Key::Tab | egui::Key::Enter => {
+            if modifiers.shift {
+                if column == 0 {
+                    column = state.draft.columns.len().saturating_sub(1);
+                    row = row.saturating_sub(1);
+                } else {
+                    column -= 1;
+                }
+            } else if column + 1 >= state.draft.columns.len() {
+                column = 0;
+                row = (row + 1).min(state.draft.rows.len().saturating_sub(1));
+            } else {
+                column += 1;
+            }
+        }
+        egui::Key::Home => {
+            if modifiers.command {
+                row = 0;
+            }
+            column = 0;
+        }
+        egui::Key::End => {
+            if modifiers.command {
+                row = state.draft.rows.len().saturating_sub(1);
+            }
+            column = state.draft.columns.len().saturating_sub(1);
+        }
+        egui::Key::PageUp => row = row.saturating_sub(20),
+        egui::Key::PageDown => row = (row + 20).min(state.draft.rows.len().saturating_sub(1)),
+        egui::Key::F2 => {
+            state.editing_cell = Some((row, column));
+            state.edit_focus_pending = true;
+            state.typing_cell = None;
+        }
+        egui::Key::Escape => {
+            state.editing_cell = None;
+            state.edit_focus_pending = false;
+            if let Some(cell) = state
+                .draft
+                .rows
+                .get(row)
+                .and_then(|row| row.cells.get(column))
+            {
+                state
+                    .cell_text
+                    .insert((row, column), cell_text(cell, &state.draft));
+            }
+        }
+        _ => {}
+    }
+    if !modifiers.shift {
+        state.selected = (row, column);
+    }
+    state.selection_end = (row, column);
+    state.typing_cell = None;
+}
+
+fn validate_column_name(name: &str) -> Result<(), String> {
+    if name.trim().is_empty() {
+        Err(t("Column name cannot be empty.").into())
+    } else if name.chars().count() > thinoda_core::data_table::MAX_DATA_TABLE_COLUMN_NAME_CHARS {
+        Err(t("Column name exceeds the 256-character limit.").into())
+    } else if name.chars().any(char::is_control) {
+        Err(t("Column name contains an unsupported control character.").into())
+    } else {
+        Ok(())
+    }
+}
+
+fn structure_action(state: &mut DataDialog, action: u8) {
+    let row = state
+        .selected
+        .0
+        .min(state.draft.rows.len().saturating_sub(1));
+    let column = state
+        .selected
+        .1
+        .min(state.draft.columns.len().saturating_sub(1));
+    state.error = None;
+    let result = match action {
+        0 => insert_row(state, row.saturating_add(1)),
+        1 => {
+            if state.draft.rows.len() <= 1 {
+                Err(t("A table must have at least one row.").into())
+            } else {
+                state.checkpoint();
+                state.draft.delete_row(state.draft.rows[row].id)
+            }
+        }
+        2 | 3 => {
+            let destination = if action == 2 {
+                row.saturating_sub(1)
+            } else {
+                row.saturating_add(1)
+            };
+            if destination >= state.draft.rows.len() {
+                Err(t("Row cannot be moved further.").into())
+            } else {
+                state.checkpoint();
+                let id = state.draft.rows[row].id;
+                state.draft.move_row(id, destination)
+            }
+        }
+        4 => insert_column(state, column.saturating_add(1)),
+        5 => {
+            if state.draft.columns.len() <= 1 {
+                Err(t("A table must have at least one column.").into())
+            } else {
+                let id = state.draft.columns[column].id;
+                state.checkpoint();
+                state
+                    .bindings
+                    .values_mut()
+                    .for_each(|ids| ids.retain(|bound| *bound != id));
+                state.draft.delete_column(id)
+            }
+        }
+        6 | 7 => {
+            let destination = if action == 6 {
+                column.saturating_sub(1)
+            } else {
+                column.saturating_add(1)
+            };
+            if destination >= state.draft.columns.len() {
+                Err(t("Column cannot be moved further.").into())
+            } else {
+                state.checkpoint();
+                let id = state.draft.columns[column].id;
+                state.draft.move_column(id, destination)
+            }
+        }
+        _ => Ok(()),
+    };
+    state.error = result.err();
+}
+
+fn insert_row(state: &mut DataDialog, index: usize) -> Result<(), String> {
+    if state.orientation == SeriesOrientation::Rows && state.draft.rows.len() >= 32 {
+        return Err(t("This orientation supports at most 32 series rows.").into());
+    }
+    state.checkpoint();
+    let id = RowId(state.provisional_id());
+    state.provisional_rows.push(id);
+    let row = Row::new(id, vec![Cell::Empty; state.draft.columns.len()]);
+    state
+        .draft
+        .insert_row(index.min(state.draft.rows.len()), row)?;
+    Ok(())
+}
+
+fn insert_column(state: &mut DataDialog, index: usize) -> Result<(), String> {
+    state.checkpoint();
+    let id = ColumnId(state.provisional_id());
+    state.provisional_columns.push(id);
+    state.draft.insert_column(
+        index.min(state.draft.columns.len()),
+        Column::new(
+            id,
+            format!("Column {}", state.draft.columns.len() + 1),
+            ColumnKind::Text,
+        ),
+        Cell::Empty,
+    )?;
+    Ok(())
+}
+
+fn show_bindings(ui: &mut Ui, state: &mut DataDialog) {
+    ui.heading(t("Bindings"));
+    let Some(definition) =
+        thinoda_core::smart_view::builtin_smart_view(&state.view.package, &state.view.definition)
+    else {
+        ui.label(t("Unsupported Smart Object view"));
+        return;
+    };
+    let roles = definition.roles.clone();
+    let max_value_columns = match definition.mark {
+        thinoda_core::smart_view::SmartMarkFamily::Pie => 1,
+        thinoda_core::smart_view::SmartMarkFamily::Doughnut => 8,
+        _ => 32,
+    };
+    let columns = state.draft.columns.clone();
+    if !state.locked {
+        let mut orientation = state.orientation;
+        egui::ComboBox::from_id_salt(("smart_orientation", state.object))
+            .selected_text(t(match orientation {
+                SeriesOrientation::Columns => "Series from columns",
+                SeriesOrientation::Rows => "Series from rows",
+            }))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(
+                    &mut orientation,
+                    SeriesOrientation::Columns,
+                    t("Series from columns"),
+                );
+                ui.selectable_value(
+                    &mut orientation,
+                    SeriesOrientation::Rows,
+                    t("Series from rows"),
+                );
+            });
+        if orientation != state.orientation {
+            let series_count = match orientation {
+                SeriesOrientation::Columns => state.bindings.get("values").map_or(0, Vec::len),
+                SeriesOrientation::Rows => state.draft.rows.len(),
+            };
+            if series_count > 32 {
+                state.error = Some(t("This orientation would exceed the 32-series limit.").into());
+            } else {
+                state.checkpoint();
+                state.orientation = orientation;
+            }
+        }
+    }
+    ui.horizontal_wrapped(|ui| {
+        for role in roles {
+            let current = state.bindings.get(&role).cloned().unwrap_or_default();
+            if role == "values" {
+                ui.vertical(|ui| {
+                    ui.label(t("Values / series order"));
+                    for column in &columns {
+                        let mut checked = current.contains(&column.id);
+                        let eligible = column.kind == ColumnKind::Number;
+                        if ui
+                            .add_enabled(
+                                !state.locked && (eligible || checked),
+                                egui::Checkbox::new(&mut checked, &column.name),
+                            )
+                            .changed()
+                        {
+                            state.checkpoint();
+                            let values = state.bindings.entry(role.clone()).or_default();
+                            if checked && eligible && values.len() < max_value_columns {
+                                values.push(column.id);
+                            } else if checked {
+                                state.error = Some(if eligible {
+                                    format!(
+                                        "{}: {max_value_columns}",
+                                        t("The selected view has a limit on value series")
+                                    )
+                                } else {
+                                    t("Value series must use Number columns.").into()
+                                });
+                            } else {
+                                values.retain(|id| *id != column.id);
+                            }
+                            if state.bindings.get(&role).is_some_and(Vec::is_empty) {
+                                state.bindings.remove(&role);
+                            }
+                        }
+                    }
+                    for index in 0..current.len() {
+                        let name = state
+                            .draft
+                            .columns
+                            .iter()
+                            .find(|column| column.id == current[index])
+                            .map_or_else(
+                                || t("(missing column)").to_owned(),
+                                |column| column.name.clone(),
+                            );
+                        ui.horizontal(|ui| {
+                            ui.label(name);
+                            if ui
+                                .add_enabled(!state.locked && index > 0, egui::Button::new("↑"))
+                                .clicked()
+                            {
+                                state.checkpoint();
+                                if let Some(values) = state.bindings.get_mut(&role) {
+                                    values.swap(index, index - 1);
+                                }
+                            }
+                            if ui
+                                .add_enabled(
+                                    !state.locked && index + 1 < current.len(),
+                                    egui::Button::new("↓"),
+                                )
+                                .clicked()
+                            {
+                                state.checkpoint();
+                                if let Some(values) = state.bindings.get_mut(&role) {
+                                    values.swap(index, index + 1);
+                                }
+                            }
+                        });
+                    }
+                });
+                continue;
+            }
+            let bound = current.first().copied();
+            let selected_name = bound
+                .and_then(|id| state.draft.columns.iter().find(|column| column.id == id))
+                .map_or_else(|| t("Unbound").to_owned(), |column| column.name.clone());
+            let mut picked = None;
+            ui.vertical(|ui| {
+                ui.label(&role);
+                let mut value = current.clone();
+                egui::ComboBox::from_id_salt(("smart_binding", state.object, role.as_str()))
+                    .selected_text(selected_name)
+                    .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_value(&mut value, Vec::new(), t("Unbound"))
+                            .changed()
+                        {
+                            picked = Some(value.clone());
+                        }
+                        for column in &state.draft.columns {
+                            let next = vec![column.id];
+                            if ui
+                                .selectable_value(&mut value, next.clone(), column.name.clone())
+                                .changed()
+                            {
+                                picked = Some(next);
+                            }
+                        }
+                    });
+            });
+            if let Some(value) = picked
+                && !state.locked
+                && current != value
+            {
+                state.checkpoint();
+                if value.is_empty() {
+                    state.bindings.remove(&role);
+                } else {
+                    state.bindings.insert(role, value);
+                }
+            }
+        }
+    });
+}
+
+fn show_diagnostics(ui: &mut Ui, state: &mut DataDialog) {
+    let diagnostics = diagnose_data_table(&DataTableRecord::Typed(state.draft.clone()));
+    let scene = preview_scene(state);
+    ui.collapsing(
+        format!(
+            "{} ({})",
+            t("Diagnostics"),
+            diagnostics.len() + scene.diagnostics.len()
+        ),
+        |ui| {
+            for diagnostic in diagnostics.iter().take(200) {
+                let label = match diagnostic.code {
+                    DataDiagnosticCode::InvalidCell => "Invalid cell",
+                    DataDiagnosticCode::Ambiguous => "Ambiguous value",
+                    DataDiagnosticCode::MixedZoneMode => "Mixed date-time zone mode",
+                    DataDiagnosticCode::OutOfRange => "Value out of range",
+                    DataDiagnosticCode::InvalidLink => "Invalid link",
+                    DataDiagnosticCode::UnknownOffset => "Unknown UTC offset",
+                    DataDiagnosticCode::UnsupportedSchema => "Unsupported schema",
+                };
+                if ui
+                    .button(format!("{} · {:?}", t(label), diagnostic.row))
+                    .clicked()
+                    && let (Some(row), Some(column)) = (diagnostic.row, diagnostic.column)
+                {
+                    state.selected = (
+                        state
+                            .draft
+                            .rows
+                            .iter()
+                            .position(|candidate| candidate.id == row)
+                            .unwrap_or(0),
+                        state
+                            .draft
+                            .columns
+                            .iter()
+                            .position(|candidate| candidate.id == column)
+                            .unwrap_or(0),
+                    );
+                    state.selection_end = state.selected;
+                }
+            }
+            for diagnostic in scene.diagnostics.iter().take(200) {
+                if ui.button(diagnostic.code.as_str()).clicked()
+                    && let (Some(row), Some(column)) = (diagnostic.row, diagnostic.column)
+                {
+                    state.selected = (
+                        state
+                            .draft
+                            .rows
+                            .iter()
+                            .position(|candidate| candidate.id == row)
+                            .unwrap_or(0),
+                        state
+                            .draft
+                            .columns
+                            .iter()
+                            .position(|candidate| candidate.id == column)
+                            .unwrap_or(0),
+                    );
+                    state.selection_end = state.selected;
+                }
+            }
+        },
+    );
+}
+
+fn show_preview(ui: &mut Ui, state: &DataDialog) {
+    ui.heading(t("Preview"));
+    let scene = preview_scene(state);
+    paint_preview(ui, &scene);
+    ui.label(scene.accessible_summary);
+    for diagnostic in scene.diagnostics.iter().take(8) {
+        ui.small(diagnostic.code.as_str());
+    }
+}
+
+fn preview_scene(state: &DataDialog) -> SmartScene {
+    let object = SmartObjectRef {
+        table: state.table_id,
+        view: state.view.clone(),
+        edit_revision: state.base_revision.object_edit_revision,
+        bindings: state.bindings.clone(),
+        elements: state.elements.clone(),
+        options: state.options.clone(),
+        series_orientation: state.orientation,
+    };
+    let definition =
+        thinoda_core::smart_view::builtin_smart_view(&object.view.package, &object.view.definition);
+    interpret_smart_view(
+        &state.draft,
+        &object,
+        definition,
+        &SmartViewContext::default(),
+        InterpreterBudget::default(),
+    )
+}
+
+fn paint_preview(ui: &mut Ui, scene: &SmartScene) {
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(ui.available_width().max(120.0), 180.0),
+        egui::Sense::hover(),
+    );
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 4.0, ui.visuals().extreme_bg_color);
+    let scale = Vec2::new(rect.width() / 640.0, rect.height() / 360.0);
+    let point = |p: [f64; 2]| {
+        pos2(
+            rect.left() + p[0] as f32 * scale.x,
+            rect.top() + p[1] as f32 * scale.y,
+        )
+    };
+    for mark in &scene.marks {
+        match mark {
+            SmartMark::Rect { bounds, fill, .. } => {
+                let r = egui::Rect::from_min_size(
+                    point([bounds.x, bounds.y]),
+                    vec2(
+                        bounds.width as f32 * scale.x,
+                        bounds.height as f32 * scale.y,
+                    ),
+                );
+                painter.rect_filled(r, 0.0, thinoda_canvas::color32(*fill));
+            }
+            SmartMark::Path {
+                points,
+                closed,
+                fill,
+                stroke,
+                ..
+            } => {
+                let points = points.iter().map(|p| point(*p)).collect::<Vec<_>>();
+                if *closed && let Some(fill) = fill {
+                    painter.add(egui::Shape::convex_polygon(
+                        points.clone(),
+                        thinoda_canvas::color32(*fill),
+                        egui::Stroke::NONE,
+                    ));
+                }
+                painter.add(egui::Shape::line(
+                    points,
+                    egui::Stroke::new(1.5, thinoda_canvas::color32(*stroke)),
+                ));
+            }
+            SmartMark::Point {
+                center,
+                radius,
+                fill,
+                ..
+            } => {
+                painter.circle_filled(
+                    point(*center),
+                    (*radius as f32 * scale.x).max(1.5),
+                    thinoda_canvas::color32(*fill),
+                );
+            }
+            SmartMark::Axis { start, end, .. } => {
+                painter.line_segment(
+                    [point(*start), point(*end)],
+                    egui::Stroke::new(1.0, ui.visuals().widgets.noninteractive.fg_stroke.color),
+                );
+            }
+            SmartMark::Legend { bounds, color, .. } => {
+                let p = point([bounds.x, bounds.y]);
+                painter.circle_filled(p, 3.0, thinoda_canvas::color32(*color));
+            }
+            SmartMark::Arc {
+                center,
+                outer_radius,
+                fill,
+                start_radians,
+                end_radians,
+                ..
+            } => {
+                let center = point(*center);
+                let radius = *outer_radius as f32 * scale.x.min(scale.y);
+                let steps =
+                    (((end_radians - start_radians).abs() * 12.0).ceil() as usize).clamp(2, 64);
+                let mut points = Vec::with_capacity(steps + 2);
+                points.push(center);
+                for step in 0..=steps {
+                    let angle =
+                        *start_radians + (end_radians - start_radians) * step as f64 / steps as f64;
+                    points.push(center + vec2(angle.cos() as f32, angle.sin() as f32) * radius);
+                }
+                painter.add(egui::Shape::convex_polygon(
+                    points,
+                    thinoda_canvas::color32(*fill),
+                    egui::Stroke::NONE,
+                ));
+            }
+        }
+    }
+    for text in &scene.text_runs {
+        painter.text(
+            point([text.bounds.x, text.bounds.y]),
+            egui::Align2::LEFT_TOP,
+            &text.text,
+            egui::FontId::proportional(10.0),
+            ui.visuals().text_color(),
+        );
+    }
+}
+
+#[derive(Clone, Copy)]
+enum NumberChoice {
+    Auto,
+    Locale,
+    Canonical,
+}
+
+fn paste_has_ambiguity(state: &DataDialog, rows: &[Vec<String>]) -> bool {
+    for (row_offset, row) in rows.iter().enumerate() {
+        for (column_offset, raw) in row.iter().enumerate() {
+            let column_index = state.selected.1 + column_offset;
+            let row_index = state.selected.0 + row_offset;
+            if let Some(column) = state.draft.columns.get(column_index)
+                && column.kind == ColumnKind::Number
+                && matches!(
+                    parse_number_text(
+                        raw,
+                        decimal_separator(&state.draft),
+                        grouping_separator(&state.draft)
+                    ),
+                    Ok(NumberParse::Ambiguous { .. })
+                )
+            {
+                return true;
+            }
+            if row_index > thinoda_core::data_table::MAX_DATA_TABLE_ROWS {
+                return false;
+            }
+        }
+    }
+    false
+}
+
+fn apply_paste(state: &mut DataDialog, values: &[Vec<String>], choice: NumberChoice) {
+    let needed_rows = state.selected.0.saturating_add(values.len());
+    let needed_columns = state
+        .selected
+        .1
+        .saturating_add(values.iter().map(Vec::len).max().unwrap_or_default());
+    if needed_rows > thinoda_core::data_table::MAX_DATA_TABLE_ROWS
+        || needed_columns > thinoda_core::data_table::MAX_DATA_TABLE_COLUMNS
+        || needed_rows.saturating_mul(needed_columns)
+            > thinoda_core::data_table::MAX_DATA_TABLE_CELLS
+    {
+        state.error =
+            Some(t("Paste exceeds the data table size limit; no cells were changed.").into());
+        return;
+    }
+    let before = state.snapshot();
+    let mut trial = state.clone();
+    while trial.draft.columns.len() < needed_columns {
+        let index = trial.draft.columns.len();
+        if let Err(error) = insert_column(&mut trial, index) {
+            state.error = Some(error);
+            return;
+        }
+    }
+    while trial.draft.rows.len() < needed_rows {
+        let index = trial.draft.rows.len();
+        if let Err(error) = insert_row(&mut trial, index) {
+            state.error = Some(error);
+            return;
+        }
+    }
+    let decimal = decimal_separator(&trial.draft);
+    let grouping = grouping_separator(&trial.draft);
+    for (row_offset, row) in values.iter().enumerate() {
+        for (column_offset, raw) in row.iter().enumerate() {
+            let r = trial.selected.0 + row_offset;
+            let c = trial.selected.1 + column_offset;
+            let kind = trial.draft.columns[c].kind;
+            let mut cell = parse_cell_text(raw, kind, decimal, grouping).unwrap_or(Cell::Invalid {
+                raw: raw.clone(),
+                reason: InvalidReason::Parse,
+            });
+            if kind == ColumnKind::Number
+                && let Ok(NumberParse::Ambiguous { canonical, locale }) =
+                    parse_number_text(raw, decimal, grouping)
+            {
+                cell = match choice {
+                    NumberChoice::Canonical => Cell::Number(canonical),
+                    NumberChoice::Locale => Cell::Number(locale),
+                    NumberChoice::Auto => Cell::Invalid {
+                        raw: raw.clone(),
+                        reason: InvalidReason::Ambiguous,
+                    },
+                };
+            }
+            trial.draft.rows[r].cells[c] = cell;
+        }
+    }
+    if let Err(error) = trial.draft.validate() {
+        state.error = Some(error);
+    } else {
+        trial.undo = state.undo.clone();
+        trial.undo.push(before);
+        trial.redo.clear();
+        *state = trial;
+        state.error = None;
+    }
+}
+
+fn parse_tsv(text: &str) -> Result<Vec<Vec<String>>, String> {
+    if text.len() > thinoda_core::clipboard::MAX_BOARD_CLIPBOARD_BYTES {
+        return Err(t("Clipboard text exceeds the size limit.").into());
+    }
+    if text.is_empty() {
+        return Ok(vec![vec![String::new()]]);
+    }
+    let mut rows = Vec::new();
+    let mut row = Vec::new();
+    let mut field = String::new();
+    let mut chars = text.chars().peekable();
+    let mut quoted = false;
+    let mut field_started = false;
+    let mut ended_with_newline = false;
+    while let Some(character) = chars.next() {
+        ended_with_newline = false;
+        if quoted {
+            match character {
+                '"' if chars.peek() == Some(&'"') => {
+                    chars.next();
+                    field.push('"');
+                }
+                '"' => quoted = false,
+                _ => field.push(character),
+            }
+            continue;
+        }
+        match character {
+            '"' if !field_started && field.is_empty() => {
+                quoted = true;
+                field_started = true;
+            }
+            '\t' => {
+                row.push(std::mem::take(&mut field));
+                field_started = false;
+            }
+            '\n' => {
+                if field.ends_with('\r') {
+                    field.pop();
+                }
+                row.push(std::mem::take(&mut field));
+                rows.push(std::mem::take(&mut row));
+                field_started = false;
+                ended_with_newline = true;
+            }
+            '"' => return Err(t("Malformed quoted TSV cell.").into()),
+            _ => {
+                field.push(character);
+                field_started = true;
+            }
+        }
+    }
+    if quoted {
+        return Err(t("Malformed quoted TSV cell.").into());
+    }
+    if !ended_with_newline || !field.is_empty() || !row.is_empty() {
+        row.push(field);
+        rows.push(row);
+    }
+    Ok(rows)
+}
+
+fn selected_tsv(state: &DataDialog) -> String {
+    selected_rows(state)
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|cell| encode_tsv_cell(cell.clone()))
+                .collect::<Vec<_>>()
+                .join("\t")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn selected_rows(state: &DataDialog) -> Vec<Vec<String>> {
+    let (r0, r1) = ordered(state.selected.0, state.selection_end.0);
+    let (c0, c1) = ordered(state.selected.1, state.selection_end.1);
+    (r0..=r1)
+        .map(|row| {
+            (c0..=c1)
+                .map(|column| {
+                    state
+                        .draft
+                        .rows
+                        .get(row)
+                        .and_then(|row| row.cells.get(column))
+                        .map(|cell| cell_text(cell, &state.draft))
+                        .unwrap_or_default()
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn encode_tsv_cell(cell: String) -> String {
+    if cell
+        .chars()
+        .any(|character| matches!(character, '\t' | '\n' | '\r' | '"'))
+    {
+        format!("\"{}\"", cell.replace('"', "\"\""))
+    } else {
+        cell
+    }
+}
+
+pub(crate) fn paste_clipboard(
+    ctx: &Context,
+    text: &str,
+    rich: Option<&crate::board_clipboard::RichClipboard>,
+) -> bool {
+    let active_id = egui::Id::unique("smart_object_data_dialog_active");
+    let Some(mut state) = ctx.data(|data| data.get_temp::<DataDialog>(active_id)) else {
+        return false;
+    };
+    if state.locked || !state.grid_focused || state.editing_cell.is_some() {
+        return false;
+    }
+    let pasted_text = match rich {
+        Some(crate::board_clipboard::RichClipboard::SmartTable(table)) => table.as_str(),
+        _ => text,
+    };
+    match parse_tsv(pasted_text) {
+        Ok(values) if paste_has_ambiguity(&state, &values) => {
+            state.pending_paste = Some(values);
+            state.error = None;
+        }
+        Ok(values) => apply_paste(&mut state, &values, NumberChoice::Auto),
+        Err(error) => state.error = Some(error),
+    }
+    ctx.data_mut(|data| {
+        data.insert_temp(dialog_id(state.object), state.clone());
+        data.insert_temp(active_id, state);
+    });
+    true
+}
+
+fn clear_selection(state: &mut DataDialog) {
+    if state.locked || state.draft.rows.is_empty() || state.draft.columns.is_empty() {
+        return;
+    }
+    state.checkpoint();
+    let (r0, r1) = ordered(state.selected.0, state.selection_end.0);
+    let (c0, c1) = ordered(state.selected.1, state.selection_end.1);
+    for row in r0..=r1.min(state.draft.rows.len().saturating_sub(1)) {
+        for column in c0..=c1.min(state.draft.columns.len().saturating_sub(1)) {
+            state.draft.rows[row].cells[column] = Cell::Empty;
+        }
+    }
+}
+
+fn ordered(a: usize, b: usize) -> (usize, usize) {
+    (a.min(b), a.max(b))
+}
+
+fn cell_text(cell: &Cell, table: &DataTable) -> String {
+    match cell {
+        Cell::Empty => String::new(),
+        Cell::Text(value) | Cell::Link(value) => value.clone(),
+        Cell::Number(value) => {
+            let raw = value.to_string();
+            if decimal_separator(table) == ',' {
+                raw.replace('.', ",")
+            } else {
+                raw
+            }
+        }
+        Cell::Date(value) => value.to_string(),
+        Cell::DateTime(value) => {
+            let mut raw = format!(
+                "{}T{:02}:{:02}:{:02}",
+                value.date, value.hour, value.minute, value.second
+            );
+            if let Some(offset) = value.offset_minutes {
+                if value.unknown_offset {
+                    raw.push_str("-00:00");
+                } else if offset == 0 {
+                    raw.push('Z');
+                } else {
+                    let sign = if offset < 0 { '-' } else { '+' };
+                    let minutes = i32::from(offset).abs();
+                    raw.push_str(&format!("{sign}{:02}:{:02}", minutes / 60, minutes % 60));
+                }
+            }
+            raw
+        }
+        Cell::Boolean(value) => value.to_string(),
+        Cell::Invalid { raw, .. } => raw.clone(),
+    }
+}
+
+fn kind_name(kind: ColumnKind) -> &'static str {
+    match kind {
+        ColumnKind::Text => "Text",
+        ColumnKind::Number => "Number",
+        ColumnKind::Date => "Date",
+        ColumnKind::DateTime { .. } => "Date/time",
+        ColumnKind::Boolean => "Boolean",
+        ColumnKind::Link => "Link",
+    }
+}
+
+fn decimal_separator(table: &DataTable) -> char {
+    let locale = table
+        .locale_hint
+        .as_deref()
+        .unwrap_or("en")
+        .to_ascii_lowercase();
+    if ["de", "fr", "it", "es", "pt", "nl", "da", "pl", "ru", "sv"]
+        .iter()
+        .any(|prefix| locale.starts_with(prefix))
+    {
+        ','
+    } else {
+        '.'
+    }
+}
+
+fn grouping_separator(table: &DataTable) -> Option<char> {
+    Some(if decimal_separator(table) == ',' {
+        '.'
+    } else {
+        ','
+    })
+}
+
+fn apply_draft(app: &mut ThinodaApp, state: &DataDialog) -> Result<(), String> {
+    let doc = app
+        .doc_mut()
+        .ok_or_else(|| t("No active document.").to_owned())?;
+    if doc.key != state.document_key
+        || doc.doc.instance_id() != state.document_instance
+        || doc.doc.active_index() != state.sheet_index
+    {
+        return Err(t(
+            "The original document or sheet is no longer active. Cancel and reopen this dialog.",
+        )
+        .into());
+    }
+    doc.doc
+        .edit_sheet("Edit Smart Object data", |sheet| {
+            apply_sheet_draft(
+                sheet,
+                SheetDraft {
+                    object_id: state.object,
+                    base_revision: &state.base_revision,
+                    table: state.draft.clone(),
+                    bindings: state.bindings.clone(),
+                    orientation: state.orientation,
+                    provisional_rows: &state.provisional_rows,
+                    provisional_columns: &state.provisional_columns,
+                },
+            )
+            .map_err(thinoda_core::EditError::Invalid)
+        })
+        .map_err(|error| error.to_string())
+}
+
+fn apply_sheet_draft(sheet: &mut Sheet, draft: SheetDraft<'_>) -> Result<(), String> {
+    let SheetDraft {
+        object_id,
+        base_revision,
+        table: mut table_draft,
+        mut bindings,
+        orientation,
+        provisional_rows,
+        provisional_columns,
+    } = draft;
+    let current = sheet.smart_object_revision(object_id)?;
+    if &current != base_revision {
+        return Err(t("This Smart Object changed while the data dialog was open. Reopen it to review the latest version.").into());
+    }
+    let mut candidate = sheet.clone();
+    let mut row_map = BTreeMap::new();
+    let mut column_map = BTreeMap::new();
+    for id in provisional_rows {
+        row_map.insert(*id, candidate.alloc_data_row_id());
+    }
+    for id in provisional_columns {
+        column_map.insert(*id, candidate.alloc_data_column_id());
+    }
+    for row in &mut table_draft.rows {
+        if let Some(id) = row_map.get(&row.id) {
+            row.id = *id;
+        }
+    }
+    for column in &mut table_draft.columns {
+        if let Some(id) = column_map.get(&column.id) {
+            column.id = *id;
+        }
+    }
+    for columns in bindings.values_mut() {
+        for column in columns {
+            if let Some(mapped) = column_map.get(column) {
+                *column = *mapped;
+            }
+        }
+    }
+    let object = candidate
+        .canvas
+        .object_mut(object_id)
+        .ok_or_else(|| format!("canvas object {object_id} not found"))?;
+    let smart = object
+        .smart
+        .as_mut()
+        .ok_or_else(|| format!("canvas object {object_id} is not a Smart Object"))?;
+    smart.bindings = bindings;
+    smart.series_orientation = orientation;
+    smart.validate()?;
+    table_draft.revision = base_revision
+        .data_table_revision
+        .unwrap_or_default()
+        .checked_add(1)
+        .ok_or_else(|| t("Data table revision is exhausted.").to_owned())?;
+    candidate.edit_data_table(table_draft.id, |table| {
+        *table = table_draft;
+        Ok(())
+    })?;
+    *sheet = candidate;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn inserted_chart() -> (
+        Sheet,
+        CanvasObjectId,
+        SmartObjectRevision,
+        DataTable,
+        BTreeMap<String, Vec<ColumnId>>,
+        SeriesOrientation,
+    ) {
+        let mut app = ThinodaApp::headless();
+        let doc = app.doc_mut().unwrap();
+        let object_id = doc
+            .view
+            .insert_board_smart_object(&mut doc.doc, "chart.column")
+            .unwrap();
+        let sheet = doc.doc.sheet().clone();
+        let smart = sheet
+            .canvas
+            .object(object_id)
+            .unwrap()
+            .smart
+            .as_ref()
+            .unwrap()
+            .clone();
+        let table = match sheet.data_tables.get(&smart.table).unwrap() {
+            DataTableRecord::Typed(table) => table.clone(),
+            DataTableRecord::Opaque(_) => unreachable!(),
+        };
+        let revision = sheet.smart_object_revision(object_id).unwrap();
+        (
+            sheet,
+            object_id,
+            revision,
+            table,
+            smart.bindings,
+            smart.series_orientation,
+        )
+    }
+
+    #[test]
+    fn tsv_parser_preserves_cells_and_rejects_oversize_payloads() {
+        assert_eq!(
+            parse_tsv("a\tb\r\n1\t2\r\n").unwrap(),
+            vec![vec!["a", "b"], vec!["1", "2"]]
+        );
+        assert_eq!(
+            parse_tsv("\"a\tb\"\t\"line 1\nline 2\"\t\"quoted \"\"value\"\"\"").unwrap(),
+            vec![vec!["a\tb", "line 1\nline 2", "quoted \"value\""]]
+        );
+        assert!(
+            parse_tsv(&"x".repeat(thinoda_core::clipboard::MAX_BOARD_CLIPBOARD_BYTES + 1)).is_err()
+        );
+    }
+
+    #[test]
+    fn ambiguous_numeric_paste_requires_one_explicit_choice() {
+        let table = DataTable {
+            id: DataTableId(1),
+            schema: 1,
+            revision: 0,
+            columns: vec![Column::new(ColumnId(2), "value", ColumnKind::Number)],
+            rows: vec![Row::new(RowId(3), vec![Cell::Empty])],
+            locale_hint: Some("de-DE".into()),
+        };
+        let mut state = DataDialog {
+            object: CanvasObjectId(4),
+            document_key: "test".into(),
+            document_instance: 1,
+            sheet_index: 0,
+            table_id: table.id,
+            view: {
+                let definition =
+                    thinoda_core::smart_view::builtin_smart_view("thinoda.smart", "chart.column")
+                        .unwrap();
+                SmartViewRef {
+                    package: "thinoda.smart".into(),
+                    definition: "chart.column".into(),
+                    definition_hash: definition.content_hash(),
+                    package_resource: None,
+                }
+            },
+            elements: BTreeMap::new(),
+            options: BTreeMap::new(),
+            base_revision: SmartObjectRevision {
+                object_edit_revision: 0,
+                data_table_revision: Some(0),
+                definition_hash: String::new(),
+                options_hash: String::new(),
+            },
+            draft: table,
+            bindings: BTreeMap::new(),
+            orientation: SeriesOrientation::Columns,
+            locked: false,
+            selected: (0, 0),
+            selection_end: (0, 0),
+            editing_cell: None,
+            edit_focus_pending: false,
+            grid_focused: false,
+            typing_cell: None,
+            cell_text: BTreeMap::new(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            pending_paste: None,
+            error: None,
+            pending_kind: None,
+            provisional_columns: Vec::new(),
+            provisional_rows: Vec::new(),
+            next_provisional: u64::MAX,
+        };
+        let values = vec![vec!["1.234".into()]];
+        assert!(paste_has_ambiguity(&state, &values));
+        apply_paste(&mut state, &values, NumberChoice::Canonical);
+        assert_eq!(state.draft.rows[0].cells[0], Cell::Number(1.234));
+
+        let context = Context::default();
+        state.grid_focused = true;
+        state.draft.rows[0].cells[0] = Cell::Empty;
+        let active_id = egui::Id::unique("smart_object_data_dialog_active");
+        context.data_mut(|data| data.insert_temp(active_id, state));
+        let rich = crate::board_clipboard::RichClipboard::SmartTable("2.5".into());
+        assert!(paste_clipboard(&context, "not the table", Some(&rich)));
+        let state = context
+            .data(|data| data.get_temp::<DataDialog>(active_id))
+            .unwrap();
+        assert_eq!(state.draft.rows[0].cells[0], Cell::Number(2.5));
+    }
+
+    #[test]
+    fn apply_rejects_stale_revision_without_overwriting_newer_data() {
+        let (mut sheet, object_id, base, draft, bindings, orientation) = inserted_chart();
+        let table_id = draft.id;
+        sheet
+            .edit_data_table(table_id, |table| {
+                table.rows[0].cells[0] = Cell::Text("Canvas edit".into());
+                Ok(())
+            })
+            .unwrap();
+        let latest = sheet.clone();
+
+        let result = apply_sheet_draft(
+            &mut sheet,
+            SheetDraft {
+                object_id,
+                base_revision: &base,
+                table: draft,
+                bindings,
+                orientation,
+                provisional_rows: &[],
+                provisional_columns: &[],
+            },
+        );
+
+        assert!(result.unwrap_err().contains("changed"));
+        assert_eq!(sheet, latest);
+    }
+
+    #[test]
+    fn apply_commits_table_edit_and_binding_as_one_sheet_candidate() {
+        let (mut sheet, object_id, base, mut draft, bindings, orientation) = inserted_chart();
+        draft.rows[0].cells[0] = Cell::Text("Draft edit".into());
+        let table_id = draft.id;
+        let old_revision = draft.revision;
+
+        apply_sheet_draft(
+            &mut sheet,
+            SheetDraft {
+                object_id,
+                base_revision: &base,
+                table: draft,
+                bindings,
+                orientation,
+                provisional_rows: &[],
+                provisional_columns: &[],
+            },
+        )
+        .unwrap();
+
+        let DataTableRecord::Typed(table) = sheet.data_tables.get(&table_id).unwrap() else {
+            panic!("chart data table must remain typed");
+        };
+        assert_eq!(table.rows[0].cells[0], Cell::Text("Draft edit".into()));
+        assert_eq!(table.revision, old_revision + 1);
+    }
+}

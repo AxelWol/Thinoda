@@ -615,6 +615,259 @@ impl MapView {
         Ok(id)
     }
 
+    /// Inserts a built-in Smart Object with editable starter data, selecting it.
+    pub fn insert_board_smart_object(
+        &mut self,
+        doc: &mut Document,
+        definition_id: &str,
+    ) -> EditResult<CanvasObjectId> {
+        use thinoda_core::{
+            data_table::{Cell, Column, ColumnKind, DataTable, Row},
+            smart_object::{SmartObjectRef, SmartViewRef},
+            smart_view::{SmartMarkFamily, builtin_smart_view},
+        };
+        self.try_commit_edit(doc)?;
+        self.try_commit_board_label(doc)?;
+        let definition = builtin_smart_view("thinoda.smart", definition_id)
+            .ok_or_else(|| EditError::Invalid("unknown Smart Object view".into()))?;
+        let is_timeline = definition.mark == SmartMarkFamily::Timeline;
+        if !is_timeline
+            && !matches!(
+                definition.mark,
+                SmartMarkFamily::Column
+                    | SmartMarkFamily::Bar
+                    | SmartMarkFamily::Line
+                    | SmartMarkFamily::Area
+                    | SmartMarkFamily::Pie
+                    | SmartMarkFamily::Doughnut
+                    | SmartMarkFamily::Scatter
+            )
+        {
+            return Err(EditError::Invalid(
+                "unsupported Smart Object chart view".into(),
+            ));
+        }
+        let is_scatter = definition.mark == SmartMarkFamily::Scatter;
+        let layout = self.layout_for(doc);
+        let scene = thinoda_core::scene::build_scene(doc.sheet(), &layout);
+        let size = if is_timeline {
+            Vec2::new(480.0, 260.0)
+        } else {
+            Vec2::new(360.0, 240.0)
+        };
+        let center = insert_spot(doc.sheet(), self, &scene, size);
+        let id = doc.edit_sheet("Insert Smart Object", |sheet| {
+            let table_id = sheet.alloc_data_table_id();
+            let mut table = DataTable::new(table_id);
+            let mut bindings = std::collections::BTreeMap::new();
+            if is_timeline {
+                use thinoda_core::timeline::{
+                    DESCRIPTION_ROLE, END_ROLE, EVENT_ID_ROLE, LANE_ROLE, LINK_ROLE, MARKER_ROLE,
+                    START_ROLE, TITLE_ROLE,
+                };
+                let event_id = sheet.alloc_data_column_id();
+                let start = sheet.alloc_data_column_id();
+                let end = sheet.alloc_data_column_id();
+                let title = sheet.alloc_data_column_id();
+                let description = sheet.alloc_data_column_id();
+                let link = sheet.alloc_data_column_id();
+                let lane = sheet.alloc_data_column_id();
+                let marker = sheet.alloc_data_column_id();
+                table.columns = vec![
+                    Column::new(event_id, "Event ID", ColumnKind::Text),
+                    Column::new(start, "Start", ColumnKind::Date),
+                    Column::new(end, "End", ColumnKind::Date),
+                    Column::new(title, "Title", ColumnKind::Text),
+                    Column::new(description, "Description", ColumnKind::Text),
+                    Column::new(link, "Link", ColumnKind::Link),
+                    Column::new(lane, "Lane", ColumnKind::Text),
+                    Column::new(marker, "Marker", ColumnKind::Text),
+                ];
+                let sample_events = [
+                    (
+                        "E1",
+                        (1, 15),
+                        Some((1, 17)),
+                        "Discovery",
+                        "Define scope and users",
+                        "Planning",
+                        "bar",
+                    ),
+                    (
+                        "E2",
+                        (2, 6),
+                        None,
+                        "Prototype",
+                        "Test the core workflow",
+                        "Design",
+                        "dot",
+                    ),
+                    (
+                        "E3",
+                        (3, 12),
+                        Some((3, 18)),
+                        "Build",
+                        "Implement and validate",
+                        "Engineering",
+                        "bar",
+                    ),
+                    (
+                        "E4",
+                        (4, 3),
+                        None,
+                        "Release",
+                        "Review launch readiness",
+                        "Delivery",
+                        "diamond",
+                    ),
+                ];
+                table.rows = sample_events
+                    .into_iter()
+                    .map(
+                        |(
+                            event_id_value,
+                            (start_month, start_day),
+                            end_date,
+                            title_value,
+                            description_value,
+                            lane_value,
+                            marker_value,
+                        )| {
+                            let start_date = thinoda_core::schedule::LocalDate::new(
+                                2025,
+                                start_month,
+                                start_day,
+                            )
+                            .expect("valid starter timeline date");
+                            let end_cell = end_date.map_or(Cell::Empty, |(month, day)| {
+                                Cell::Date(
+                                    thinoda_core::schedule::LocalDate::new(2025, month, day)
+                                        .expect("valid starter timeline date"),
+                                )
+                            });
+                            Row::new(
+                                sheet.alloc_data_row_id(),
+                                vec![
+                                    Cell::Text(event_id_value.into()),
+                                    Cell::Date(start_date),
+                                    end_cell,
+                                    Cell::Text(title_value.into()),
+                                    Cell::Text(description_value.into()),
+                                    Cell::Empty,
+                                    Cell::Text(lane_value.into()),
+                                    Cell::Text(marker_value.into()),
+                                ],
+                            )
+                        },
+                    )
+                    .collect();
+                for (role, column) in [
+                    (EVENT_ID_ROLE, event_id),
+                    (START_ROLE, start),
+                    (END_ROLE, end),
+                    (TITLE_ROLE, title),
+                    (DESCRIPTION_ROLE, description),
+                    (LINK_ROLE, link),
+                    (LANE_ROLE, lane),
+                    (MARKER_ROLE, marker),
+                ] {
+                    bindings.insert(role.into(), vec![column]);
+                }
+            } else {
+                let (x_or_category, y_or_value, extra_series) = (
+                    sheet.alloc_data_column_id(),
+                    sheet.alloc_data_column_id(),
+                    sheet.alloc_data_column_id(),
+                );
+                if is_scatter {
+                    table.columns = vec![
+                        Column::new(x_or_category, "X", ColumnKind::Number),
+                        Column::new(y_or_value, "Y", ColumnKind::Number),
+                    ];
+                    table.rows = [(1.0, 6.0), (2.0, 4.0), (3.0, 8.0), (4.0, 7.0)]
+                        .into_iter()
+                        .map(|(x, y)| {
+                            Row::new(
+                                sheet.alloc_data_row_id(),
+                                vec![Cell::Number(x), Cell::Number(y)],
+                            )
+                        })
+                        .collect();
+                } else {
+                    let part_to_whole = matches!(
+                        definition.mark,
+                        SmartMarkFamily::Pie | SmartMarkFamily::Doughnut
+                    );
+                    table.columns = vec![
+                        Column::new(x_or_category, "Category", ColumnKind::Text),
+                        Column::new(y_or_value, "Series 1", ColumnKind::Number),
+                    ];
+                    if !part_to_whole {
+                        table.columns.push(Column::new(
+                            extra_series,
+                            "Series 2",
+                            ColumnKind::Number,
+                        ));
+                    }
+                    table.rows = [
+                        ("A", 6.0, 4.0),
+                        ("B", 4.0, 7.0),
+                        ("C", 8.0, 5.0),
+                        ("D", 5.0, 6.0),
+                    ]
+                    .into_iter()
+                    .map(|(category, first, second)| {
+                        let mut cells = vec![Cell::Text(category.into()), Cell::Number(first)];
+                        if !part_to_whole {
+                            cells.push(Cell::Number(second));
+                        }
+                        Row::new(sheet.alloc_data_row_id(), cells)
+                    })
+                    .collect();
+                }
+                if is_scatter {
+                    bindings.insert("x".into(), vec![x_or_category]);
+                    bindings.insert("y".into(), vec![y_or_value]);
+                } else {
+                    bindings.insert("category".into(), vec![x_or_category]);
+                    let mut values = vec![y_or_value];
+                    if !matches!(
+                        definition.mark,
+                        SmartMarkFamily::Pie | SmartMarkFamily::Doughnut
+                    ) {
+                        values.push(extra_series);
+                    }
+                    bindings.insert("values".into(), values);
+                }
+            }
+            let smart = SmartObjectRef {
+                table: table_id,
+                view: SmartViewRef {
+                    package: definition.package.clone(),
+                    definition: definition.id.clone(),
+                    definition_hash: definition.content_hash(),
+                    package_resource: None,
+                },
+                edit_revision: 0,
+                bindings,
+                elements: Default::default(),
+                options: Default::default(),
+                series_orientation: Default::default(),
+            };
+            let mut object = CanvasObject::shape(
+                ShapeKind::Rectangle,
+                thinoda_core::Rect::from_center_size(center, size),
+            );
+            object.smart = Some(smart);
+            sheet
+                .add_smart_object(object, table)
+                .map_err(EditError::Invalid)
+        })?;
+        select_hit(self, doc.sheet(), SceneHit::Object(id), false);
+        self.reveal_board_object(id);
+        Ok(id)
+    }
+
     pub fn has_board_label_changes(&self) -> bool {
         self.board_input.label.as_ref().is_some_and(|edit| {
             edit.text != edit.original

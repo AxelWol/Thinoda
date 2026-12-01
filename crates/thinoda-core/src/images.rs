@@ -331,13 +331,20 @@ pub fn validate_visual(sheet: &Sheet) -> Result<std::collections::BTreeMap<Strin
         .iter()
         .filter_map(|object| object.stencil.as_ref()?.package_resource.as_deref())
         .collect();
+    let smart_view_packages: std::collections::BTreeSet<&str> = sheet
+        .canvas
+        .objects
+        .iter()
+        .filter_map(|object| object.smart.as_ref()?.view.package_resource.as_deref())
+        .collect();
     let mut dimensions = std::collections::BTreeMap::new();
     for (id, resource) in &sheet.resources.entries {
-        // Stencil package closures are geometry data, already validated on load.
-        if resource.media_type == "application/json"
-            && stencil_packages
-                .contains(format!("{}{id}", crate::resources::RESOURCE_PREFIX).as_str())
-        {
+        // Stencil and Smart View package closures are definitions, not images.
+        if resource.media_type == "application/json" && {
+            let reference = format!("{}{id}", crate::resources::RESOURCE_PREFIX);
+            stencil_packages.contains(reference.as_str())
+                || smart_view_packages.contains(reference.as_str())
+        } {
             continue;
         }
         let decoded = decode(resource.bytes())?;
