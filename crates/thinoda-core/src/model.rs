@@ -396,6 +396,12 @@ pub struct Topic {
 }
 
 impl Topic {
+    /// Visible title text: the markup projection when `title_syntax` is valid,
+    /// the stored title otherwise. Used for accessible names.
+    pub fn display_title(&self) -> std::borrow::Cow<'_, str> {
+        label_display_text(&self.title, self.title_syntax.as_ref())
+    }
+
     pub fn new(id: TopicId, title: impl Into<String>) -> Self {
         Self {
             id,

@@ -7439,10 +7439,13 @@ impl ThinodaApp {
                                     }
                                 } else {
                                     let selected = d.view.selection.contains(&id);
-                                    let title = if topic.title.is_empty() {
+                                    // Markup titles show (and expose to AccessKit)
+                                    // their visible projection, not the source.
+                                    let display = topic.display_title();
+                                    let title = if display.is_empty() {
                                         " "
                                     } else {
-                                        topic.title.as_str()
+                                        display.as_ref()
                                     };
                                     let text = if depth == 0 {
                                         RichText::new(title).size(18.0).strong()

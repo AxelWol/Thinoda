@@ -790,6 +790,12 @@ fn is_zero(v: &f32) -> bool {
 }
 
 impl CanvasObject {
+    /// Visible label text: the markup projection when `label_syntax` is valid,
+    /// the stored label otherwise. Used for accessible names.
+    pub fn display_label(&self) -> std::borrow::Cow<'_, str> {
+        crate::model::label_display_text(self.label(), self.label_syntax.as_ref())
+    }
+
     /// New object with default style in the `Above` band; the id is assigned on insertion.
     pub fn new(kind: CanvasObjectKind, rect: Rect) -> Self {
         Self {

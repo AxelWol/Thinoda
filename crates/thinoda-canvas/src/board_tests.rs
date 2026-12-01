@@ -5989,6 +5989,21 @@ fn keyboard_moves_deletes_and_undoes_shapes_but_respects_locks() {
 }
 
 #[test]
+fn markup_labels_expose_the_visible_projection_to_accesskit() {
+    let mut sheet = board();
+    let id = shape(&mut sheet, 0.0, 0.0, "A **bold** `code` label");
+    sheet.canvas.object_mut(id).unwrap().label_syntax = Some(
+        thinoda_core::markup::MarkupSyntax::gfm(thinoda_core::markup::MarkupProfile::Label),
+    );
+    let h = harness(sheet);
+    assert!(h.query_by_label("Rectangle: A bold code label").is_some());
+    assert!(
+        h.query_by_label("Rectangle: A **bold** `code` label")
+            .is_none()
+    );
+}
+
+#[test]
 fn shape_accessibility_and_keyboard_label_editing() {
     let mut sheet = board();
     let anchor = sheet.root;
