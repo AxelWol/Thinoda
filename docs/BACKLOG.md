@@ -1361,6 +1361,13 @@ dependencies before improving existing offline workflows.
   descending child-title sorting, six floating-topic edge/center alignments and
   horizontal/vertical equal-center distribution. Alignment requires at least two
   floating roots, distribution three; mixed tree/floating selections are disabled.
+  Distribute as Matrix (#181) offers Rows First, Columns First and Auto for two or
+  more floating topics or board items. Rows first clusters by centre y and orders
+  left to right (columns first transposes); Auto uses a uniform near-square grid in
+  reading order. Cells use the tallest row item and widest column item, 40-unit
+  gaps, centred items and the original top-left, so re-running a settled matrix
+  changes nothing. Reassignment means moving an item and re-running. Locked items
+  are skipped and groups move rigidly; interior holes are not preserved yet.
   Arrangement is one undo step and independent of camera zoom/pan. Sorting remaps
   Summary/boundary source ranges to preserve membership, or rejects the edit
   without mutation if that membership would become noncontiguous.
