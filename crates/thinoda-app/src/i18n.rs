@@ -2941,6 +2941,16 @@ const DE: &[(&str, &str)] = &[
         "Markdown text supports emphasis, strikethrough, code, link text and $...$ math with the notes equation syntax. Other LaTeX commands stay literal. Search and Replace work on the source text.",
         "Markdown-Text unterstützt Hervorhebung, Durchstreichen, Code, Linktext und $...$-Formeln mit der Syntax der Notizformeln. Andere LaTeX-Befehle bleiben wörtlich erhalten. Suchen und Ersetzen arbeiten auf dem Quelltext.",
     ),
+    ("Enable $math$ in note", "$Formeln$ in Notiz aktivieren"),
+    (
+        "Treats $...$ in this Markdown note as math. Older Thinoda versions cannot open the file afterwards.",
+        "Behandelt $...$ in dieser Markdown-Notiz als Formel. Ältere Thinoda-Versionen können die Datei danach nicht öffnen.",
+    ),
+    ("Disable $math$ in note", "$Formeln$ in Notiz deaktivieren"),
+    (
+        "Shows $...$ in this Markdown note as ordinary text again.",
+        "Zeigt $...$ in dieser Markdown-Notiz wieder als normalen Text.",
+    ),
     (
         "Preview does not open links or load images.",
         "Die Vorschau öffnet keine Links und lädt keine Bilder.",

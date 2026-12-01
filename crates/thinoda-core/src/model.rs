@@ -889,6 +889,7 @@ impl Sheet {
                 .objects
                 .iter()
                 .any(|object| object.label_syntax.is_some())
+            || crate::notes::sheet_has_markdown_v2_notes(self)
     }
 
     /// Whether any connector needs rich-connector-label-aware persistence.

@@ -135,6 +135,31 @@ the flag is off. There is not yet a source/preview editor or complete field
 coverage. Additional connector labels and notes are not modeled, and unsupported
 export paths continue to refuse or disclose loss.
 
+### P4 completion (later commits)
+
+- Undo/redo: enable/disable, source edits and the new **Convert formatting to
+  Markdown** command each form one undoable edit (`edit_sheet`); app tests cover
+  them. Conversion reports a toast when `InlineText` styling has no Markdown
+  equivalent (font, colour, size overrides).
+- Search/replace operate on source text (D17); replacing preserves syntax.
+- Mutators: plain source edits keep syntax for titles, cards and board labels;
+  rich-text setters clear it only when they actually store rich text. This
+  fixed a defect where board-label commits dropped `label_syntax`.
+- Mutual exclusivity with `InlineText` is enforced by validation and the
+  toggle; conversion is the explicit bridge.
+- Editing: markup fields use the plain source editor with Ctrl+B/I/E/M/D
+  wrapping shortcuts. **Cut:** no clickable toolbar (a click would take focus
+  and commit the inline editor); no separate equation-insert dialog — Ctrl+M
+  wraps the selection as `$…$`, and unsupported LaTeX stays literal.
+- Notes: `markdown-v2` is an explicit, undoable per-note opt-in from the notes
+  inspector (D16). Existing `markdown-v1` notes never change meaning; edits keep
+  the declared format. v2 notes are gated by native format 58, refused by the
+  sheet/topic clipboards, preserved by the XMind private snapshot (reported as
+  `MarkupExportedAsSource`) and do not block visual exports (notes are not
+  drawn). **Cut:** the notes preview shows v2 math as source text; no notes
+  math appendix in exports (D10).
+- Help text and all 10 locale catalogs carry the new strings.
+
 ## P5 visual export status
 
 The SVG renderer now emits positioned text runs for supported, non-math topic

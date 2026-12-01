@@ -481,7 +481,13 @@ pub fn export_losses(book: &Workbook, format: Format, opts: &ExportOptions) -> V
                     sheet
                         .topics
                         .values()
-                        .filter(|topic| topic.title_syntax.is_some())
+                        .filter(|topic| {
+                            topic.title_syntax.is_some()
+                                || topic
+                                    .notes
+                                    .as_ref()
+                                    .is_some_and(thinoda_core::notes::NoteContent::is_markdown_v2)
+                        })
                         .count()
                 })
                 .sum(),

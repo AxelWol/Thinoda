@@ -62,6 +62,42 @@ fn markup_syntax_requires_native_format_58_and_round_trips() {
     ));
 }
 
+#[test]
+fn markdown_v2_notes_require_native_format_58_and_survive_xmind() {
+    let mut book = empty_book(1);
+    let root = book.sheets[0].root;
+    book.sheets[0].topics.get_mut(&root).unwrap().notes = Some(
+        thinoda_core::notes::NoteContent::markdown_v2("Area $\\pi r^2$".into()),
+    );
+    assert_eq!(crate::required_native_version(&book), 58);
+    let encoded = crate::formats::native_export(&book).unwrap();
+    assert_eq!(crate::formats::native_import(&encoded).unwrap(), book);
+    // Notes are not drawn in visual exports, so v2 notes never block them.
+    assert!(crate::export_bytes(&book, Format::Svg, &ExportOptions::default()).is_ok());
+    assert_eq!(
+        crate::export_losses(&book, Format::XMind, &ExportOptions::default()),
+        vec![crate::ExportLoss::MarkupExportedAsSource(1)]
+    );
+    let xmind = crate::export_bytes(&book, Format::XMind, &ExportOptions::default()).unwrap();
+    assert_eq!(import_bytes(Format::XMind, &xmind).unwrap(), book);
+    let content = serde_json::to_vec(&book).unwrap();
+    let old_manifest = serde_json::to_vec(&serde_json::json!({
+        "format": "thinoda",
+        "version": 57,
+        "resources": [],
+    }))
+    .unwrap();
+    let old = archive(&[
+        ("manifest.json", old_manifest.as_slice()),
+        ("content.json", content.as_slice()),
+    ])
+    .unwrap();
+    assert!(matches!(
+        crate::formats::native_import(&old),
+        Err(IoError::NewerVersion(message)) if message.contains("native format version 58")
+    ));
+}
+
 fn entry(sheet: usize, name: &str, bytes: &[u8]) -> Entry {
     let media_type = "application/octet-stream";
     let resource = Resource::new(name, media_type, bytes.to_vec()).unwrap();

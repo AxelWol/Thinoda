@@ -631,10 +631,41 @@ impl Sheet {
 
     pub fn set_markdown_notes(&mut self, id: TopicId, notes: Option<String>) -> EditResult<()> {
         self.require(id)?;
-        self.topic_mut(id).unwrap().notes = notes
-            .filter(|n| !n.trim().is_empty())
-            .map(crate::notes::NoteContent::markdown);
+        let topic = self.topic_mut(id).unwrap();
+        let v2 = topic
+            .notes
+            .as_ref()
+            .is_some_and(crate::notes::NoteContent::is_markdown_v2);
+        topic.notes = notes.filter(|n| !n.trim().is_empty()).map(|source| {
+            if v2 {
+                crate::notes::NoteContent::markdown_v2(source)
+            } else {
+                crate::notes::NoteContent::markdown(source)
+            }
+        });
         Ok(())
+    }
+
+    /// Explicitly changes a note's declared format; the source is unchanged.
+    /// Plain notes cannot be reinterpreted this way (use Markdown formatting first).
+    pub fn set_note_format(
+        &mut self,
+        id: TopicId,
+        format: crate::notes::NoteFormat,
+    ) -> EditResult<()> {
+        self.require(id)?;
+        let topic = self.topic_mut(id).unwrap();
+        match &mut topic.notes {
+            Some(crate::notes::NoteContent::Formatted {
+                format: current, ..
+            }) => {
+                *current = format;
+                Ok(())
+            }
+            _ => Err(EditError::Invalid(
+                "only Markdown notes can change their note format".into(),
+            )),
+        }
     }
 
     pub fn set_hyperlink(&mut self, id: TopicId, link: Option<String>) -> EditResult<()> {

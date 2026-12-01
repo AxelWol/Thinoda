@@ -6537,6 +6537,33 @@ impl ThinodaApp {
         }
     }
 
+    /// Explicit per-note opt-in to `markdown-v2` inline math (D16). Undoable;
+    /// the stored Markdown source is never rewritten.
+    fn set_primary_note_math(&mut self, enabled: bool) {
+        let Some(doc) = self.doc_mut() else {
+            return;
+        };
+        let Some(id) = doc.view.primary() else {
+            return;
+        };
+        let format = if enabled {
+            thinoda_core::notes::NoteFormat::MarkdownV2
+        } else {
+            thinoda_core::notes::NoteFormat::MarkdownV1
+        };
+        let label = if enabled {
+            "Enable note math"
+        } else {
+            "Disable note math"
+        };
+        if let Err(error) = doc
+            .doc
+            .edit_sheet(label, |sheet| sheet.set_note_format(id, format))
+        {
+            self.toasts.warning(error.to_string());
+        }
+    }
+
     fn context_menu(&mut self, ui: &mut Ui, cmd: &mut Option<Cmd>) {
         self.board_table_context_menu(ui);
         let (context, entries) = self.canvas_context_menu();
@@ -8877,6 +8904,34 @@ impl ThinodaApp {
                 )
             });
         }
+        let note_v2 = topic
+            .notes
+            .as_ref()
+            .is_some_and(thinoda_core::notes::NoteContent::is_markdown_v2);
+        let mut note_math = None;
+        if markdown && !crate::notes::enlarged_active(ui.ctx()) {
+            ui.horizontal_wrapped(|ui| {
+                let (text, hint) = if note_v2 {
+                    (
+                        crate::markup_text::NOTE_MATH_DISABLE,
+                        crate::markup_text::NOTE_MATH_DISABLE_HINT,
+                    )
+                } else {
+                    (
+                        crate::markup_text::NOTE_MATH_ENABLE,
+                        crate::markup_text::NOTE_MATH_ENABLE_HINT,
+                    )
+                };
+                if ui
+                    .add_enabled(sel.len() == 1, egui::Button::new(t(text)))
+                    .on_hover_text(t(hint))
+                    .clicked()
+                    && touch_allowed
+                {
+                    note_math = Some(!note_v2);
+                }
+            });
+        }
         if let Err(error) = track_inspector_edit(
             d,
             ui,
@@ -8888,6 +8943,9 @@ impl ThinodaApp {
         ) {
             log::warn!("notes draft: {error}");
             self.toasts.error(error);
+        }
+        if let Some(enabled) = note_math {
+            self.set_primary_note_math(enabled);
         }
 
         if edit_labels {
@@ -10791,6 +10849,36 @@ mod markup_toggle_tests {
     use thinoda_core::{
         CanvasObject, InlineText, MarkupProfile, Rect, ShapeKind, Sheet, Vec2, Workbook,
     };
+
+    #[test]
+    fn note_math_opt_in_is_explicit_undoable_and_plain_notes_refuse() {
+        let mut app = ThinodaApp::headless();
+        app.new_doc(Workbook::default());
+        let root = app.doc().unwrap().doc.sheet().root;
+        app.doc_mut().unwrap().view.selection = vec![root];
+        app.doc_mut()
+            .unwrap()
+            .doc
+            .edit_sheet("Plain", |sheet| sheet.set_notes(root, Some("$x$".into())))
+            .unwrap();
+        app.set_primary_note_math(true);
+        assert!(!app.doc().unwrap().doc.sheet().has_text_markup());
+        assert!(!app.toasts.is_empty());
+
+        app.doc_mut()
+            .unwrap()
+            .doc
+            .edit_sheet("Format", |sheet| {
+                sheet.set_markdown_notes(root, Some("$x$".into()))
+            })
+            .unwrap();
+        app.set_primary_note_math(true);
+        assert!(app.doc().unwrap().doc.sheet().has_text_markup());
+        app.set_primary_note_math(false);
+        assert!(!app.doc().unwrap().doc.sheet().has_text_markup());
+        assert!(app.doc_mut().unwrap().doc.undo());
+        assert!(app.doc().unwrap().doc.sheet().has_text_markup());
+    }
 
     #[test]
     fn topic_markup_toggle_is_opt_in_reversible_and_undoable() {

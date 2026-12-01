@@ -107,7 +107,13 @@ fn has_topic_markup(payload: &ClipboardPayload) -> bool {
         .subtrees
         .iter()
         .flat_map(|subtree| &subtree.topics)
-        .any(|topic| topic.title_syntax.is_some())
+        .any(|topic| {
+            topic.title_syntax.is_some()
+                || topic
+                    .notes
+                    .as_ref()
+                    .is_some_and(crate::notes::NoteContent::is_markdown_v2)
+        })
 }
 
 pub(super) fn validate_for_paste(payload: &ClipboardPayload) -> Result<(), String> {
