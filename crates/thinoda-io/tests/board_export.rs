@@ -14,8 +14,9 @@ use thinoda_core::{
     smart_object::{SmartObjectRef, SmartViewRef},
 };
 use thinoda_io::{
-    ExportLoss, ExportOptions, Format, IoError, export_bytes, export_bytes_with_consent,
-    export_losses, import_bytes, import_bytes_with_report, outline_sheet,
+    ExportLoss, ExportOptions, Format, IoError, VisualExportContext, export_bytes,
+    export_bytes_with_consent, export_bytes_with_visual_context, export_losses,
+    export_losses_with_visual_context, import_bytes, import_bytes_with_report, outline_sheet,
     render_presentation_slide_svg, required_native_version, uses_board_semantics,
 };
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
@@ -2729,12 +2730,111 @@ fn smart_objects_require_native_v57_and_round_trip_with_their_tables() {
     let mut sheet = Sheet::new("Smart Objects", "Root");
     let table_id = DataTableId(100);
     let column_id = ColumnId(101);
+    let category_id = ColumnId(103);
     let row_id = RowId(102);
     let mut table = DataTable::new(table_id);
     table
         .columns
+        .push(Column::new(category_id, "Category", ColumnKind::Text));
+    table
+        .columns
         .push(Column::new(column_id, "Value", ColumnKind::Number));
-    table.rows.push(Row::new(row_id, vec![Cell::Number(12.5)]));
+    table.rows.push(Row::new(
+        row_id,
+        vec![Cell::Text("A".into()), Cell::Number(12.5)],
+    ));
+    let mut object = CanvasObject::shape(
+        ShapeKind::Rectangle,
+        Rect::from_min_size(Vec2::ZERO, Vec2::new(120.0, 80.0)),
+    );
+    object.smart = Some(SmartObjectRef {
+        table: table_id,
+        view: SmartViewRef {
+            package: "thinoda.smart".into(),
+            definition: "chart.column".into(),
+            definition_hash: thinoda_core::smart_view::builtin_smart_view(
+                "thinoda.smart",
+                "chart.column",
+            )
+            .unwrap()
+            .content_hash(),
+            package_resource: None,
+        },
+        edit_revision: 0,
+        bindings: std::collections::BTreeMap::from([
+            ("category".into(), vec![category_id]),
+            ("values".into(), vec![column_id]),
+        ]),
+        elements: Default::default(),
+        options: Default::default(),
+        series_orientation: Default::default(),
+    });
+    sheet.add_smart_object(object, table).unwrap();
+    sheet
+        .add_presentation_slide(
+            "Smart Objects",
+            PresentationSource::Viewport,
+            Rect::from_min_size(Vec2::new(-20.0, -20.0), Vec2::new(180.0, 120.0)),
+        )
+        .unwrap();
+    let book = Workbook::new(sheet);
+    book.validate().unwrap();
+
+    let svg = export_bytes(&book, Format::Svg, &ExportOptions::default()).unwrap();
+    let svg = String::from_utf8(svg).unwrap();
+    assert!(svg.contains("class=\"smart-object\""));
+    assert!(svg.contains("1 series"));
+
+    assert_eq!(required_native_version(&book), 57);
+    let native = export(&book, Format::Thinoda);
+    assert_eq!(manifest_version(&native), 57);
+    let imported = import_bytes(Format::Thinoda, &native).unwrap();
+    assert_eq!(imported, book);
+    let imported_object = imported.sheets[0].canvas.objects[0].smart.as_ref().unwrap();
+    assert_eq!(
+        thinoda_core::smart_view::resolve_smart_view_definition(
+            &imported_object.view,
+            &imported.sheets[0].resources,
+        )
+        .unwrap()
+        .unwrap()
+        .content_hash(),
+        imported_object.view.definition_hash
+    );
+    let xmind = export_bytes(&book, Format::XMind, &ExportOptions::default()).unwrap();
+    assert_eq!(import_bytes(Format::XMind, &xmind).unwrap(), book);
+    let powerpoint = export_bytes(&book, Format::PowerPoint, &ExportOptions::default()).unwrap();
+    let slide = String::from_utf8(entry(&powerpoint, "ppt/slides/slide1.xml")).unwrap();
+    assert!(slide.contains("Flattened viewport scene"));
+    assert!(entry(&powerpoint, "ppt/media/slide1-viewport.png").starts_with(b"\x89PNG\r\n\x1a\n"));
+
+    let content = serde_json::to_vec(&book).unwrap();
+    let manifest = br#"{"format":"thinoda","version":56,"resources":[]}"#;
+    let downgraded = zip_with(&[
+        ("manifest.json", manifest.as_slice()),
+        ("content.json", &content),
+    ]);
+    let error = import_bytes(Format::Thinoda, &downgraded).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("Smart Objects and data tables require native format version 57"),
+        "{error}"
+    );
+}
+
+#[test]
+fn smart_object_export_losses_name_static_and_editability_gaps() {
+    let mut sheet = Sheet::new("Smart Objects", "Root");
+    let table_id = DataTableId(200);
+    let column_id = ColumnId(201);
+    let mut table = DataTable::new(table_id);
+    table
+        .columns
+        .push(Column::new(column_id, "Value", ColumnKind::Number));
+    table
+        .rows
+        .push(Row::new(RowId(202), vec![Cell::Number(12.5)]));
     let mut object = CanvasObject::shape(
         ShapeKind::Rectangle,
         Rect::from_min_size(Vec2::ZERO, Vec2::new(120.0, 80.0)),
@@ -2758,40 +2858,118 @@ fn smart_objects_require_native_v57_and_round_trip_with_their_tables() {
         options: Default::default(),
         series_orientation: Default::default(),
     });
+    object
+        .smart
+        .as_mut()
+        .unwrap()
+        .options
+        .insert("todayMarker".into(), serde_json::Value::Bool(true));
     sheet.add_smart_object(object, table).unwrap();
     let book = Workbook::new(sheet);
-    book.validate().unwrap();
+    let options = ExportOptions::default();
+    let captured_date = thinoda_core::schedule::LocalDate::new(2025, 1, 2).unwrap();
+    let visual =
+        VisualExportContext::default().with_as_of(thinoda_core::smart_view::SmartViewAsOf {
+            local: thinoda_core::data_table::DateTimeValue::floating(captured_date, 12, 30, 0),
+            utc_seconds: i64::from(captured_date.ordinal()) * 86_400 + 45_000,
+        });
 
-    assert_eq!(required_native_version(&book), 57);
-    let native = export(&book, Format::Thinoda);
-    assert_eq!(manifest_version(&native), 57);
-    let imported = import_bytes(Format::Thinoda, &native).unwrap();
-    assert_eq!(imported, book);
-    let imported_object = imported.sheets[0].canvas.objects[0].smart.as_ref().unwrap();
-    assert_eq!(
-        thinoda_core::smart_view::resolve_smart_view_definition(
-            &imported_object.view,
-            &imported.sheets[0].resources,
-        )
-        .unwrap()
-        .unwrap()
-        .content_hash(),
-        imported_object.view.definition_hash
-    );
-
-    let content = serde_json::to_vec(&book).unwrap();
-    let manifest = br#"{"format":"thinoda","version":56,"resources":[]}"#;
-    let downgraded = zip_with(&[
-        ("manifest.json", manifest.as_slice()),
-        ("content.json", &content),
-    ]);
-    let error = import_bytes(Format::Thinoda, &downgraded).unwrap_err();
     assert!(
-        error
-            .to_string()
-            .contains("Smart Objects and data tables require native format version 57"),
-        "{error}"
+        export_losses(&book, Format::Png, &options)
+            .contains(&ExportLoss::SmartObjectInteractivityDropped(1))
     );
+    assert!(
+        export_losses_with_visual_context(&book, Format::Png, &options, visual)
+            .contains(&ExportLoss::SmartObjectTodayMarkerCaptured(captured_date))
+    );
+    for format in [Format::PowerPoint, Format::Word] {
+        assert!(
+            export_losses(&book, format, &options)
+                .contains(&ExportLoss::SmartObjectDataNotEditableInTarget(1))
+        );
+    }
+    assert!(
+        export_losses(&book, Format::DrawIo, &options)
+            .contains(&ExportLoss::SmartObjectsFlattenedForOtherEditors(1))
+    );
+    assert!(
+        export_losses(&book, Format::XMind, &options).contains(&ExportLoss::SmartObjectsDropped(1))
+    );
+}
+
+#[test]
+fn timeline_visual_export_uses_the_captured_today_marker_date() {
+    let mut sheet = Sheet::new("Timeline", "Root");
+    let table_id = DataTableId(210);
+    let event_id = ColumnId(211);
+    let start_id = ColumnId(212);
+    let title_id = ColumnId(213);
+    let mut table = DataTable::new(table_id);
+    table.columns = vec![
+        Column::new(event_id, "Event ID", ColumnKind::Text),
+        Column::new(start_id, "Start", ColumnKind::Date),
+        Column::new(title_id, "Title", ColumnKind::Text),
+    ];
+    table.rows = vec![
+        Row::new(
+            RowId(214),
+            vec![
+                Cell::Text("before".into()),
+                Cell::Date(thinoda_core::schedule::LocalDate::new(2025, 1, 1).unwrap()),
+                Cell::Text("Before".into()),
+            ],
+        ),
+        Row::new(
+            RowId(215),
+            vec![
+                Cell::Text("after".into()),
+                Cell::Date(thinoda_core::schedule::LocalDate::new(2025, 1, 3).unwrap()),
+                Cell::Text("After".into()),
+            ],
+        ),
+    ];
+    let definition =
+        thinoda_core::smart_view::builtin_smart_view("thinoda.smart", "timeline.horizontal")
+            .unwrap();
+    let mut object = CanvasObject::shape(
+        ShapeKind::Rectangle,
+        Rect::from_min_size(Vec2::ZERO, Vec2::new(480.0, 240.0)),
+    );
+    object.smart = Some(SmartObjectRef {
+        table: table_id,
+        view: SmartViewRef {
+            package: definition.package.clone(),
+            definition: definition.id.clone(),
+            definition_hash: definition.content_hash(),
+            package_resource: None,
+        },
+        edit_revision: 0,
+        bindings: std::collections::BTreeMap::from([
+            ("event_id".into(), vec![event_id]),
+            ("start".into(), vec![start_id]),
+            ("title".into(), vec![title_id]),
+        ]),
+        elements: Default::default(),
+        options: std::collections::BTreeMap::from([(
+            "todayMarker".into(),
+            serde_json::Value::Bool(true),
+        )]),
+        series_orientation: Default::default(),
+    });
+    sheet.add_smart_object(object, table).unwrap();
+    let book = Workbook::new(sheet);
+    let captured_date = thinoda_core::schedule::LocalDate::new(2025, 1, 2).unwrap();
+    let visual =
+        VisualExportContext::default().with_as_of(thinoda_core::smart_view::SmartViewAsOf {
+            local: thinoda_core::data_table::DateTimeValue::floating(captured_date, 12, 30, 0),
+            utc_seconds: i64::from(captured_date.ordinal()) * 86_400 + 45_000,
+        });
+
+    let exported =
+        export_bytes_with_visual_context(&book, Format::Svg, &ExportOptions::default(), visual)
+            .unwrap();
+    let svg = String::from_utf8(exported).unwrap();
+    assert!(svg.contains(">Today</text>"), "{svg}");
 }
 
 #[test]

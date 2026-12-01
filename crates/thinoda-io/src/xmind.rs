@@ -63,6 +63,7 @@ const DRAWIO_DOCUMENT_SNAPSHOT_VERSION: &str = "THINODA-XMIND-DRAWIO-DOCUMENT-1"
 const DRAWIO_ZONE_IDS_SNAPSHOT_VERSION: &str = "THINODA-XMIND-DRAWIO-ZONE-IDS-1";
 const DRAWIO_TOPIC_IDS_SNAPSHOT_VERSION: &str = "THINODA-XMIND-DRAWIO-TOPIC-IDS-1";
 const DRAWIO_GROUP_IDS_SNAPSHOT_VERSION: &str = "THINODA-XMIND-DRAWIO-GROUP-IDS-1";
+const SMART_OBJECT_SNAPSHOT_VERSION: &str = "THINODA-XMIND-SMART-1";
 
 #[derive(Default)]
 struct PackageResources {
@@ -1079,6 +1080,16 @@ fn export_resource_files(book: &Workbook) -> Result<BTreeMap<String, Vec<u8>>, I
             let path = format!("resources/topic-{sheet_index}-{}", id.0);
             add_file(path, resource.bytes().to_vec())?;
         }
+        for object in &sheet.canvas.objects {
+            if let Some(reference) = object
+                .smart
+                .as_ref()
+                .and_then(|smart| smart.view.package_resource.as_deref())
+            {
+                sheet.resources.get(reference).map_err(IoError::Invalid)?;
+                referenced.insert(reference);
+            }
+        }
         if referenced.len() != sheet.resources.entries.len() {
             return Err(IoError::Invalid(
                 "XMind export cannot preserve unreferenced embedded resources".into(),
@@ -1471,7 +1482,12 @@ fn content_digest(content: &Value) -> Result<String, IoError> {
 }
 
 fn private_snapshot(book: &Workbook) -> Result<String, IoError> {
-    if book.has_drawio_group_source_ids() {
+    if book.has_smart_objects() || book.has_data_tables() {
+        Ok(serde_json::to_string(&(
+            SMART_OBJECT_SNAPSHOT_VERSION,
+            book,
+        ))?)
+    } else if book.has_drawio_group_source_ids() {
         Ok(serde_json::to_string(&(
             DRAWIO_GROUP_IDS_SNAPSHOT_VERSION,
             book,
@@ -1719,6 +1735,7 @@ fn strict_private_snapshot(source: &str) -> bool {
                 || version == DRAWIO_ZONE_IDS_SNAPSHOT_VERSION
                 || version == DRAWIO_TOPIC_IDS_SNAPSHOT_VERSION
                 || version == DRAWIO_GROUP_IDS_SNAPSHOT_VERSION
+                || version == SMART_OBJECT_SNAPSHOT_VERSION
         })
 }
 
@@ -1739,6 +1756,10 @@ fn snapshot_contains_versioned_fields(source: &str) -> bool {
         .is_some_and(|sheets| {
             sheets.iter().any(|sheet| {
                 sheet.get("sankey").is_some_and(|v| !v.is_null())
+                    || sheet
+                        .get("data_tables")
+                        .and_then(Value::as_object)
+                        .is_some_and(|tables| !tables.is_empty())
                     || sheet
                         .get("zones")
                         .and_then(Value::as_array)
@@ -1803,6 +1824,7 @@ fn snapshot_contains_versioned_fields(source: &str) -> bool {
                 || object.get("rectangle_sides").is_some()
                 || object.get("double_ellipse_margin").is_some()
                 || object.get("stencil").is_some()
+                || object.get("smart").is_some_and(|value| !value.is_null())
                 || matches!(
                     object
                         .get("kind")
@@ -1894,10 +1916,29 @@ fn read_private_snapshot(source: &str) -> Result<Workbook, IoError> {
             && version != DRAWIO_ZONE_IDS_SNAPSHOT_VERSION
             && version != DRAWIO_TOPIC_IDS_SNAPSHOT_VERSION
             && version != DRAWIO_GROUP_IDS_SNAPSHOT_VERSION
+            && version != SMART_OBJECT_SNAPSHOT_VERSION
         {
             return Err(IoError::NewerVersion(version));
         }
+        let smart_envelope = version == SMART_OBJECT_SNAPSHOT_VERSION;
         let (_, mut workbook): (String, Workbook) = serde_json::from_str(source)?;
+        if smart_envelope {
+            if !workbook.has_smart_objects() && !workbook.has_data_tables() {
+                return Err(IoError::Invalid(
+                    "Smart Object private XMind snapshot does not contain Smart Object data".into(),
+                ));
+            }
+            workbook
+                .hydrate_stencil_packages()
+                .map_err(IoError::Invalid)?;
+            return Ok(workbook);
+        }
+        if workbook.has_smart_objects() || workbook.has_data_tables() {
+            return Err(IoError::NewerVersion(
+                "Smart Objects and data tables require a Smart Object-aware private XMind snapshot"
+                    .into(),
+            ));
+        }
         let group_envelope = version == DRAWIO_GROUP_IDS_SNAPSHOT_VERSION;
         if workbook.has_drawio_group_source_ids() != group_envelope {
             return Err(IoError::NewerVersion(
@@ -2498,6 +2539,12 @@ fn read_private_snapshot(source: &str) -> Result<Workbook, IoError> {
         Ok(workbook)
     } else {
         let workbook: Workbook = serde_json::from_str(source)?;
+        if workbook.has_smart_objects() || workbook.has_data_tables() {
+            return Err(IoError::NewerVersion(
+                "Smart Objects and data tables require a Smart Object-aware private XMind snapshot"
+                    .into(),
+            ));
+        }
         if workbook.has_drawio_group_source_ids() {
             return Err(IoError::NewerVersion(
                 "draw.io group source IDs require a group-ID-aware private XMind snapshot".into(),
