@@ -894,6 +894,8 @@ pub(crate) fn configure_board_labels(ctx: &Context, key: &str, view: &mut MapVie
     labels.resize_table_column = t("Column width").into();
     labels.resize_table_hint =
         t("Drag or use arrow keys to resize; hold Shift for larger steps.").into();
+    labels.delete_table_row = t("Delete row").into();
+    labels.delete_table_column = t("Delete column").into();
     labels.waypoint = t("Connector waypoint").into();
     labels.insert_waypoint = t("Add connector waypoint").into();
     labels.waypoint_hint =

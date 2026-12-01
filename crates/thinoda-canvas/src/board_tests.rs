@@ -291,6 +291,169 @@ fn table_track_drag_cancel_preserves_original_geometry() {
 }
 
 #[test]
+fn table_delete_controls_remove_tracks_with_pointer_and_keyboard() {
+    let mut sheet = board();
+    let table = sheet.insert_canvas_table(Vec2::ZERO, 3, 3, None).unwrap();
+    let cell = sheet.canvas.scene.tables[&table].cell_at(1, 1).unwrap().id;
+    let mut h = harness(sheet);
+    h.state_mut().view.select_board_object(cell);
+    h.run_steps(3);
+    let button = h.get_by_label("Delete row").rect().center();
+    click(&mut h, button, Modifiers::NONE);
+    h.run_steps(2);
+    let tables = |h: &Harness<'_, State>| h.state().doc.sheet().canvas.scene.tables[&table].clone();
+    assert_eq!(tables(&h).rows.len(), 2);
+    assert!(h.state().doc.sheet().canvas.object(cell).is_none());
+    let below = tables(&h).cell_at(1, 1).unwrap().id;
+    assert_eq!(h.state().view.board_selection, vec![below]);
+
+    h.get_by_label("Delete column").focus();
+    h.run_steps(2);
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    assert_eq!(tables(&h).columns.len(), 2);
+    let next = tables(&h).cell_at(1, 1).unwrap().id;
+    assert_eq!(h.state().view.board_selection, vec![next]);
+    assert!(h.get_by_label("Delete column").is_focused());
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    assert_eq!(tables(&h).columns.len(), 1);
+    assert!(h.query_by_label("Delete column").is_none());
+    let last = tables(&h).cell_at(1, 0).unwrap().id;
+    assert_eq!(h.state().view.board_selection, vec![last]);
+    assert!(h.query_by_label("Delete row").is_some());
+    assert!(h.state().errors.is_empty(), "{:?}", h.state().errors);
+
+    assert!(h.state_mut().doc.undo());
+    assert!(h.state_mut().doc.undo());
+    assert!(h.state_mut().doc.undo());
+    assert_eq!(tables(&h).rows.len(), 3);
+    assert_eq!(tables(&h).columns.len(), 3);
+    assert!(h.state().doc.sheet().canvas.object(cell).is_some());
+    assert!(h.state_mut().doc.redo());
+    assert_eq!(tables(&h).rows.len(), 2);
+}
+
+#[test]
+fn table_delete_controls_keep_merged_cells_and_respect_limits() {
+    let mut sheet = board();
+    let table = sheet.insert_canvas_table(Vec2::ZERO, 3, 2, None).unwrap();
+    let cells = &sheet.canvas.scene.tables[&table];
+    let merge = [
+        cells.cell_at(0, 0).unwrap().id,
+        cells.cell_at(1, 0).unwrap().id,
+    ];
+    let merged = sheet.merge_canvas_table_cells(table, &merge).unwrap();
+    let mut h = harness(sheet);
+    h.state_mut().view.select_board_object(merged);
+    h.run_steps(3);
+    h.get_by_label("Delete row").click();
+    h.run_steps(3);
+    let current = h.state().doc.sheet().canvas.scene.tables[&table].clone();
+    assert_eq!(current.rows.len(), 2);
+    assert_eq!(current.cell(merged).unwrap().row_span, 1);
+    assert_eq!(h.state().view.board_selection, vec![merged]);
+
+    let one_row = {
+        let mut sheet = board();
+        let table = sheet.insert_canvas_table(Vec2::ZERO, 1, 2, None).unwrap();
+        (sheet.canvas.scene.tables[&table].cells[0].id, sheet)
+    };
+    let mut h = harness(one_row.1);
+    h.state_mut().view.select_board_object(one_row.0);
+    h.run_steps(3);
+    assert!(h.query_by_label("Delete row").is_none());
+    assert!(h.query_by_label("Delete column").is_some());
+
+    let mut sheet = board();
+    let table = sheet.insert_canvas_table(Vec2::ZERO, 2, 2, None).unwrap();
+    let cell = sheet.canvas.scene.tables[&table].cells[0].id;
+    sheet.canvas.object_mut(table).unwrap().locked = true;
+    let mut h = harness(sheet);
+    h.state_mut().view.select_board_object(cell);
+    h.run_steps(3);
+    assert!(h.query_by_label("Delete row").is_none());
+    assert!(h.query_by_label("Delete column").is_none());
+}
+
+#[test]
+fn table_delete_controls_avoid_other_handles_and_work_on_maps() {
+    let mut sheet = Sheet::new("Map", "Root");
+    let table = sheet
+        .insert_canvas_table(Vec2::new(400.0, 200.0), 2, 2, None)
+        .unwrap();
+    let cell = sheet.canvas.scene.tables[&table].cell_at(0, 0).unwrap().id;
+    let mut h = harness(sheet);
+    h.state_mut().view.select_board_object(cell);
+    h.run_steps(3);
+    let deletes = [
+        h.get_by_label("Delete row").rect(),
+        h.get_by_label("Delete column").rect(),
+    ];
+    assert!(!deletes[0].intersects(deletes[1]));
+    for label in [
+        "Insert row below",
+        "Insert column right",
+        "Row height",
+        "Column width",
+        "Add connected shape below",
+        "Add connected shape to the right",
+        "Resize board item",
+    ] {
+        for handle in h.query_all_by_label(label) {
+            for delete in deletes {
+                assert!(!delete.intersects(handle.rect()), "{label}");
+            }
+        }
+    }
+    let button = deletes[1].center();
+    click(&mut h, button, Modifiers::NONE);
+    assert_eq!(
+        h.state().doc.sheet().canvas.scene.tables[&table]
+            .columns
+            .len(),
+        1
+    );
+    assert!(h.state().errors.is_empty(), "{:?}", h.state().errors);
+}
+
+#[test]
+fn tab_traverses_table_controls_including_delete_buttons() {
+    let mut sheet = board();
+    let table = sheet.insert_canvas_table(Vec2::ZERO, 2, 2, None).unwrap();
+    let cell = sheet.canvas.scene.tables[&table].cell_at(0, 0).unwrap().id;
+    let mut h = harness(sheet);
+    h.state_mut().view.select_board_object(cell);
+    h.run_steps(3);
+    h.get_by_label("Row height").focus();
+    h.run_steps(2);
+    let order = [
+        "Column width",
+        "Delete row",
+        "Delete column",
+        "Insert row below",
+        "Insert column right",
+    ];
+    for label in order {
+        h.key_press(Key::Tab);
+        h.run_steps(2);
+        assert!(h.get_by_label(label).is_focused(), "{label}");
+    }
+    for label in order.iter().rev().skip(1) {
+        h.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+        h.run_steps(2);
+        assert!(h.get_by_label(label).is_focused(), "{label}");
+    }
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    assert!(!h.get_by_label("Delete row").is_focused());
+    assert_eq!(
+        h.state().doc.sheet().canvas.scene.tables[&table].rows.len(),
+        2
+    );
+}
+
+#[test]
 fn editing_table_cell_grows_row_and_undoes_in_one_step() {
     let mut sheet = board();
     let table = sheet.insert_canvas_table(Vec2::ZERO, 1, 1, None).unwrap();
