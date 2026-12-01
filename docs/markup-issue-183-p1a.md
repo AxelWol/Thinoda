@@ -128,6 +128,8 @@ board-object labels into their `inline`/`label` syntax profiles and back to
 literal plain text. The change is undoable, preserves the exact source, refuses
 the toggle for locked board objects and for fields using mutually exclusive
 inline formatting, and has focused app tests. This is only metadata control:
-there is not yet a source/preview editor or complete field coverage. Additional
-connector labels and notes are not
-modeled, and unsupported export paths continue to refuse or disclose loss.
+the authoring control is behind the `Markdown preview` settings flag (default
+off), while already-authored supported topic markup continues to render when
+the flag is off. There is not yet a source/preview editor or complete field
+coverage. Additional connector labels and notes are not modeled, and unsupported
+export paths continue to refuse or disclose loss.

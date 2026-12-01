@@ -433,7 +433,9 @@ impl ThinodaApp {
         if target.single {
             first.push(cmd("Topic style", Cmd::TopicStyle));
         }
-        if (target.topics && !target.objects) || (target.objects && !target.topics) {
+        if self.settings.markup_preview
+            && ((target.topics && !target.objects) || (target.objects && !target.topics))
+        {
             let available = self.markup_toggle_available();
             first.push(CtxEntry::MarkupToggle {
                 enabled: self.selected_markup_enabled(),
@@ -796,6 +798,27 @@ mod tests {
                 assert!(usage_command_id(command).is_some(), "{command:?}");
             });
         }
+    }
+
+    #[test]
+    fn markup_authoring_toggle_is_hidden_until_preview_rollout_is_enabled() {
+        fn has_markup_toggle(entries: &[CtxEntry]) -> bool {
+            entries.iter().any(|entry| match entry {
+                CtxEntry::MarkupToggle { .. } => true,
+                CtxEntry::Submenu { entries, .. } => has_markup_toggle(entries),
+                _ => false,
+            })
+        }
+
+        let target = Target {
+            topics: true,
+            single: true,
+            ..Target::default()
+        };
+        let mut app = ThinodaApp::headless();
+        assert!(!has_markup_toggle(&app.topic_menu(target)));
+        app.settings.markup_preview = true;
+        assert!(has_markup_toggle(&app.topic_menu(target)));
     }
 
     #[test]

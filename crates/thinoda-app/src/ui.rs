@@ -10378,6 +10378,13 @@ impl ThinodaApp {
                                 t("Enable software board features"),
                             )
                         });
+                        widgets::property_field(ui, t("Markdown preview"), |ui| {
+                            widgets::toggle(
+                                ui,
+                                &mut self.settings.markup_preview,
+                                t("Markdown preview"),
+                            )
+                        });
                         widgets::caption(
                             ui,
                             t("Shows software templates and socio-technical attributes."),
