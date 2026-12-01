@@ -20,8 +20,6 @@ use crate::{
     sheet_clipboard::{PreparedSheet, SheetWrite},
 };
 
-#[cfg(target_os = "ios")]
-mod ios;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 mod native;
 #[cfg(target_arch = "wasm32")]
@@ -83,6 +81,7 @@ impl DocumentGuard {
     }
 }
 
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 pub(crate) struct PreparedCopy {
     pub(crate) text: String,
     pub(crate) html: String,
@@ -96,6 +95,7 @@ pub(crate) struct Snapshot {
     html: Option<String>,
 }
 
+#[cfg(any(not(target_os = "ios"), test))]
 fn verify_cut_snapshot(prepared: &PreparedCopy, snapshot: &Snapshot) -> Result<(), String> {
     if snapshot.text.len() > MAX_BOARD_CLIPBOARD_BYTES {
         return Err("clipboard text exceeds the size limit".into());
@@ -147,8 +147,6 @@ pub(crate) struct ClipboardBridge {
     pending_sheet: Option<(u64, PreparedSheet)>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     transport: native::Transport,
-    #[cfg(target_os = "ios")]
-    transport: ios::Transport,
     #[cfg(target_arch = "wasm32")]
     transport: web::Transport,
 }
@@ -203,6 +201,7 @@ impl ClipboardBridge {
         #[cfg(target_os = "ios")]
         {
             let _ = ctx;
+            let _ = text;
             Err("native clipboard is not available on iOS yet".into())
         }
         #[cfg(target_arch = "wasm32")]
@@ -229,6 +228,7 @@ impl ClipboardBridge {
         #[cfg(target_os = "ios")]
         {
             let _ = ctx;
+            let _ = prepared;
             Some(Completion::SheetWrite {
                 generation,
                 result: Err("sheet clipboard is not available on iOS yet".into()),
@@ -288,11 +288,6 @@ impl ClipboardBridge {
             transport: native::Transport::headless(),
             ..Self::default()
         }
-    }
-
-    #[cfg(target_os = "ios")]
-    pub(crate) fn headless() -> Self {
-        Self::default()
     }
 
     #[cfg(all(test, not(any(target_arch = "wasm32", target_os = "ios"))))]

@@ -5,11 +5,13 @@ use thinoda_io::{Format, PresentationAspectRatio};
 
 use crate::doc::OpenDoc;
 
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 pub(crate) struct PreparedSheet {
     pub(crate) text: String,
     pub(crate) svg: Result<String, String>,
 }
 
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 pub(crate) enum SheetWrite {
     TextAndSvg,
     TextOnly(String),
