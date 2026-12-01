@@ -249,8 +249,9 @@ impl<T> Drop for AiStreamJob<T> {
 
 impl AiStreamJob<AiResult> {
     /// Stream an existing mind-map task and parse its final response into `AiResult`.
-    pub fn spawn(cfg: AiConfig, task: AiTask) -> Self {
+    pub fn spawn(mut cfg: AiConfig, task: AiTask) -> Self {
         let messages = task.messages_in(&cfg.reply_language);
+        cfg.max_tokens = task.max_tokens(cfg.max_tokens);
         spawn_job(cfg, move |cfg, shared| async move {
             let (model, text) = stream_chat(cfg, None, messages, shared).await?;
             finish(&task, &text, model)

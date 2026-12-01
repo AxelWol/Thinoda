@@ -141,6 +141,15 @@ const SAME_LANGUAGE: &str = "Use the same language as the topic text.";
 const SYSTEM: &str = "You are the mind-mapping assistant of Thinoda, a mind map editor.";
 
 impl AiTask {
+    /// Completion budget for this task: at least `configured`, raised for tasks
+    /// whose bounded replies need more room.
+    pub fn max_tokens(&self, configured: u32) -> u32 {
+        match self {
+            AiTask::Propose { .. } => configured.max(crate::proposal::PROPOSAL_MIN_TOKENS),
+            _ => configured,
+        }
+    }
+
     pub fn output_kind(&self) -> OutputKind {
         match self {
             AiTask::Brainstorm(_) => OutputKind::Subtopics,

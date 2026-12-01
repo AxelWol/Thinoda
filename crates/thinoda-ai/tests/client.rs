@@ -185,6 +185,11 @@ fn proposal_round_trip_against_mock_server_is_parsed_with_the_frozen_policy() {
         body.get("response_format").is_none(),
         "D5: no schema transport in v1"
     );
+    assert_eq!(
+        body["max_tokens"],
+        thinoda_ai::proposal::PROPOSAL_MIN_TOKENS,
+        "proposal replies need room beyond the generic budget"
+    );
     let system = body["messages"][0]["content"].as_str().unwrap();
     assert!(system.contains("\"op\":\"set_text\""));
     let user = body["messages"][1]["content"].as_str().unwrap();
@@ -449,6 +454,39 @@ fn public_mock_server_supports_streaming_task_requests() {
     assert_eq!(requests[0].path, "/v1/chat/completions");
     let body: serde_json::Value = serde_json::from_str(&requests[0].body).unwrap();
     assert_eq!(body["stream"], true);
+    assert_eq!(body["max_tokens"], AiConfig::default().max_tokens);
+}
+
+#[test]
+fn streaming_proposal_requests_raise_the_completion_budget() {
+    let server = MockServer::start_sse(
+        &["chat-model"],
+        &[r#"{"choices":[{"delta":{"content":"{\"version\":1,\"ops\":[]}"}}]}"#],
+    );
+    let job = AiStreamJob::spawn(
+        AiConfig {
+            base_url: server.base_url.clone(),
+            model: "chat-model".into(),
+            ..AiConfig::default()
+        },
+        AiTask::Propose {
+            action: thinoda_ai::ProposeAction::Rewrite,
+            context: "{}".into(),
+            instruction: String::new(),
+            schema: String::new(),
+        },
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !matches!(job.poll(), Some(AiStreamEvent::Finished(_))) {
+        assert!(Instant::now() < deadline, "mock SSE task did not finish");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let requests = server.requests.lock().unwrap();
+    let body: serde_json::Value = serde_json::from_str(&requests[0].body).unwrap();
+    assert_eq!(
+        body["max_tokens"],
+        thinoda_ai::proposal::PROPOSAL_MIN_TOKENS
+    );
 }
 
 #[test]

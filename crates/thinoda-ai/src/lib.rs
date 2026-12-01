@@ -350,10 +350,14 @@ impl Client {
 
     /// One non-streaming chat completion; returns the assistant text.
     pub fn chat(&self, model: &str, messages: &[Message]) -> Result<String> {
-        if !self.cfg.provider.is_api() {
-            return harness::chat_blocking(&self.cfg, model, messages);
+        self.chat_with(&self.cfg, model, messages)
+    }
+
+    fn chat_with(&self, cfg: &AiConfig, model: &str, messages: &[Message]) -> Result<String> {
+        if !cfg.provider.is_api() {
+            return harness::chat_blocking(cfg, model, messages);
         }
-        let body = chat_body(&self.cfg, model, messages);
+        let body = chat_body(cfg, model, messages);
         let mut req = self.agent.post(self.url("chat/completions"));
         if let Some(k) = self.api_key() {
             req = req.header("Authorization", format!("Bearer {k}"));
@@ -364,7 +368,11 @@ impl Client {
     /// Runs a mind-map task end to end.
     pub fn run(&self, task: &AiTask) -> Result<AiResult> {
         let model = self.resolve_model()?;
-        let text = self.chat(&model, &task.messages_in(&self.cfg.reply_language))?;
+        let cfg = AiConfig {
+            max_tokens: task.max_tokens(self.cfg.max_tokens),
+            ..self.cfg.clone()
+        };
+        let text = self.chat_with(&cfg, &model, &task.messages_in(&cfg.reply_language))?;
         finish(task, &text, model)
     }
 }

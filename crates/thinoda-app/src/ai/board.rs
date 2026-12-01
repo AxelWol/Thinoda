@@ -1461,4 +1461,100 @@ mod tests {
         assert_eq!(doc.sheet().topic(card).unwrap().title, "Renamed");
         assert_eq!(doc.sheet().sankey, before);
     }
+
+    /// Opt-in end-to-end check against a real OpenAI-compatible server: request ->
+    /// model -> `parse_proposal` -> `apply`. Runs only when `THINODA_AI_LIVE_URL` is
+    /// set (model from `THINODA_AI_LIVE_MODEL`), so normal test runs stay offline.
+    /// Model replies vary; every reply must either be rejected as a whole without
+    /// touching the document or apply cleanly as one undo step.
+    #[test]
+    fn live_board_proposals_parse_and_apply() {
+        let Ok(base_url) = std::env::var("THINODA_AI_LIVE_URL") else {
+            return;
+        };
+        let client = thinoda_ai::Client::new(thinoda_ai::AiConfig {
+            base_url,
+            model: std::env::var("THINODA_AI_LIVE_MODEL").unwrap_or_default(),
+            temperature: 0.2,
+            timeout_secs: 300,
+            ..thinoda_ai::AiConfig::default()
+        });
+        let (doc, card, shape, _) = board();
+        let cases = [
+            (AiCommand::Brainstorm, "", false),
+            (AiCommand::Breakdown, "", false),
+            (AiCommand::Rewrite, "Make the labels more specific", false),
+            (AiCommand::Translate, "German", false),
+            (
+                AiCommand::GenerateDiagram,
+                "Order process: order received, payment check, ship, invoice",
+                true,
+            ),
+        ];
+        let mut applied = 0;
+        for (cmd, instruction, diagram) in cases {
+            let req = if diagram {
+                diagram_request()
+            } else {
+                build(doc.sheet(), &sel(&[card], &[shape]), cmd).unwrap()
+            };
+            let task = thinoda_ai::AiTask::Propose {
+                action: req.action,
+                context: req.context.clone(),
+                instruction: instruction.into(),
+                schema: req.policy.schema_prompt(),
+            };
+            let reply = match client.run(&task) {
+                Ok(r) => match r.output {
+                    thinoda_ai::AiOutput::Text(t) => t,
+                    other => panic!("{cmd:?}: unexpected output {other:?}"),
+                },
+                Err(e) => {
+                    eprintln!("LIVE {cmd:?}: provider error: {e}");
+                    continue;
+                }
+            };
+            let proposal = match parse_proposal(&reply, &req.policy) {
+                Ok(p) => p,
+                Err(e) => {
+                    eprintln!("LIVE {cmd:?}: rejected: {e}\n{reply}");
+                    continue;
+                }
+            };
+            let accepted = vec![true; proposal.ops.len()];
+            let mut target = if diagram {
+                let mut sheet = Sheet::new("AI Diagram", "AI Diagram");
+                sheet.hide_central_topic().unwrap();
+                Document::new(Workbook::new(sheet))
+            } else {
+                Document::new(Workbook::new(doc.sheet().clone()))
+            };
+            let before = target.sheet().clone();
+            match target.edit_sheet("AI", |s| apply(s, &req, &proposal, &accepted)) {
+                Ok(n) => {
+                    applied += 1;
+                    for line in describe(&before, &req, &proposal) {
+                        eprintln!("LIVE {cmd:?}: {line}");
+                    }
+                    eprintln!("LIVE {cmd:?}: applied {n} ops");
+                    assert!(
+                        !target
+                            .sheet()
+                            .canvas
+                            .objects
+                            .iter()
+                            .any(|o| o.label().contains("SECRET"))
+                    );
+                    target.undo();
+                    assert_eq!(target.sheet(), &before);
+                }
+                Err(e) => {
+                    eprintln!("LIVE {cmd:?}: apply rolled back: {e}");
+                    assert_eq!(target.sheet(), &before);
+                }
+            }
+        }
+        eprintln!("LIVE applied {applied} of {}", cases.len());
+        assert!(applied > 0, "no live proposal could be applied");
+    }
 }
