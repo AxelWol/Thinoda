@@ -1,0 +1,473 @@
+_Last updated: 2026-12-01 10:31:42 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+
+# Apple platforms feasibility contract — issues #178 (iOS) and #179 (iPadOS)
+
+Status: **feasibility, concept and phased plan only.** No application code,
+CI job, README, help or i18n text has been changed for these issues. Nothing in
+this document means Thinoda currently ships, builds or supports a native iOS or
+iPadOS app. Native Apple mobile targets stay **unsupported** until the
+acceptance gates in §12 pass on physical devices.
+
+Snapshot: Thinoda 0.32.0, `main` at `93b4de29`. Evidence was gathered in
+November 2026.
+
+## 1. Scope, sources and evidence rules
+
+| Issue | Request (paraphrased) |
+|---|---|
+| #178 | A modern, mobile-first iOS app redesigned for iPhone 18 / 18 Pro, including iPhone Duo support. Adds tests and coverage, docs/README/help updates, and redesigns or strips desktop features that do not fit. GitHub Actions builds. Requires a concept, a plan and a full rubber-duck review. |
+| #179 | The same for iPadOS, plus full touch gestures and Apple Pencil ink. |
+
+Evidence rules used here:
+
+1. **Repository claims** cite `path:line` against the snapshot above.
+2. **Platform and device claims** cite primary sources: Apple Newsroom, Apple
+   Developer documentation, App Review Guidelines, the Rust platform-support
+   book, docs.rs for the locked crate versions, and the
+   `actions/runner-images` readmes. Where only a secondary source exists, the
+   claim is marked **unverified**.
+3. **Device facts are not design inputs.** Layout is driven by available size,
+   size class, safe area and reserved regions, never by model name. This
+   follows Apple's own iPhone Duo guidance (§3).
+4. Anything unmeasured is labelled *unverified*. Simulator results are never
+   reported as device results (§11).
+
+## 2. Web-on-iOS is not a native iOS app
+
+Thinoda already has a browser/PWA build (`crates/thinoda-web`, wasm32, Trunk)
+that Safari on iPhone/iPad can load and "Add to Home Screen" can install
+(`docs/WEB.md:826-829`). The project's own acceptance table states that
+real-device iPhone/iPad Safari/PWA behavior is still open, and that "No native
+iOS/Android package is implied" (`docs/WEB.md:804-810`). The plan says the same
+(`docs/PLAN.md:3859-3889`, `docs/BACKLOG.md:583-589`).
+
+A successful WASM build is **not** evidence for a native iOS app. A native app
+differs in its target triple (`aarch64-apple-ios`), windowing (winit UIKit
+backend), file access (document picker and security-scoped URLs), credentials
+(Keychain), OAuth (ASWebAuthenticationSession), lifecycle (suspension and
+SIGKILL), packaging (Xcode host app, provisioning, signing), and distribution
+(TestFlight/App Store review).
+
+Both paths are kept, in this order:
+
+- **Track W — web-on-iOS (cheap, already exists):** run the existing
+  `docs/WEB.md` real-device matrix on iPhone and iPad Safari/PWA first. It
+  shares the touch/compact UX work in P3–P4 and gives early, real-device signal
+  without any signing.
+- **Track N — native app:** phases P0–P8 below. The issues as written ask for
+  Track N. P0 records whether the owner accepts Track W as an interim
+  deliverable.
+
+## 3. Verified platform facts (and what they do *not* say)
+
+| Fact | Evidence | Design consequence |
+|---|---|---|
+| iPhone Duo exists. It is Apple's first foldable iPhone, with a 7.6″ inner and a 5.4″ outer display of the same aspect ratio, runs iOS 27, and gets Apple Pencil (USB-C) support "later this year". | Apple Newsroom, 2026-09-09, <https://www.apple.com/newsroom/2026/09/apple-unveils-iphone-duo/> | A requirement, not speculation. Pencil on the phone is a *future* capability: design for it, but do not gate the phone release on it. |
+| Fit depends on the SDK version. With the iOS 26 SDK the app is centered and letterboxed. With the iOS 27 SDK it fills most of the display but avoids the status bar. With the iOS 27.1 SDK it is full display. Avoid `UIScreen.main`, re-read size on every change, and do not lay out by idiom or orientation. Any size-class combination can occur on iPhone. | <https://developer.apple.com/iphone-duo/prepare/>, <https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo> | Build with the Xcode 27.1+ SDK. Never infer "tablet" from regular width. |
+| The fold ("division") and cameras ("occlusions") are exposed as **reserved regions** via `UIView.reservedRegions(kind:options:)`. Divisions matter when partially folded. The outer camera always occludes. The inner camera occludes when active. Apple's guidance assumes scene-based window creation. | Same Apple pages | egui knows nothing about reserved regions. A native bridge must read them, refresh them on region changes and not only on resize, and feed them into layout (§5.3). |
+| winit 0.30.13 creates its `UIWindow` with `initWithFrame:`, not `initWithWindowScene:`. egui-winit reads safe areas only from connected window scenes and returns zero otherwise. | `winit-0.30.13/src/platform_impl/ios/window.rs:76-85`; `egui-winit-0.37.0/src/safe_area.rs:29-57` | **Feasibility risk.** Scene attachment, nonzero safe areas and real Duo resizing must be proven in P1 (G1). This may need a winit patch or upgrade, which is window-integration work, not app-layout work. |
+| eframe 0.37 has an iOS path: `run_wgpu` skips `run_and_return` on iOS and uses `run_and_exit`. Both eframe 0.37 and egui 0.37 declare `rust-version = "1.95"`. | `eframe-0.37.0/src/native/run.rs:497-518`; `eframe-0.37.0/Cargo.toml:14`; `egui-0.37.0/Cargo.toml:14` | A custom runner is *not* required up front. The effective toolchain floor is 1.95, above the workspace's declared 1.89. |
+| Apple Pencil (USB-C) has **no pressure sensitivity** and no double-tap or squeeze. | <https://www.apple.com/apple-pencil/> (comparison) | Ink acceptance must be capability-specific (§11). |
+| Rust `aarch64-apple-ios`, `aarch64-apple-ios-sim` and `x86_64-apple-ios` are Tier 2 targets without host tools. They need the Xcode SDK. `IPHONEOS_DEPLOYMENT_TARGET` sets the minimum OS. Tests need a simulator or device. | <https://doc.rust-lang.org/rustc/platform-support/apple-ios.html> | iOS builds only on macOS. Compile checks are cheap; tests need a simulator runner. |
+| winit 0.30.13 on iOS: the app is linked as a static library into an Xcode host. Windows are created in `resumed`. Lifecycle maps as didBecomeActive→Resumed, willResignActive→Suspended, willTerminate→LoopExiting. The app can be killed without LoopExiting. winit does not install an app delegate. | <https://docs.rs/winit/0.30.13/winit/platform/ios/> | Persist recovery state on **Suspended**. Delegate-only callbacks (open URL, scene, Pencil interaction) need native glue. |
+| winit pen pressure is `Force::Calibrated { force, max_possible_force, altitude_angle }`. There is no azimuth, pointer type, hover, coalesced/predicted touch, or Pencil double-tap/squeeze. | <https://docs.rs/winit/0.30.13/winit/event/enum.Force.html> | Full Pencil fidelity needs a UIKit bridge (§6.3). |
+| egui 0.37 `Event::Touch` carries only `force: Option<f32>`, so altitude is dropped. egui-winit supports iOS safe-area insets, pulls in objc2/objc2-ui-kit on iOS, and does not use arboard on iOS. | Local registry source: `egui-0.37.0/src/data/input/event.rs:147-165`; `egui-winit-0.37.0/src/safe_area.rs`, `src/clipboard.rs:9`, `Cargo.toml:152-163` | Safe area is available today. Pencil tilt is not available without a bridge. The Thinoda clipboard path (arboard) needs an iOS gate. |
+| UIKit `UITouch` exposes force, altitude, azimuth, coalesced/predicted touches and estimated-property updates. Pencil samples at up to 240 Hz, coalesced into display-rate events. | <https://developer.apple.com/documentation/uikit/handling-input-from-apple-pencil> | Ink acceptance needs a physical Pencil (§11). |
+| App Review 2.5.2: apps must be self-contained and may not "download, install, or execute code which introduces or changes features". 2.5.15: file pickers should include Files and iCloud documents. | <https://developer.apple.com/app-store/review/guidelines/> | Remove the external AI CLI harness. Exclude the release-notification checker as a product decision (§4). Use `UIDocumentPickerViewController`. |
+| GitHub-hosted image `xcode-27-arm64` runs macOS 27.0.1 with Xcode 27.0/27.1 (default)/27.2. It ships iOS 27.x simulators for iPhone 17/18 Pro/18 Pro Max/Air, several iPads, and a separate **iPhone Duo** simulator (iOS 27.1/27.2). Image version 20261123. | `actions/runner-images` `images/macos/xcode-27-arm64-Readme.md` | A simulator CI job is feasible. The exact `runs-on` label must be confirmed when the job is written (gate G6). |
+
+**Not verified and not used as design inputs:** exact iPhone 18 / 18 Pro point
+sizes, refresh rates, and Dynamic Island geometry. We read safe-area and
+reserved regions at runtime instead of hard-coding them.
+
+## 4. Repository readiness (what blocks a native iOS build today)
+
+There is **no** `target_os = "ios"` code anywhere. Gating is almost entirely
+`cfg(target_arch = "wasm32")` versus native, which silently classifies iOS as
+"desktop native".
+
+| Area | Evidence | iOS status | Required change |
+|---|---|---|---|
+| Native print/menu build script | `crates/thinoda-platform/build.rs:51` panics with `_ => panic!("native printing is supported on Windows, macOS and Linux")` | **Hard compile blocker.** The local probe `cargo check -p thinoda-platform --target aarch64-apple-ios` on Windows failed earlier in cc (no clang/SDK), so a macOS run is still needed to confirm the next errors | Add an iOS arm with no native print/menu. Gate the printing module. |
+| File dialogs | `rfd` is unconditional (`crates/thinoda-app/Cargo.toml:37`). rfd 0.17.2 backends cover only Linux/BSD, macOS, Windows and wasm (`rfd-0.17.2/src/backend.rs:10-43`) | Compile blocker | Gate rfd. Add a document-picker bridge with security-scoped URL bookmarks. |
+| Clipboard | `arboard` under `cfg(not(wasm32))` (`crates/thinoda-app/Cargo.toml:51-55`) | Likely blocker. On iOS, egui-winit excludes arboard and falls back to an **app-local** string (`egui-winit-0.37.0/src/clipboard.rs:5-12,96-113`), so text does not reach other apps | Gate arboard. Plain-text UIPasteboard integration is part of P2. The rich board/topic HTML payload follows later. Cross-app copy/paste gets its own acceptance check. |
+| Credentials | `keyring` is enabled only for Windows/macOS/Linux (`crates/thinoda-platform/Cargo.toml:35-43`). Other targets already get compiling, error-returning stubs (`crates/thinoda-platform/src/credentials.rs:23-31,89-107`; `cloud_auth.rs:342-356`) | **Not a compile blocker.** Credential storage is simply missing | Enable keyring's existing `apple-native` iOS Keychain backend (`keyring-3.6.3/src/lib.rs:282-288`) for `target_os="ios"` and verify on device before writing any custom bridge. |
+| Paths | `directories` crate (`crates/thinoda-platform/src/paths.rs:1-14,52-56`). directories 6 supports `target_os="ios"` (`directories-6.0.0/src/lib.rs:24-40`) | Compiles, but resolves to the app sandbox container | Verify Documents/Application Support/Caches mapping on device. Expose Documents to Files via `UIFileSharingEnabled`/`LSSupportsOpeningDocumentsInPlace` (decision gate G3). |
+| OAuth | Loopback `tokio::net::TcpListener` on `127.0.0.1` (`crates/thinoda-platform/src/cloud_auth.rs:911-918`) | Not viable on iOS | Use ASWebAuthenticationSession with a custom scheme or universal-link redirect. This needs re-registration with each cloud provider (G4). |
+| Open URL / reveal file | Spawns `open`/`xdg-open`/`explorer` (`crates/thinoda-platform/src/system.rs:38-92`) | Not viable | Use `UIApplication.open(_:)`. "Reveal in Finder" is removed. |
+| Local AI CLI harness | Spawns processes (`crates/thinoda-ai/src/harness.rs:275`). libc on unix (`crates/thinoda-ai/Cargo.toml:18-29`) | Not viable. App Review 2.5.2 | Hide CLI providers. HTTP-API providers may stay, subject to G5. |
+| Release-notification check | Reads GitHub release *metadata* only and downloads no binary (`crates/thinoda-app/src/updates.rs:1,54-81`) | Not prohibited by 2.5.2 as such, but App Store/TestFlight builds are updated by the store, and pointing users to desktop downloads is misleading | Product decision: exclude it from iOS builds by target cfg. |
+| Multi-viewport windows | `crates/thinoda-app/src/app.rs:318,693-731` | iOS has one window per scene | Use sheets/navigation on iPhone. iPad multi-scene is deferred (§6.4). |
+| Native menu, single instance, printing | `crates/thinoda-platform/src/lib.rs:53-74` | Not applicable | Menu becomes the iPadOS menu bar/`UIKeyCommand` via the bridge (P4). Single instance is dropped. Printing later moves to the share/print sheet. |
+| Crash/recovery | Panic hook writes recovery and logs (`crates/thinoda-platform/src/crash.rs:7-43`) | Panic hook works. Kills are silent | Also autosave recovery on Suspended and on a periodic timer. |
+| Startup | `eframe::run_native`, `min_inner_size` 720×480, single-instance forward, per-OS icon (`crates/thinoda-app/src/native_main.rs:90-131`) | eframe 0.37 can run on iOS via `run_and_exit` (§3), but the Xcode host needs an exported C entry. 720×480 is larger than a phone | Add a `thinoda-ios` staticlib exporting `start_thinoda_ios`, which calls `run_native` with no min size, single instance or icon. A custom runner is only a fallback (G1). |
+| Toolchain | Workspace declares `rust-version = "1.89"` (`Cargo.toml:27`), while locked eframe/egui need 1.95 | Declared MSRV is not the effective floor | P1 and iOS CI use Rust ≥ 1.95 (stable). Fixing the declared MSRV is a separate, workspace-wide decision. |
+
+## 5. Shared Apple foundation and phone (#178) concept
+
+### 5.1 Architecture
+
+```mermaid
+flowchart LR
+  subgraph host["Xcode host app (thin glue)"]
+    A[App/Scene delegate] --> B[Info.plist, entitlements, assets]
+    A --> C[Bridge callbacks: open URL, document picker, ASWebAuth, pasteboard, safe area + reservedRegions, UIPencilInteraction]
+  end
+  subgraph rust["Rust static library"]
+    D[thinoda-ios entry: start_thinoda_ios] --> E[eframe/egui-winit + wgpu Metal]
+    E --> F[thinoda-app shell: compact / regular]
+    F --> G[thinoda-core, canvas, io: unchanged]
+    D --> H[thinoda-platform ios module]
+  end
+  C <--> H
+```
+
+- **One universal binary** for iPhone and iPad (`TARGETED_DEVICE_FAMILY=1,2`).
+  The two issues share P0–P2, P6 and P7 and differ only in P3/P4/P5.
+- **A new `thinoda-ios` crate** of type staticlib that exports the entry point.
+  The **Xcode host project** lives under `apple/` (G2). Rust↔UIKit glue uses
+  `objc2`/`objc2-ui-kit`, which egui-winit already pulls in on iOS. This adds
+  no new Swift toolchain dependency unless G2 chooses Swift glue.
+- `thinoda-platform` gains `cfg(target_os = "ios")` modules for files,
+  credentials, OAuth, system, and lifecycle hooks. All existing desktop/wasm
+  modules keep their APIs, so the core crates stay platform-free.
+- Rendering is wgpu on Metal, which wgpu supports on iOS. egui itself
+  describes its iOS support as limited. That is why P1 is a spike with a
+  kill/continue gate (G1), not a commitment.
+
+### 5.2 Phone UX (compact width)
+
+Thinoda today is desktop-first, with partial compact handling in
+`crates/thinoda-app/src/board_ui.rs:1464-1499,1577-1584,8236-8305` and a touch
+guard in `crates/thinoda-ui/src/widgets.rs:9-42`. The phone needs a dedicated
+**compact shell**, not a shrunken desktop:
+
+- **Documents home:** recents, Files picker, new map/board, and templates.
+  There is no menu bar.
+- **Editor:** full-bleed canvas with a bottom toolbar. It has a primary action
+  (add child/sibling), a mode switch (map/board/ink) and an overflow sheet.
+  Inspectors become bottom sheets with detents. The command palette and search
+  become full-screen sheets.
+- **Gestures:** one-finger pan on empty canvas, pinch zoom, tap to select,
+  double-tap to edit, long-press for the context menu, and drag to move.
+  Gesture conflicts follow the existing PLAN gesture workstream
+  (`docs/PLAN.md:3859-3889`).
+- **Text entry:** the soft keyboard must not cover the edited topic. Scroll it
+  into view using IME/keyboard insets. egui IME on iOS is *unverified* and is
+  part of gate G1.
+- Touch targets are at least 44×44 pt (Apple HIG) and safe-area aware.
+
+### 5.3 iPhone Duo and fold awareness
+
+- Build with the iOS 27.1+ SDK so the app gets full-display fit (§3).
+- On every resize **and** on every reserved-region/trait change (fold posture,
+  camera activation), read `safe area` and `reservedRegions` (both through the
+  bridge, because egui-winit's safe area is zero without a window scene, §3).
+  Then expose a `LayoutEnvironment { width_class, height_class, safe_insets,
+  divisions: Vec<Rect>, occlusions: Vec<Rect> }` to the shell.
+- Layout rule: never place a control, text caret or selection handle across a
+  *division* or under an *occlusion*. On the large inner display in regular width, the shell may use a
+  two-pane layout (outline | canvas) split at the division. On the outer
+  display it uses the compact shell. Unfolding mid-edit must keep selection,
+  scroll position and an open text edit, which is tested in the iPhone Duo
+  simulator.
+- Avoid size-class-to-device mapping. Per Apple, regular width on iPhone is
+  possible.
+
+### 5.4 Lifecycle, persistence and recovery
+
+- **On Suspended:** flush autosave plus a recovery snapshot synchronously
+  (bounded by a time budget) and release GPU surfaces as winit requires.
+- **On Resumed:** recreate surfaces and validate the security-scoped bookmarks
+  for open documents.
+- Treat every background transition as a potential kill (§3). The desktop
+  crash path (`crash.rs`) stays for panics.
+- Documents edited in place via Files need `NSFileCoordinator` and
+  security-scoped access. This is bridge work.
+
+## 6. iPad (#179) concept: tablet, keyboard, pointer, Pencil
+
+### 6.1 Regular-width shell
+
+The regular-width shell uses a sidebar (documents/outline), the canvas, and
+inspector panes that resemble desktop but are touch-sized. It must work under
+Split View and Stage Manager resizing. The same size-class rules as §5.3 apply,
+so a narrow Slide Over/Split View window falls back to the compact shell.
+
+### 6.2 Keyboard and pointer
+
+- Existing desktop shortcuts (`crates/thinoda-platform/src/keymaps.rs`) map to
+  hardware keyboard input through winit. Discoverability (the ⌘-hold overlay
+  and iPadOS menu bar) needs `UIKeyCommand`/`UIMenuBuilder` via the bridge.
+  This is P4b and can follow plain shortcut support.
+- Trackpad/mouse covers hover, right-click context menu, and scroll/pinch.
+  Behavior through winit on iPadOS is *unverified* and is measured on device.
+
+### 6.3 Apple Pencil ink — fidelity tiers
+
+Current ink stores optional pressure, but pressure does not yet change width.
+Tilt, eraser end, hover, palm rejection and pen-only mode are unsupported
+(`docs/FREEFORM.md:231-239,627-640`; `crates/thinoda-canvas/src/ink_input.rs:39-44,208-241`).
+
+| Tier | Source | Delivers | Gate |
+|---|---|---|---|
+| T0 | egui `Touch.force` (exists) | Drawing with a finger or Pencil, pressure stored | Must work on the simulator and device |
+| T1 | Pressure→width in the ink renderer (cross-platform core change) | Variable width on every pressure source | Golden tests on recorded samples |
+| T2 | UIKit bridge reading `UITouch.type`, coalesced/predicted touches, altitude/azimuth, estimated updates | Pencil-only mode with palm rejection, smooth 240 Hz strokes, tilt shading, low-latency prediction | Physical iPad and Pencil (§11) |
+| T3 | `UIPencilInteraction` (double-tap/squeeze), hover (`UIHoverGestureRecognizer`) | Tool switch, hover preview | Pencil model that supports it |
+
+The ink model must store the extra channels (azimuth, altitude, timestamps,
+predicted flag not persisted) **version-gated** in the native format. Older
+files must load unchanged. This file-format change needs its own review in P5.
+
+### 6.4 Deferred iPad features
+
+Multiple scenes/windows (one document per scene), drag and drop between apps,
+external display, and Stage Manager multi-window. These are designed after P4
+and are not required for #179 acceptance unless the owner decides otherwise
+at G7.
+
+## 7. Feature redesign / defer matrix (both issues)
+
+| Desktop feature | iPhone | iPad | Reason |
+|---|---|---|---|
+| Native menu bar | Overflow sheet + command palette | iPadOS menu bar via UIMenuBuilder (P4b) | No AppKit menu |
+| Multi-viewport windows | Sheets/navigation | Sheets now. Scenes later (§6.4) | One window per scene |
+| File open/save dialogs | Document picker + recents | Same | rfd has no iOS backend. Guideline 2.5.15 |
+| Reveal in file manager / open external | `UIApplication.open` only | Same | No process spawning |
+| Local AI CLI providers | **Removed** | **Removed** | Guideline 2.5.2, no subprocesses |
+| HTTP AI/cloud providers | Keep if G5 passes | Same | Privacy labels, Keychain, ASWebAuth |
+| Release-notification checker | **Excluded** | **Excluded** | The store updates the app. Product decision, not a 2.5.2 violation |
+| Printing / PDF export | Share sheet export first, print sheet later | Same | No native print module on iOS |
+| Single-instance forwarding | Dropped | Dropped (scenes later) | OS-managed |
+| Rich clipboard (board/topic HTML payloads) | Plain text first, UIPasteboard rich later | Same | arboard unavailable |
+| Plugins/stencil downloads | Built-in definitions only, data-only imports | Same | 2.5.2. JSON stencils are data, but review the wording at G5 |
+| Office/draw.io/XMind import/export | Keep (pure Rust) | Keep | Core compatibility goal |
+| Ink | T0/T1, phone Pencil later | T0–T3 | Hardware |
+
+## 8. Packaging, signing, toolchain and device gates
+
+- **Toolchain:** stable Rust ≥ 1.95. The workspace declares 1.89
+  (`Cargo.toml:27`), but locked eframe/egui 0.37 require 1.95. Targets are
+  `aarch64-apple-ios` (device) and `aarch64-apple-ios-sim` (Apple-silicon
+  simulator). `x86_64-apple-ios` is not needed for arm64 runners. Use
+  `cfg(target_env = "sim")` (Rust ≥ 1.91) or `target_abi` for simulator-only
+  code. Xcode 27.1+ is required for iPhone Duo fit.
+- **Minimum OS:** proposed iOS/iPadOS 17+ (decision G2). Verify that egui,
+  wgpu and objc2 support it.
+- **Signing:** this needs an Apple Developer Program team, an App ID
+  (`dev.thinoda.app` or similar, G2), Apple Distribution certificate,
+  provisioning profiles and an App Store Connect API key. The existing macOS
+  secrets (`MACOS_CERT_P12`, `APPLE_API_KEY_P8`, …, used by
+  `.github/scripts/package_macos.py`) cover Developer ID, not iOS distribution.
+  New, separately named secrets are required. `CODE_SIGNING_POLICY.md:10-16`
+  manual approval applies unchanged.
+- **Privacy:** `PrivacyInfo.xcprivacy` privacy manifest, App Store privacy
+  "nutrition" labels, and an export-compliance answer. These must match
+  `PRIVACY.md`. No telemetry. Optional AI/cloud traffic is disclosed.
+- **Assets:** the existing 152/167/180 touch icons are web icons. The app needs
+  a 1024 pt asset-catalog app icon and launch screen, generated by extending
+  `xtask icons` in P7.
+
+## 9. GitHub Actions plan (preserves every existing job)
+
+Existing jobs in `ci.yml` (docs, docs-refresh, notices, the 6-entry test
+matrix, office, web, pages, fuzz-smoke) and `release.yml`/`package-target.yml`
+(signed macOS/Windows/Linux packages) are **not modified**. Additions are new,
+separately named jobs, added in this order:
+
+1. **P1 `ios-check`** (CI, every PR): runs on a macOS arm64 runner. Steps:
+   `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`, then
+   `cargo check -p thinoda-ios --target aarch64-apple-ios` and the same for
+   `-sim`, with clippy `-D warnings`. Then it runs an **unsigned
+   `xcodebuild build`** of the host app for the simulator, plus a device build
+   with `CODE_SIGNING_ALLOWED=NO`. `cargo check` alone does not link the
+   executable, so it misses entry-point, framework and bundle errors. The job
+   needs no secrets. It is only made required after it is green for a week.
+2. **P2 `ios-sim-test`**: `cargo test` for the platform-free crates on
+   `aarch64-apple-ios-sim` via `cargo-dinghy` or an `xcodebuild test` host,
+   plus an `xcodebuild` UI smoke test on an iPhone, iPad and **iPhone Duo**
+   simulator from the `xcode-27-arm64` image (label confirmed at G6).
+   Screenshots are uploaded as artifacts.
+3. **P7 `ios-archive`** (release workflow, gated by the protected environment
+   and manual approval): runs `xcodebuild archive` and `exportArchive`, then
+   uploads to TestFlight. It is **never** wired into release-please
+   auto-publish until G8.
+
+Coverage: the current workflows run tests but have **no coverage-reporting
+job**. To meet the issues' coverage request, P2 adds a non-blocking
+`cargo llvm-cov` report on a host runner for the target-independent code that
+iOS adds or changes (the layout environment, iOS shell state machines,
+platform-module logic behind traits). The report is uploaded as an artifact,
+and a baseline is recorded. P7 decides the regression policy. Bridge/objc2
+code and device-only paths are explicitly excluded from the percentage. They
+are covered by simulator UI tests and the recorded device runs in §11.
+
+## 10. Phased implementation plan and dependencies
+
+```mermaid
+flowchart TD
+  P0[P0 owner decisions G2 G6 G8 G9] --> P1[P1 compile + run spike]
+  W[Track W: web-on-iOS device matrix] -.informs.-> P3
+  P1 -->|G1 continue| P2[P2 bridge, lifecycle, files, pasteboard, OAuth, keyring iOS]
+  P2 --> P3[P3 phone compact shell + Duo]
+  P2 --> P4[P4 iPad regular shell, keyboard, pointer]
+  P3 --> P6[P6 accessibility + localization]
+  P4 --> P5[P5 Pencil ink T1-T3]
+  P4 --> P6
+  P5 --> P7[P7 packaging, signing, TestFlight]
+  P6 --> P7
+  P7 --> A178[A178 iPhone acceptance]
+  P7 --> A179[A179 iPad + ink acceptance]
+  A178 --> P8[P8 docs, README, help, release]
+  A179 --> P8
+```
+
+*Authorization* gates (owner decisions, §12) are separate from *evidence*
+gates (measured exit checks). A phase's exit checks cover only what that phase
+builds. Full device matrices are checked once, in the per-issue acceptance
+gates A178/A179.
+
+| Phase | Needs (authorization) | Deliverable | Exit checks (evidence) |
+|---|---|---|---|
+| P0 | — | Owner answers to G2, G6, G8 and G9 recorded on the issues | Answers recorded. G1 stays open until P1 ends |
+| P1 | G2, G8 (a device and a team exist) | iOS arms in `build.rs`. rfd/arboard/print/menu/update/harness gated. Keyring `apple-native` enabled for iOS. A `thinoda-ios` staticlib, a minimal Xcode host, and the `ios-check` job | On the simulator **and** one physical iPhone: launch, render a sample map, accept touch and soft-keyboard text. The window is attached to a scene with **nonzero safe areas**, and the iPhone Duo simulator resizes the window. The result decides **G1** |
+| P2 | G1 = continue, G3, G4 | The objc2 bridge: document picker plus bookmarks, ASWebAuthenticationSession, `UIApplication.open`, plain-text UIPasteboard, Suspended autosave, reservedRegions, safe-area feed. The coverage report (§9) | Open/edit/save a file in Files and iCloud Drive. Cross-app text copy/paste. Recovery tests R1/R2 (§11). Sign in to one provider |
+| P3 | — | Compact shell, bottom sheets, gestures, keyboard avoidance, fold- and occlusion-aware layout | Simulator UI tests for compact and Duo inner/outer/partially folded states. Gesture checks on one physical iPhone |
+| P4 | — | Regular shell, Split View/Stage Manager, shortcuts, pointer, then the menu bar (P4b) | Simulator UI tests for iPad sizes. Keyboard and pointer checks on one physical iPad |
+| P5 | G7 | Ink T1 (cross-platform), then T2/T3 bridge and a version-gated ink format | Capability-specific ink checks (§11) and old-file round-trip tests |
+| P6 | — | VoiceOver through AccessKit's iOS adapter (*unverified* in eframe today, see `ACCESSIBILITY.md:75-105`), Dynamic Type mapping, Reduce Motion, all locales | VoiceOver can open a document, navigate topics and edit text on device, or a gap list is published |
+| P7 | G5, G8 | Asset catalog, privacy manifest, entitlements, signing, the `ios-archive` job | Signing acceptance (§11) |
+| **A178** | P2, P3, P6, P7 | iPhone acceptance | The full §11 phone matrix on device, recorded |
+| **A179** | P2, P4, P5, P6, P7 | iPad acceptance | The full §11 iPad and ink matrix on device, recorded |
+| P8 | A178 and/or A179 | README/help/docs/WEB.md/PLAN/BACKLOG updates stating exactly what is verified | Claims match the acceptance records. No claim without evidence |
+
+The iPhone (#178) and iPad (#179) work runs in parallel after P2. **#178 can
+be accepted and released without #179's ink work**, because A178 does not
+depend on P4 or P5. Phone Pencil waits for iPhone Duo Pencil availability and
+is not part of A178.
+
+## 11. Quality assurance: simulator vs physical device
+
+| Check | Simulator (CI) | Physical device (manual, recorded) |
+|---|---|---|
+| Compile, unit, bridge tests | ✔ required | — |
+| Launch, layout, size classes, safe area, rotation | ✔ iPhone 18 Pro, 18 Pro Max, iPad Air 11/13, iPad Pro 13 | ✔ at least one current iPhone and one iPad |
+| iPhone Duo fold/unfold, reserved regions | ✔ Xcode 27.1+ iPhone Duo simulator | Device required before claiming "iPhone Duo supported" |
+| Multi-touch gestures, pinch, long-press | Partial (mouse emulation only) | ✔ required |
+| Soft keyboard/IME, CJK input | Partial | ✔ required (en, de, ja at minimum) |
+| Files/iCloud Drive, security-scoped reopen | Partial | ✔ required |
+| R1: edit → background (Suspended flush) → kill → relaunch | ✔ (press Home or `simctl` to background, then `simctl terminate`) | ✔ required |
+| R2: edit → abrupt kill in foreground → relaunch | ✔ (`simctl terminate`) | ✔ required |
+| Cross-app plain-text copy/paste | ✔ | ✔ required |
+| GPU memory and thermals, 120 Hz ProMotion | ✗ not meaningful | ✔ required |
+| Apple Pencil pressure/tilt/latency/palm rejection | ✗ the simulator has no Pencil hardware | ✔ **only** valid evidence |
+| VoiceOver, Dynamic Type | Partial (Accessibility Inspector) | ✔ required |
+| Signed TestFlight install | ✗ | ✔ required |
+
+**Recovery pass criteria (R1/R2):**
+
+- The test makes a distinctive edit immediately before the transition.
+- R1 must recover that edit exactly.
+- R2 may lose at most the documented autosave interval, which P2 fixes; the
+  proposal is ≤ 5 s.
+- The recovered *content* is compared to the expected content, not just a
+  successful relaunch.
+
+**Ink acceptance (P5).** Capability-specific; record the exact Pencil model.
+
+- **Simulator:** only injected/recorded touch samples. These prove the
+  pipeline (T1 width curve, format round-trip), never hardware behavior.
+- **Pressure-capable Pencil** (Apple Pencil Pro, 2nd gen, or 1st gen on a
+  compatible iPad), physical iPad:
+  - Strokes follow pressure monotonically.
+  - Tilt changes the shading only with T2.
+  - With pen-only mode on, a resting palm creates no marks.
+  - Perceived latency is no worse than Apple Notes side by side, recorded on
+    video at 240 fps if possible.
+- **Apple Pencil (USB-C):** produces constant-width strokes with no pressure
+  dependence, tilt per T2, and palm rejection. Pressure checks are not
+  applicable.
+- **T3:** double-tap is tested on 2nd gen/Pro, and squeeze/hover on the
+  models that support them. Unsupported models are recorded as N/A, not as
+  passes.
+- **All:** strokes round-trip through save/reload and export without loss,
+  and old files still open unchanged.
+
+**Release-signing acceptance (P7):**
+
+- The archive is signed by the protected workflow with manual approval.
+- The TestFlight build installs on a device that was not used for development.
+- The privacy manifest validates in App Store Connect.
+- The update checker and CLI harness are excluded by **target cfg at module
+  and call-site level**. This is verified by:
+  - a `cargo tree`/feature check for the iOS target;
+  - a compile-time test that those modules are absent on `target_os="ios"`.
+- Release builds use thin LTO and strip symbols (`Cargo.toml:77-79`), so an
+  `nm` check alone proves nothing. An unstripped link map is supplementary
+  evidence only.
+
+Each manual run is recorded as a dated entry in a device-acceptance table in
+`docs/WEB.md`-style format under P8. Unrecorded runs do not count.
+
+## 12. Decision gates (owner sign-off required)
+
+| Gate | Question | Recommendation |
+|---|---|---|
+| G1 | *Evidence gate, decided at the end of P1.* Does eframe/egui-winit on iOS meet the P1 bar on device: launch, render, IME, touch, lifecycle, **scene attachment with nonzero safe areas, Duo resize**? If not, choose between a winit patch/upgrade, a custom winit+egui-wgpu runner, or stopping Track N. | Run the P1 spike. A patch or runner is acceptable. Stop if the soft keyboard/IME cannot be made usable |
+| G2 | Bundle ID, minimum iOS version, host glue language (objc2-only vs Swift), and `apple/` project location | `dev.thinoda.*`, iOS 17+, objc2 first |
+| G3 | Document model: app container plus Files exposure, or edit in place only | Both: recents in the container, in-place editing via the picker |
+| G4 | Cloud OAuth redirect: custom scheme or universal link. Provider re-registration | Universal link where providers allow it |
+| G5 | Which AI/cloud/stencil features ship in an App Store build, plus privacy labels | HTTP providers opt-in. No CLI. Data-only stencils |
+| G6 | CI runner label and minutes budget for macOS jobs | `ios-check` on every PR. Simulator tests nightly + PR label |
+| G7 | Is iPad multi-scene part of #179 acceptance? | No. Follow-up issue |
+| G8 | Distribution: TestFlight only, App Store, or both. Apple Developer account owner | TestFlight first |
+| G9 | Is Track W (web-on-iOS device acceptance) an acceptable interim deliverable? | Yes, run it in parallel |
+
+## 13. Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| egui iOS support is limited (IME, accessibility, keyboard avoidance) | Track N blocked | P1 spike with explicit kill gate G1. Track W fallback |
+| Pencil fidelity needs bridge code outside winit/egui | P5 slips | Tiered T0→T3. T1 helps every platform |
+| No Apple hardware/accounts available to the project | No device QA, no signing | G8. Without devices, nothing beyond "builds in simulator" is claimed |
+| App Review rejection (2.5.2, 4.2 minimum functionality) | Distribution blocked | Matrix §7. TestFlight first |
+| macOS CI minutes | Cost | Path-filtered jobs. Nightly simulator runs |
+| Native format change for ink channels | Compatibility | Version-gated, with round-trip tests. The draw.io/XMind import is unaffected |
+
+## 14. Rubber-duck critique (retained)
+
+There were two rounds of critique.
+
+- **Author self-review (RD1–RD10):** applied while drafting.
+- **Independent rubber-duck review (RD11–RD22):** a separate reviewer agent
+  checked the draft against the code at `93b4de29` and the locked crate
+  sources. It did source review only, not an iOS build or hardware test. Every
+  finding was re-verified against the cited source before it was corrected.
+
+All findings are retained as an audit trail.
+
+| # | Finding | Correction |
+|---|---|---|
+| RD1 | The draft implied `cargo check --target aarch64-apple-ios` "would show the next errors" from a Windows host. The probe actually failed in cc before reaching the `build.rs` panic, so it proves nothing beyond "needs macOS". | §4 now states exactly what the Windows probe showed. The `build.rs:51` panic is cited from source, not from a run. P1 must reproduce on macOS |
+| RD2 | Size classes were used as a device proxy ("regular width = iPad shell"), which contradicts Apple's iPhone Duo guidance. | §5.3/§6.1 select the shell by size class *and* available size only, with no idiom checks. The iPhone Duo inner display may get two-pane |
+| RD3 | Claiming VoiceOver works "because AccessKit is enabled" is unsupported. `ACCESSIBILITY.md` marks touch devices "Not evaluated". | P6 marked *unverified*. The exit criterion allows publishing a gap list instead of claiming support |
+| RD4 | Simulator results could be read as Pencil/gesture/performance evidence. | §11 table: rows where the simulator is ✗ or partial require device evidence. Unrecorded runs do not count |
+| RD5 | The plan touched existing CI jobs (adding the iOS target to the test matrix). | §9: only new jobs. The existing matrix and release workflows are untouched. The archive job is gated and kept out of release-please |
+| RD6 | Reusing the macOS Developer ID secrets for iOS distribution is wrong. | §8 requires new, separately named secrets under the existing manual-approval policy |
+| RD7 | The ink format extension risked breaking old files and exporters. | §6.3 version gate plus round-trip and old-file acceptance in §11 |
+| RD8 | The interim web-on-iOS path was missing, so all value depended on Track N succeeding. | §2 Track W and gate G9 |
+| RD9 | The iPhone 18 point sizes and Duo Pencil timing were stated as facts. | §3: only Newsroom/developer facts are stated. Unverified specs are excluded from design inputs, and phone Pencil is deferred |
+| RD10 | eframe was assumed as the iOS entry point, but `run_native` does not export the static-library start function winit needs. | §4/§5.1 add the separate `thinoda-ios` staticlib entry. G1 covers the custom-runner fallback |
+| RD11 (blocking) | winit creates its window with `initWithFrame:`, but egui-winit's safe area requires a window scene, and Apple's Duo guidance assumes scenes. The plan assumed scene-aware sizing just works. | §3 row added. Scene attachment, nonzero safe areas and Duo resize are P1 exit checks and part of G1. Safe area is read through the bridge. A winit patch/upgrade is budgeted |
+| RD12 (blocking) | Phase cycles: P0 required G1, which P1 decides. Phase exits required full device matrices before P6/P7 existed. | §10 separates authorization and evidence gates and gives phases scoped exits. Per-issue gates A178/A179 were added. #178 can ship without ink |
+| RD13 (blocking) | MSRV was stated as 1.89, but locked eframe/egui need 1.95. | §4 toolchain row and §8 require Rust ≥ 1.95. Declared MSRV is left as a separate decision |
+| RD14 (blocking) | Ink acceptance allowed a USB-C Pencil, which has no pressure. | §3 row added. §11 ink acceptance is now capability-specific, with simulator samples marked pipeline-only |
+| RD15 | Occlusion was tied to folding, and regions were refreshed only on resize. | §3/§5.3: the outer camera always occludes. Regions refresh on region and trait changes. Controls avoid occlusions as well as divisions |
+| RD16 | `ios-check` used only `cargo check`, which never links the app. | §9 adds an unsigned simulator `xcodebuild build` and a device build without signing |
+| RD17 | Coverage was implied to exist already. | §9: there is no coverage job today. A `cargo llvm-cov` artifact, scope, baseline and policy were added. Device-only code is excluded |
+| RD18 | Credentials were wrongly called a compile blocker. Keyring already has an iOS Keychain backend. | §4: classified as missing functionality. Enable keyring `apple-native` for iOS first |
+| RD19 | "egui text clipboard" is app-local on iOS. | §4/P2: plain-text UIPasteboard moves into P2, with a cross-app copy/paste check in §11 |
+| RD20 | The recovery test did not exercise the Suspended flush. | §11 R1 (background→kill) and R2 (abrupt kill), with content comparison and an allowed loss window |
+| RD21 | The `nm` exclusion check is meaningless with LTO and strip. | §11: target-cfg exclusion verified by dependency/feature graph and compile-time tests |
+| RD22 | The update checker was mislabelled a self-updater that violates 2.5.2. It only reads metadata. | §4/§7: corrected. Exclusion is a product decision |
