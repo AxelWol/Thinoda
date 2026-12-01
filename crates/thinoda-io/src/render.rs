@@ -2507,6 +2507,30 @@ mod tests {
     }
 
     #[test]
+    fn visual_formats_export_supported_topic_markup_through_shared_svg_layout() {
+        let mut sheet = Sheet::new("Markup", "A **bold** label");
+        sheet.topic_mut(sheet.root).unwrap().title_syntax = Some(thinoda_core::MarkupSyntax::gfm(
+            thinoda_core::MarkupProfile::Inline,
+        ));
+        let book = Workbook::new(sheet);
+        for (format, signature) in [
+            (crate::Format::Svg, b"<svg".as_slice()),
+            (crate::Format::Png, b"\x89PNG".as_slice()),
+            (crate::Format::Jpeg, b"\xFF\xD8".as_slice()),
+            (crate::Format::WebP, b"RIFF".as_slice()),
+            (crate::Format::Gif, b"GIF8".as_slice()),
+            (crate::Format::Pdf, b"%PDF".as_slice()),
+        ] {
+            let bytes = crate::export_bytes(&book, format, &ExportOptions::default())
+                .unwrap_or_else(|error| panic!("{format:?}: {error}"));
+            assert!(
+                bytes.starts_with(signature),
+                "{format:?} output did not have the expected signature"
+            );
+        }
+    }
+
+    #[test]
     fn plain_map_with_summary_matches_prior_svg_bytes() {
         let mut sheet = Sheet::new("Legacy", "Root");
         let first = sheet.add_child(sheet.root, None, "First");
