@@ -134,3 +134,23 @@ off), while already-authored supported topic markup continues to render when
 the flag is off. There is not yet a source/preview editor or complete field
 coverage. Additional connector labels and notes are not modeled, and unsupported
 export paths continue to refuse or disclose loss.
+
+## P5 visual export status
+
+The SVG renderer now emits positioned text runs for supported, non-math topic
+title markup, using the retained core layout and escaping run text and font
+families. SVG-backed PNG, JPEG, WebP, GIF, and PDF exports share this path.
+Unsupported math remains literal in the model and visual export is refused;
+markup on board objects is also refused rather than silently flattened.
+
+Verification: `cargo test -p thinoda-io` passed (897 passed, 10 ignored) after
+the initial P5 implementation; a focused format-signature test then passed for
+SVG, PNG, JPEG, WebP, GIF, and PDF. Formatting and workspace Clippy passed for
+the initial change; formatting and thinoda-io Clippy passed after the added
+format coverage. The commits are `78cbab5` and `b7216d4`.
+
+P5 is **partial**, not complete. This slice does not yet paint math glyphs,
+render board-object markup, implement the PPTX text-run/freeform path, provide
+an HTML+MathML clipboard projection, or prove print parity. It has no visual
+snapshot or manual consumer validation. Supported visual exports cover topic
+title runs only; unsupported content is guarded by refusal.
