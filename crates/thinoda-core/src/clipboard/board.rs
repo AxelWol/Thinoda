@@ -82,6 +82,36 @@ pub struct BoardClipboardPayload {
 }
 
 impl BoardClipboardPayload {
+    /// Inert HTML projection of the markup labels and titles in this payload,
+    /// for other applications' rich paste. `None` without markup.
+    pub fn markup_html(&self) -> Option<String> {
+        let mut html = String::new();
+        let mut push = |source: &str, profile| {
+            html.push_str("<p>");
+            html.push_str(&crate::markup::parse(source, profile).html_projection());
+            html.push_str("</p>");
+        };
+        for topic in self.fragment.topics.values() {
+            if let Some(syntax) = topic
+                .title_syntax
+                .as_ref()
+                .filter(|syntax| syntax.validate().is_ok())
+            {
+                push(&topic.title, syntax.profile);
+            }
+        }
+        for object in &self.fragment.canvas.objects {
+            if let Some(syntax) = object
+                .label_syntax
+                .as_ref()
+                .filter(|syntax| syntax.validate().is_ok())
+            {
+                push(object.label(), syntax.profile);
+            }
+        }
+        (!html.is_empty()).then_some(html)
+    }
+
     fn prefix(&self) -> &'static str {
         if self.fragment.has_text_markup() {
             MARKUP_BOARD_PREFIX

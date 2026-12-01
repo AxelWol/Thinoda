@@ -2633,6 +2633,8 @@ mod tests {
             crate::export_bytes(&book, format, &ExportOptions::default())
                 .unwrap_or_else(|error| panic!("{format:?}: {error}"));
         }
+        // Printing rasterizes the same SVG renderer, so markup has print parity.
+        crate::print::render_print(&book, 0, crate::print::PrintSettings::default()).unwrap();
 
         // PowerPoint keeps editable runs for board labels and topic titles.
         let mut book = book;

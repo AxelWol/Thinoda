@@ -295,7 +295,16 @@ pub(crate) fn prepare_copy(doc: &mut OpenDoc, cut: bool) -> Result<Option<Prepar
             .ok_or("copy did not produce clipboard content")?;
         RichClipboard::Topic(clipboard::encode_topic_payload(payload)?)
     };
-    let html = make_html(&text, &rich)?;
+    let mut html = make_html(&text, &rich)?;
+    // Other applications get an inert HTML/MathML projection of markup
+    // labels after the Thinoda marker; omitted when it would exceed the
+    // bound that our own paste path accepts.
+    if let Some(markup) = doc.view.board_clipboard().and_then(|b| b.markup_html()) {
+        let section = format!("<div data-thinoda-markup-projection=\"1\">{markup}</div>");
+        if html.len() + section.len() <= MAX_HTML_BYTES {
+            html.push_str(&section);
+        }
+    }
     Ok(Some(PreparedCopy {
         text,
         html,
@@ -1174,6 +1183,22 @@ mod tests {
         let html = make_html("<not a tag> & café\nnext", &rich).unwrap();
         assert!(html.contains("&lt;not a tag&gt; &amp; café\nnext"));
         assert!(!html.contains("<not a tag>"));
+        assert_eq!(read_html(&html).unwrap(), Some(rich));
+    }
+
+    #[test]
+    fn markup_projection_section_keeps_the_rich_marker_readable() {
+        let rich = RichClipboard::Board("THINODA-BOARD-CLIPBOARD-47\n{}".into());
+        let mut html = make_html("Bold", &rich).unwrap();
+        let markup = thinoda_core::markup::parse(
+            "**&lt;pre x** <script> $a+b$",
+            thinoda_core::MarkupProfile::Label,
+        )
+        .html_projection();
+        assert!(!markup.contains("<script") && !markup.contains("<pre"));
+        html.push_str(&format!(
+            "<div data-thinoda-markup-projection=\"1\"><p>{markup}</p></div>"
+        ));
         assert_eq!(read_html(&html).unwrap(), Some(rich));
     }
 

@@ -165,6 +165,60 @@ impl MarkupDoc {
         (text, inline)
     }
 
+    /// Inert HTML projection for clipboard interchange. All text and
+    /// attribute values are escaped, links appear only for allow-listed
+    /// destinations, and supported math becomes Presentation MathML with a
+    /// TeX annotation (other math stays escaped source in `<code>`).
+    pub fn html_projection(&self) -> String {
+        let mut html = String::new();
+        for run in &self.runs {
+            let style = &run.style;
+            if style.math {
+                match crate::mathml::export_presentation(&run.text) {
+                    Ok(mathml) if !style.display_math => html.push_str(&mathml),
+                    Ok(mathml) => {
+                        html.push_str("<div>");
+                        html.push_str(&mathml);
+                        html.push_str("</div>");
+                    }
+                    Err(_) => {
+                        html.push_str("<code>");
+                        escape_html_into(&mut html, &run.text);
+                        html.push_str("</code>");
+                    }
+                }
+                continue;
+            }
+            let mut close = Vec::new();
+            if let Some(link) = &run.safe_link {
+                html.push_str("<a href=\"");
+                escape_html_into(&mut html, link);
+                html.push_str("\">");
+                close.push("</a>");
+            }
+            for (enabled, open, end) in [
+                (style.strong, "<strong>", "</strong>"),
+                (style.emphasis, "<em>", "</em>"),
+                (style.strike, "<s>", "</s>"),
+                (style.code, "<code>", "</code>"),
+            ] {
+                if enabled {
+                    html.push_str(open);
+                    close.push(end);
+                }
+            }
+            escape_html_into(&mut html, &run.text);
+            for end in close.into_iter().rev() {
+                html.push_str(end);
+            }
+        }
+        // Like `visible_text`, drop the parser's trailing paragraph break.
+        while let Some(stripped) = html.strip_suffix("<br>") {
+            html.truncate(stripped.len());
+        }
+        html
+    }
+
     pub fn shape(
         &self,
         measure: &dyn crate::layout::TextMeasure,
@@ -181,6 +235,20 @@ impl MarkupDoc {
             })
             .collect();
         crate::layout::shape_markup_runs(measure, &runs, font_size, max_width)
+    }
+}
+
+fn escape_html_into(out: &mut String, text: &str) {
+    for ch in text.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            '\n' => out.push_str("<br>"),
+            _ => out.push(ch),
+        }
     }
 }
 
@@ -815,6 +883,25 @@ fn needs_escape(character: char, line_start: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn html_projection_escapes_text_links_and_emits_mathml() {
+        let doc = parse(
+            "**<script>alert(1)</script>** & \"q\" [x](https://e.test/?a=1&b=\"2\") [y](javascript:alert(1)) $a+b$",
+            MarkupProfile::Inline,
+        );
+        let html = doc.html_projection();
+        assert!(!html.contains("<script"), "{html}");
+        assert!(html.contains("<strong>&lt;script&gt;"), "{html}");
+        assert!(html.contains("&amp; &quot;q&quot;"), "{html}");
+        assert!(!html.contains("href=\"javascript"), "{html}");
+        assert!(!html.contains("href=\"https://e.test/?a=1&b"), "{html}");
+        assert!(html.contains("<math"), "{html}");
+        assert!(
+            !html.contains("onerror") && !html.contains("<img"),
+            "{html}"
+        );
+    }
 
     #[test]
     fn styled_projection_maps_runs_to_validated_inline_styles() {

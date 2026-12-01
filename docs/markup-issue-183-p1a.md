@@ -179,3 +179,35 @@ render board-object markup, implement the PPTX text-run/freeform path, provide
 an HTML+MathML clipboard projection, or prove print parity. It has no visual
 snapshot or manual consumer validation. Supported visual exports cover topic
 title runs only; unsupported content is guarded by refusal.
+
+### P5 completion (later commits)
+
+- `eb2cd19`: topic-title math is painted from the bounded equation engine in
+  the shared core layout, the canvas, and SVG (and therefore PNG/JPEG/WebP/
+  GIF/PDF). Math outside the frozen subset stays literal source with a
+  diagnostic; export no longer refuses it.
+- `7afc970`: board shape and connector primary labels with valid label syntax
+  export their visible projection as styled runs (bold, italic, strike,
+  underline for safe links, monospace code) through the shared label layout
+  in SVG, raster, PDF and PowerPoint. PowerPoint topic titles with markup
+  become editable text runs.
+- HTML+MathML clipboard projection: board copies that contain markup append
+  an inert `data-thinoda-markup-projection` section after the Thinoda marker.
+  Text and attributes are escaped, links appear only for allow-listed
+  destinations, and supported math becomes Presentation MathML with a TeX
+  annotation. The section is dropped when it would exceed the HTML bound our
+  own paste path accepts; the topic clipboard still refuses markup (P4).
+- Print parity: printing rasterizes the same `render::svg` output as SVG
+  export, so markup prints exactly like it exports; a test prints a markup
+  board.
+
+Cuts recorded for P5:
+
+- Board-object label math and PowerPoint math are exported as italic linear
+  source, not as math glyphs or PowerPoint equation shapes (D15 cut to
+  source). There is no separate loss prompt because the source is kept
+  verbatim and visible.
+- Extra (secondary) connector labels never carry markup, so they are
+  unaffected.
+- No visual snapshot suite or manual consumer validation (Word/Outlook paste,
+  PowerPoint rendering) was run.

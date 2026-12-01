@@ -27,6 +27,10 @@ fn markup_board_clipboard_uses_version_47_and_round_trips() {
     let encoded = encode_board_payload(&payload).unwrap();
     assert!(encoded.starts_with("THINODA-BOARD-CLIPBOARD-47\n"));
     assert_eq!(decode_board_payload(&encoded).unwrap(), payload);
+    let html = payload.markup_html().unwrap();
+    assert_eq!(html, "<p><strong>Markup</strong></p>");
+    let plain = source.add_floating("**Plain**", Vec2::new(300.0, 100.0));
+    assert!(copy(&source, &[plain], &[]).markup_html().is_none());
 }
 
 fn hidden_sheet(title: &str, anchor_title: &str) -> Sheet {
