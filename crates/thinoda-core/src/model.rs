@@ -3154,6 +3154,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn markup_metadata_cannot_coexist_with_inline_formatting() {
+        let mut sheet = Sheet::new("S", "Root");
+        let mut rich_title = crate::InlineText::default();
+        rich_title
+            .update_range("Root", 0..4, |style| style.bold = Some(true))
+            .unwrap();
+        let topic = sheet.topic_mut(sheet.root).unwrap();
+        topic.title_syntax = Some(crate::MarkupSyntax::gfm(crate::MarkupProfile::Inline));
+        topic.inline_text = rich_title;
+        assert!(
+            sheet
+                .validate()
+                .unwrap_err()
+                .contains("cannot combine markup syntax with inline text formatting")
+        );
+
+        let mut sheet = Sheet::new("Board", "");
+        let mut shape = crate::CanvasObject::shape(
+            crate::ShapeKind::Rectangle,
+            crate::Rect::from_min_size(crate::Vec2::ZERO, crate::Vec2::new(80.0, 60.0)),
+        );
+        shape.set_label("Label").unwrap();
+        let mut rich_label = crate::InlineText::default();
+        rich_label
+            .update_range("Label", 0..5, |style| style.italic = Some(true))
+            .unwrap();
+        let id = sheet.add_canvas_object(shape).unwrap();
+        let shape = sheet.canvas.object_mut(id).unwrap();
+        shape.label_rich_text = Some(std::sync::Arc::new(rich_label));
+        shape.label_syntax = Some(crate::MarkupSyntax::gfm(crate::MarkupProfile::Label));
+        assert!(
+            sheet
+                .validate()
+                .unwrap_err()
+                .contains("cannot combine markup syntax with inline label formatting")
+        );
+    }
+
+    #[test]
     fn update_semantic_relation_validates_before_replacing_the_record() {
         use crate::semantic::{
             Participant, ParticipantKind, PerformerRef, Role, SemanticEntity, SemanticEntityId,

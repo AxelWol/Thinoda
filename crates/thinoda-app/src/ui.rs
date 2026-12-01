@@ -10685,7 +10685,56 @@ mod markup_toggle_tests {
         assert_eq!(topic.title, "Central Topic");
         assert!(app.doc().unwrap().doc.can_undo());
 
+        assert!(app.doc_mut().unwrap().doc.undo());
+        assert!(
+            app.doc()
+                .unwrap()
+                .doc
+                .sheet()
+                .topic(root)
+                .unwrap()
+                .title_syntax
+                .is_none()
+        );
+        assert!(app.doc_mut().unwrap().doc.redo());
+        assert_eq!(
+            app.doc()
+                .unwrap()
+                .doc
+                .sheet()
+                .topic(root)
+                .unwrap()
+                .title_syntax
+                .as_ref()
+                .map(|syntax| syntax.profile),
+            Some(MarkupProfile::Inline)
+        );
+
         app.toggle_selected_markup();
+        assert!(
+            app.doc()
+                .unwrap()
+                .doc
+                .sheet()
+                .topic(root)
+                .unwrap()
+                .title_syntax
+                .is_none()
+        );
+        assert!(app.doc_mut().unwrap().doc.undo());
+        assert_eq!(
+            app.doc()
+                .unwrap()
+                .doc
+                .sheet()
+                .topic(root)
+                .unwrap()
+                .title_syntax
+                .as_ref()
+                .map(|syntax| syntax.profile),
+            Some(MarkupProfile::Inline)
+        );
+        assert!(app.doc_mut().unwrap().doc.redo());
         assert!(
             app.doc()
                 .unwrap()

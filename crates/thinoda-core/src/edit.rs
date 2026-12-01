@@ -1099,6 +1099,35 @@ mod tests {
     }
 
     #[test]
+    fn source_title_edits_preserve_markup_and_rich_text_conversion_clears_it() {
+        let mut sheet = Sheet::new("Markup", "A **title**");
+        let syntax = crate::markup::MarkupSyntax::gfm(crate::markup::MarkupProfile::Inline);
+        sheet.topic_mut(sheet.root).unwrap().title_syntax = Some(syntax.clone());
+        sheet.set_title(sheet.root, "An edited **title**").unwrap();
+        assert_eq!(
+            sheet.topic(sheet.root).unwrap().title_syntax.as_ref(),
+            Some(&syntax)
+        );
+
+        let card = sheet
+            .add_card(
+                "Card",
+                crate::Vec2::ZERO,
+                crate::Card::new(crate::CardKind::Text, crate::Vec2::new(120.0, 80.0)),
+            )
+            .unwrap();
+        let card_syntax = crate::markup::MarkupSyntax::gfm(crate::markup::MarkupProfile::Label);
+        sheet.topic_mut(card).unwrap().title_syntax = Some(card_syntax);
+        let mut rich = crate::InlineText::default();
+        rich.update_range("Card text", 0..4, |style| style.bold = Some(true))
+            .unwrap();
+        sheet
+            .set_card_title_with_rich_text(card, "Card text", rich)
+            .unwrap();
+        assert!(sheet.topic(card).unwrap().title_syntax.is_none());
+    }
+
+    #[test]
     fn insert_parent_wraps_topic() {
         let (mut s, k) = sheet();
         let p = s.insert_parent(k[1], "P").unwrap();
