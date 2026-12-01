@@ -1472,13 +1472,13 @@ mod tests {
         let Ok(base_url) = std::env::var("THINODA_AI_LIVE_URL") else {
             return;
         };
-        let client = thinoda_ai::Client::new(thinoda_ai::AiConfig {
+        let cfg = thinoda_ai::AiConfig {
             base_url,
             model: std::env::var("THINODA_AI_LIVE_MODEL").unwrap_or_default(),
             temperature: 0.2,
-            timeout_secs: 300,
+            timeout_secs: 600,
             ..thinoda_ai::AiConfig::default()
-        });
+        };
         let (doc, card, shape, _) = board();
         let cases = [
             (AiCommand::Brainstorm, "", false),
@@ -1488,6 +1488,11 @@ mod tests {
             (
                 AiCommand::GenerateDiagram,
                 "Order process: order received, payment check, ship, invoice",
+                true,
+            ),
+            (
+                AiCommand::GenerateDiagram,
+                "Generate a map of the 16 states of germany",
                 true,
             ),
         ];
@@ -1504,7 +1509,16 @@ mod tests {
                 instruction: instruction.into(),
                 schema: req.policy.schema_prompt(),
             };
-            let reply = match client.run(&task) {
+            // Same streaming path as the app.
+            let job = thinoda_ai::AiStreamJob::spawn(cfg.clone(), task);
+            let result = loop {
+                match job.poll() {
+                    Some(thinoda_ai::AiStreamEvent::Finished(r)) => break r,
+                    Some(_) => {}
+                    None => std::thread::sleep(std::time::Duration::from_millis(20)),
+                }
+            };
+            let reply = match result {
                 Ok(r) => match r.output {
                     thinoda_ai::AiOutput::Text(t) => t,
                     other => panic!("{cmd:?}: unexpected output {other:?}"),

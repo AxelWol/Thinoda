@@ -511,7 +511,7 @@ No native-format or clipboard version changed. Deviations from the plan above:
 ### Live local-provider run
 
 An opt-in harness, `ai::board::tests::live_board_proposals_parse_and_apply`, sends
-Brainstorm, Breakdown, Rewrite, Translate and Generate Diagram to a real
+Brainstorm, Breakdown, Rewrite, Translate and two Generate Diagram prompts to a real
 OpenAI-compatible endpoint, then parses, applies, rejects and undoes each reply.
 It does nothing unless `THINODA_AI_LIVE_URL` (and `THINODA_AI_LIVE_MODEL`) is set.
 Against a local llama.cpp server running the reasoning model `gemma4`:
@@ -522,6 +522,13 @@ Against a local llama.cpp server running the reasoning model `gemma4`:
   `PROPOSAL_MIN_TOKENS` (8192) on both the blocking and the streaming path.
 * Found and fixed: the model named connectors `c1`, which the strict handle rule
   rejected. The prompt now says connectors also take `n1`, `n2`, … handles.
+* Found and fixed: the streaming transport capped replies at 4096 events and
+  2 MiB. llama.cpp sends one event of about 250 bytes per token, reasoning
+  included, so a larger request such as "Generate a map of the 16 states of
+  germany" failed with "stream event count limit exceeded". The stream limits
+  now scale with the request's `max_tokens` (events: budget + 1024; bytes:
+  1 KiB per event, never below the old limits). The harness now uses the same
+  streaming path as the app.
 * After the fixes, all five commands applied valid proposals that undo cleanly
   across repeated runs. Occasionally the model invented an op (`connect`); that
   proposal was rejected as a whole and nothing changed, as designed.
