@@ -15,6 +15,20 @@ fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
     Rect::from_min_size(Vec2::new(x, y), Vec2::new(width, height))
 }
 
+#[test]
+fn markup_board_clipboard_uses_version_47_and_round_trips() {
+    let mut source = hidden_sheet("Source", "Hidden anchor");
+    let topic = source.add_floating("**Markup**", Vec2::new(100.0, 100.0));
+    source.topics.get_mut(&topic).unwrap().title_syntax = Some(crate::markup::MarkupSyntax::gfm(
+        crate::markup::MarkupProfile::Inline,
+    ));
+
+    let payload = copy(&source, &[topic], &[]);
+    let encoded = encode_board_payload(&payload).unwrap();
+    assert!(encoded.starts_with("THINODA-BOARD-CLIPBOARD-47\n"));
+    assert_eq!(decode_board_payload(&encoded).unwrap(), payload);
+}
+
 fn hidden_sheet(title: &str, anchor_title: &str) -> Sheet {
     let mut sheet = Sheet::new(title, anchor_title);
     sheet.root_mode = SheetRootMode::Hidden;
