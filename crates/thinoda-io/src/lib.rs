@@ -839,7 +839,10 @@ pub fn export_bytes_with_consent_and_visual_context(
     if !format.can_export() {
         return Err(IoError::UnsupportedFormat(format.label().into()));
     }
-    if book.has_text_markup() && !matches!(format, Format::Thinoda | Format::XMind) {
+    if book.has_text_markup()
+        && !matches!(format, Format::Thinoda | Format::XMind)
+        && !visual_markup_is_supported(book, format, opts)
+    {
         return Err(IoError::Invalid(
             "this export path cannot yet preserve source-owned markup; save as .thinoda to retain syntax metadata"
                 .into(),
@@ -1051,6 +1054,37 @@ fn exported_sheets<'a>(
         .enumerate()
         .filter(move |(index, _)| selected.is_none_or(|selected| selected == *index))
         .map(|(_, sheet)| sheet)
+}
+
+fn visual_markup_is_supported(book: &Workbook, format: Format, opts: &ExportOptions) -> bool {
+    if !matches!(
+        format,
+        Format::Svg | Format::Png | Format::Jpeg | Format::WebP | Format::Gif | Format::Pdf
+    ) {
+        return false;
+    }
+    exported_sheets(book, format, opts).all(|sheet| {
+        if sheet
+            .canvas
+            .objects
+            .iter()
+            .any(|object| object.label_syntax.is_some())
+        {
+            return false;
+        }
+        sheet.topics.values().all(|topic| {
+            let Some(syntax) = topic.title_syntax.as_ref() else {
+                return true;
+            };
+            if syntax.validate().is_err() {
+                return false;
+            }
+            !thinoda_core::markup::parse(&topic.title, syntax.profile)
+                .runs
+                .iter()
+                .any(|run| run.style.math)
+        })
+    })
 }
 
 /// Formats which do not preserve or render notes equations still refuse them.

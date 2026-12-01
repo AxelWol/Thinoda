@@ -93,6 +93,76 @@ fn col(c: Color) -> String {
     c.to_hex()
 }
 
+struct MarkupSvgStyle<'a> {
+    font: &'a str,
+    size: f32,
+    align: TextAlign,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strike: bool,
+    color: Color,
+}
+
+fn append_markup_title_svg(
+    out: &mut String,
+    topic: TopicId,
+    layout: &thinoda_core::MarkupLayout,
+    rect: Rect,
+    style: &MarkupSvgStyle<'_>,
+) {
+    for (line_index, line) in layout.lines.iter().enumerate() {
+        let line_offset = match style.align {
+            TextAlign::Left => 0.0,
+            TextAlign::Center => -line.width / 2.0,
+            TextAlign::Right => -line.width,
+        };
+        for (run_index, run) in line.runs.iter().enumerate() {
+            let weight = if run.style.strong || style.bold {
+                "bold"
+            } else {
+                "normal"
+            };
+            let italic = if run.style.emphasis || style.italic {
+                " font-style=\"italic\""
+            } else {
+                ""
+            };
+            let decorations = match (
+                run.link.is_some() || style.underline,
+                run.style.strike || style.strike,
+            ) {
+                (true, true) => " text-decoration=\"underline line-through\"",
+                (true, false) => " text-decoration=\"underline\"",
+                (false, true) => " text-decoration=\"line-through\"",
+                (false, false) => "",
+            };
+            let family = if run.style.code {
+                "monospace"
+            } else {
+                style.font
+            };
+            let length = if run.text.trim().is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " textLength=\"{:.2}\" lengthAdjust=\"spacingAndGlyphs\"",
+                    run.width
+                )
+            };
+            out.push_str(&format!(
+                "<text id=\"topic-{topic}-markup-{line_index}-{run_index}\" x=\"{:.2}\" y=\"{:.2}\" font-family=\"{}\" font-size=\"{:.2}\" font-weight=\"{weight}\"{italic}{decorations} fill=\"{}\"{length}>{}</text>",
+                rect.min.x + run.x + line_offset,
+                rect.min.y + run.baseline,
+                esc(family),
+                style.size,
+                col(style.color),
+                esc(&run.text),
+            ));
+        }
+    }
+}
+
 /// Choose a board frame title against the existing export fill and theme.
 /// Transparent exports cannot guarantee contrast on an unknown final backdrop.
 fn frame_title_color(tint: Color, fill: Color, background: Color, board: bool) -> Color {
@@ -995,27 +1065,57 @@ fn svg_layout_with_fonts(
             );
             out.push_str(&styled_label_svg(&rich, &label_style, text_color, 1.0));
         } else {
-            let block = text.topic(*id);
-            let mut y = tl.title_rect.min.y;
-            for (index, line) in block.lines.iter().enumerate() {
-                let x = match style.align {
-                    TextAlign::Left => tl.title_rect.min.x - line.bounds.min.x,
-                    TextAlign::Center => tl.title_rect.center().x - line.bounds.center().x,
-                    TextAlign::Right => tl.title_rect.max().x - line.bounds.max().x,
-                };
-                let baseline =
-                    y + (block.line_height - line.bounds.size.y) / 2.0 - line.bounds.min.y;
-                // Standalone SVG viewers may substitute fonts; retain the measured width.
-                let length = if line.text.is_empty() {
-                    String::new()
-                } else {
-                    format!(
-                        " textLength=\"{:.2}\" lengthAdjust=\"spacingAndGlyphs\"",
-                        line.bounds.size.x
-                    )
-                };
-                out.push_str(&format!("<text id=\"topic-{id}-line-{index}\" x=\"{x:.2}\" y=\"{baseline:.2}\" font-family=\"{}\" font-size=\"{:.2}\" font-weight=\"{weight}\"{italic}{decoration} fill=\"{}\"{length}>{}</text>",esc(font),style.font_size,col(text_color),esc(&line.text)));
-                y += block.line_height;
+            let markup_layout = s.topic(*id).and_then(|topic| {
+                topic
+                    .title_syntax
+                    .as_ref()
+                    .filter(|syntax| syntax.validate().is_ok())
+                    .and_then(|syntax| {
+                        let parsed = thinoda_core::markup::parse(&topic.title, syntax.profile);
+                        (!parsed.runs.iter().any(|run| run.style.math))
+                            .then(|| parsed.shape(&text, style.font_size, tl.title_rect.size.x))
+                    })
+            });
+            if let Some(markup_layout) = markup_layout {
+                append_markup_title_svg(
+                    &mut out,
+                    *id,
+                    &markup_layout,
+                    tl.title_rect,
+                    &MarkupSvgStyle {
+                        font,
+                        size: style.font_size,
+                        align: style.align,
+                        bold: style.bold,
+                        italic: style.italic,
+                        underline: style.underline,
+                        strike: style.strikethrough,
+                        color: text_color,
+                    },
+                );
+            } else {
+                let block = text.topic(*id);
+                let mut y = tl.title_rect.min.y;
+                for (index, line) in block.lines.iter().enumerate() {
+                    let x = match style.align {
+                        TextAlign::Left => tl.title_rect.min.x - line.bounds.min.x,
+                        TextAlign::Center => tl.title_rect.center().x - line.bounds.center().x,
+                        TextAlign::Right => tl.title_rect.max().x - line.bounds.max().x,
+                    };
+                    let baseline =
+                        y + (block.line_height - line.bounds.size.y) / 2.0 - line.bounds.min.y;
+                    // Standalone SVG viewers may substitute fonts; retain the measured width.
+                    let length = if line.text.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            " textLength=\"{:.2}\" lengthAdjust=\"spacingAndGlyphs\"",
+                            line.bounds.size.x
+                        )
+                    };
+                    out.push_str(&format!("<text id=\"topic-{id}-line-{index}\" x=\"{x:.2}\" y=\"{baseline:.2}\" font-family=\"{}\" font-size=\"{:.2}\" font-weight=\"{weight}\"{italic}{decoration} fill=\"{}\"{length}>{}</text>",esc(font),style.font_size,col(text_color),esc(&line.text)));
+                    y += block.line_height;
+                }
             }
         }
         if let Some((label, nr)) = &tl.number {
@@ -2371,6 +2471,39 @@ mod tests {
         )
         .unwrap();
         assert!(xml.contains("&lt;root&gt;"));
+    }
+
+    #[test]
+    fn svg_renders_safe_topic_markup_runs_and_keeps_unsupported_math_refused() {
+        let mut sheet = Sheet::new("Markup", "A **bold** label");
+        sheet.topic_mut(sheet.root).unwrap().title_syntax = Some(thinoda_core::MarkupSyntax::gfm(
+            thinoda_core::MarkupProfile::Inline,
+        ));
+        let bytes = crate::export_bytes(
+            &Workbook::new(sheet),
+            crate::Format::Svg,
+            &ExportOptions::default(),
+        )
+        .unwrap();
+        let svg = String::from_utf8(bytes).unwrap();
+        assert!(svg.contains(">bold</text>"));
+        assert!(svg.contains("font-weight=\"bold\""));
+        assert!(!svg.contains("**"));
+
+        let mut math = Sheet::new("Math", "$x$");
+        math.topic_mut(math.root).unwrap().title_syntax = Some(thinoda_core::MarkupSyntax::gfm(
+            thinoda_core::MarkupProfile::Inline,
+        ));
+        assert!(
+            crate::export_bytes(
+                &Workbook::new(math),
+                crate::Format::Svg,
+                &ExportOptions::default(),
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("cannot yet preserve source-owned markup")
+        );
     }
 
     #[test]
