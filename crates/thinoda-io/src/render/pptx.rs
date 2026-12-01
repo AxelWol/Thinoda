@@ -1181,7 +1181,24 @@ pub(crate) fn editable_slide(
                 draw.transform(rect)));
         }
         let family = s.font_family.as_deref().unwrap_or("Segoe UI");
-        if !topic.inline_text.is_empty() {
+        let markup = topic
+            .title_syntax
+            .as_ref()
+            .filter(|syntax| syntax.validate().is_ok() && topic.inline_text.is_empty())
+            .map(|syntax| {
+                thinoda_core::markup::parse(&topic.title, syntax.profile).styled_projection()
+            });
+        if let Some((visible, inline)) = markup {
+            // Markup titles become editable runs; math keeps linear source.
+            let style = thinoda_core::label_style::card_title_style(s);
+            let rich = thinoda_core::label_style::layout_rich_in_frame(
+                &style,
+                tl.title_rect,
+                &visible,
+                &inline,
+            );
+            draw.rich_card_title(&visible, &inline, &rich, &style, text_color)?;
+        } else if !topic.inline_text.is_empty() {
             let style = thinoda_core::label_style::card_title_style(s);
             let rich = thinoda_core::label_style::layout_rich_in_frame(
                 &style,

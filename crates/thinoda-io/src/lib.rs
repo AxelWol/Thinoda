@@ -1059,17 +1059,23 @@ fn exported_sheets<'a>(
 fn visual_markup_is_supported(book: &Workbook, format: Format, opts: &ExportOptions) -> bool {
     if !matches!(
         format,
-        Format::Svg | Format::Png | Format::Jpeg | Format::WebP | Format::Gif | Format::Pdf
+        Format::Svg
+            | Format::Png
+            | Format::Jpeg
+            | Format::WebP
+            | Format::Gif
+            | Format::Pdf
+            | Format::PowerPoint
     ) {
         return false;
     }
     exported_sheets(book, format, opts).all(|sheet| {
-        if sheet
-            .canvas
-            .objects
-            .iter()
-            .any(|object| object.label_syntax.is_some())
-        {
+        if sheet.canvas.objects.iter().any(|object| {
+            object
+                .label_syntax
+                .as_ref()
+                .is_some_and(|syntax| syntax.validate().is_err())
+        }) {
             return false;
         }
         // The parser preserves unsupported syntax as literal source, so a

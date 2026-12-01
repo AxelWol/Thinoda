@@ -2604,6 +2604,69 @@ mod tests {
     }
 
     #[test]
+    fn board_markup_labels_export_styled_escaped_runs() {
+        use thinoda_core::{CanvasObject, ShapeKind, SheetRootMode};
+        let mut sheet = Sheet::new("Board", "");
+        sheet.root_mode = SheetRootMode::Hidden;
+        let mut object = CanvasObject::shape(
+            ShapeKind::Rectangle,
+            Rect::from_min_size(Vec2::new(20.0, 20.0), Vec2::new(240.0, 80.0)),
+        );
+        object.set_label("**Bold** & <tag> $a+b$").unwrap();
+        object.label_syntax = Some(thinoda_core::MarkupSyntax::gfm(
+            thinoda_core::MarkupProfile::Label,
+        ));
+        sheet.add_canvas_object(object).unwrap();
+        let book = Workbook::new(sheet);
+        let svg = String::from_utf8(
+            crate::export_bytes(&book, crate::Format::Svg, &ExportOptions::default()).unwrap(),
+        )
+        .unwrap();
+        assert!(!svg.contains("**"), "{svg}");
+        assert!(
+            svg.contains("&amp;") && svg.contains("&lt;tag&gt;"),
+            "{svg}"
+        );
+        assert!(!svg.contains("<tag>"), "{svg}");
+        assert!(svg.contains("bold"), "{svg}");
+        for format in [crate::Format::Png, crate::Format::Pdf] {
+            crate::export_bytes(&book, format, &ExportOptions::default())
+                .unwrap_or_else(|error| panic!("{format:?}: {error}"));
+        }
+
+        // PowerPoint keeps editable runs for board labels and topic titles.
+        let mut book = book;
+        let sheet = book.active_mut();
+        let topic = sheet.add_floating("**Topic** _it_", Vec2::new(60.0, 160.0));
+        sheet.topic_mut(topic).unwrap().title_syntax = Some(thinoda_core::MarkupSyntax::gfm(
+            thinoda_core::MarkupProfile::Inline,
+        ));
+        sheet
+            .add_presentation_slide(
+                "Slide",
+                thinoda_core::PresentationSource::Branch(topic),
+                Rect::from_min_size(Vec2::new(-40.0, -40.0), Vec2::new(420.0, 320.0)),
+            )
+            .unwrap();
+        let pptx = crate::export_bytes(&book, crate::Format::PowerPoint, &ExportOptions::default())
+            .unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(pptx)).unwrap();
+        let mut slide = String::new();
+        std::io::Read::read_to_string(
+            &mut archive.by_name("ppt/slides/slide1.xml").unwrap(),
+            &mut slide,
+        )
+        .unwrap();
+        assert!(!slide.contains("**"), "{slide}");
+        assert!(
+            slide.contains("&lt;tag&gt;") && !slide.contains("<tag>"),
+            "{slide}"
+        );
+        assert!(slide.contains(r#"b="1""#), "{slide}");
+        assert!(slide.contains(">Topic<"), "{slide}");
+    }
+
+    #[test]
     fn plain_map_with_summary_matches_prior_svg_bytes() {
         let mut sheet = Sheet::new("Legacy", "Root");
         let first = sheet.add_child(sheet.root, None, "First");

@@ -885,6 +885,19 @@ impl CanvasObject {
         Ok(())
     }
 
+    /// Visible text and equivalent inline styles of a markup primary label,
+    /// for exporters that draw styled runs. `None` for plain or rich labels.
+    pub fn markup_label_projection(&self) -> Option<(String, crate::rich_text::InlineText)> {
+        let syntax = self
+            .label_syntax
+            .as_ref()
+            .filter(|syntax| syntax.validate().is_ok())?;
+        if self.label_rich_text.is_some() {
+            return None;
+        }
+        Some(crate::markup::parse(self.label(), syntax.profile).styled_projection())
+    }
+
     /// Atomically changes a label and its explicitly supplied inline formatting.
     pub fn set_label_with_rich_text(
         &mut self,

@@ -106,6 +106,65 @@ impl MarkupDoc {
         self.visible_text()
     }
 
+    /// Visible text plus equivalent [`crate::InlineText`] runs for targets that
+    /// only support styled text runs (PPTX text, board-label exports).
+    ///
+    /// Math keeps its linear source in italics (frozen fallback), inline code
+    /// uses a monospace family and safe links are underlined. The returned
+    /// formatting always validates against the returned text.
+    pub fn styled_projection(&self) -> (String, crate::InlineText) {
+        let text = self.visible_text();
+        let total = text.chars().count() as u32;
+        let mut inline = crate::InlineText::default();
+        let mut offset = 0u32;
+        for run in &self.runs {
+            let length = run.text.chars().count() as u32;
+            let start = offset.min(total);
+            let end = (offset + length).min(total);
+            offset += length;
+            if start >= end {
+                continue;
+            }
+            let style = &run.style;
+            let mut inline_style = crate::InlineTextStyle::default();
+            if style.strong {
+                inline_style.bold = Some(true);
+            }
+            if style.emphasis || style.math {
+                inline_style.italic = Some(true);
+            }
+            if style.strike {
+                inline_style.strikethrough = Some(true);
+            }
+            if run.safe_link.is_some() {
+                inline_style.underline = Some(true);
+            }
+            if style.code {
+                inline_style.font_family = Some("Consolas".into());
+            }
+            if inline_style.is_empty() {
+                continue;
+            }
+            if inline.runs.len() >= crate::rich_text::MAX_INLINE_TEXT_RUNS {
+                break;
+            }
+            match inline.runs.last_mut() {
+                Some(previous) if previous.end == start && previous.style == inline_style => {
+                    previous.end = end;
+                }
+                _ => inline.runs.push(crate::InlineTextRun {
+                    start,
+                    end,
+                    style: inline_style,
+                }),
+            }
+        }
+        if text.chars().count() > crate::rich_text::MAX_INLINE_TEXT_CHARS {
+            inline = crate::InlineText::default();
+        }
+        (text, inline)
+    }
+
     pub fn shape(
         &self,
         measure: &dyn crate::layout::TextMeasure,
@@ -756,6 +815,36 @@ fn needs_escape(character: char, line_start: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn styled_projection_maps_runs_to_validated_inline_styles() {
+        let doc = parse("a **b** *c* ~~d~~ `e` $a+b$", MarkupProfile::Inline);
+        let (text, inline) = doc.styled_projection();
+        assert_eq!(text, doc.visible_text());
+        inline.validate(&text).unwrap();
+        let styled = |style: fn(&crate::InlineTextStyle) -> bool| -> String {
+            let chars: Vec<char> = text.chars().collect();
+            inline
+                .runs
+                .iter()
+                .filter(|run| style(&run.style))
+                .map(|run| {
+                    chars[run.start as usize..run.end as usize]
+                        .iter()
+                        .collect::<String>()
+                })
+                .collect()
+        };
+        assert_eq!(
+            styled(|s| s.bold == Some(true)),
+            "b",
+            "{text:?} {inline:?} {doc:?}"
+        );
+        assert_eq!(styled(|s| s.strikethrough == Some(true)), "d");
+        assert_eq!(styled(|s| s.font_family.is_some()), "e");
+        assert!(styled(|s| s.italic == Some(true)).starts_with('c'));
+        assert!(styled(|s| s.italic == Some(true)).contains("a+b"));
+    }
 
     #[test]
     fn wrap_selection_inserts_and_toggles_source_markers() {
