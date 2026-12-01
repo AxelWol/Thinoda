@@ -61,7 +61,10 @@ pub mod fs;
 pub mod keymaps;
 pub mod native_menu;
 pub mod paths;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "ios")))]
+pub mod printing;
+#[cfg(target_os = "ios")]
+#[path = "printing_ios.rs"]
 pub mod printing;
 pub mod recovery;
 pub mod remote_storage;

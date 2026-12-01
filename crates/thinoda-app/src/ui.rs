@@ -10320,7 +10320,7 @@ impl ThinodaApp {
                                 .map(|p| p.display().to_string())
                                 .unwrap_or_else(|| "—".into());
                             widgets::caption(ui, label);
-                            #[cfg(not(target_arch = "wasm32"))]
+                            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
                             if ui.button(t("Choose…")).clicked()
                                 && activation_allowed
                                 && let Some(dir) = rfd::FileDialog::new().pick_folder()

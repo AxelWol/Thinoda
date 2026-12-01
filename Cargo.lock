@@ -5161,6 +5161,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "thinoda-ios"
+version = "0.32.0"
+dependencies = [
+ "anyhow",
+ "eframe",
+ "egui",
+ "thinoda-app",
+ "thinoda-platform",
+]
+
+[[package]]
 name = "thinoda-platform"
 version = "0.32.0"
 dependencies = [

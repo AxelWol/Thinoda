@@ -2,11 +2,12 @@ _Last updated: 2026-12-01 11:49:16 UTC (non-binding repository metadata)._ <!-- 
 
 # Apple platforms feasibility contract — issues #178 (iOS) and #179 (iPadOS)
 
-Status: **feasibility, concept and phased plan only.** No application code,
-CI job, README, help or i18n text has been changed for these issues. Nothing in
-this document means Thinoda currently ships, builds or supports a native iOS or
-iPadOS app. Native Apple mobile targets stay **unsupported** until the
-acceptance gates in §12 pass on physical devices.
+Status: **P1 feasibility spike in progress.** The spike now has a Rust static
+library entry point, a minimal Xcode host, and a PR compile workflow. None has
+yet been built with Apple's SDK or launched on a simulator/device. No claim
+here means Thinoda currently ships or supports a native iOS/iPadOS app. Native
+Apple mobile targets stay **unsupported** until the acceptance gates in §12
+pass on physical devices.
 
 Snapshot: Thinoda 0.32.0, `main` at `93b4de29`. Evidence was gathered in
 November 2026.
@@ -82,16 +83,17 @@ reserved regions at runtime instead of hard-coding them.
 
 ## 4. Repository readiness (what blocks a native iOS build today)
 
-There is **no** `target_os = "ios"` code anywhere. Gating is almost entirely
-`cfg(target_arch = "wasm32")` versus native, which silently classifies iOS as
-"desktop native".
+The P1 spike adds initial `target_os = "ios"` handling, but most existing
+platform gates still classify iOS as "desktop native". The following rows
+distinguish implemented compile scaffolding from runtime support, which remains
+unverified.
 
 | Area | Evidence | iOS status | Required change |
 |---|---|---|---|
-| Native print/menu build script | `crates/thinoda-platform/build.rs:51` panics with `_ => panic!("native printing is supported on Windows, macOS and Linux")` | **Hard compile blocker.** The local probe `cargo check -p thinoda-platform --target aarch64-apple-ios` on Windows failed earlier in cc (no clang/SDK), so a macOS run is still needed to confirm the next errors | Add an iOS arm with no native print/menu. Gate the printing module. |
-| File dialogs | `rfd` is unconditional (`crates/thinoda-app/Cargo.toml:37`). rfd 0.17.2 backends cover only Linux/BSD, macOS, Windows and wasm (`rfd-0.17.2/src/backend.rs:10-43`) | Compile blocker | Gate rfd. Add a document-picker bridge with security-scoped URL bookmarks. |
-| Clipboard | `arboard` under `cfg(not(wasm32))` (`crates/thinoda-app/Cargo.toml:51-55`) | Likely blocker. On iOS, egui-winit excludes arboard and falls back to an **app-local** string (`egui-winit-0.37.0/src/clipboard.rs:5-12,96-113`), so text does not reach other apps | Gate arboard. Plain-text UIPasteboard integration is part of P2. The rich board/topic HTML payload follows later. Cross-app copy/paste gets its own acceptance check. |
-| Credentials | `keyring` is enabled only for Windows/macOS/Linux (`crates/thinoda-platform/Cargo.toml:35-43`). Other targets already get compiling, error-returning stubs (`crates/thinoda-platform/src/credentials.rs:23-31,89-107`; `cloud_auth.rs:342-356`) | **Not a compile blocker.** Credential storage is simply missing | Enable keyring's existing `apple-native` iOS Keychain backend (`keyring-3.6.3/src/lib.rs:282-288`) for `target_os="ios"` and verify on device before writing any custom bridge. |
+| Native print/menu build script | `crates/thinoda-platform/build.rs` now returns for iOS; `printing_ios.rs` provides an explicit unsupported result rather than unresolved desktop FFI | Scaffolding added; Apple-target link still unverified | macOS CI verifies the iOS build. Printing moves to the share/print sheet later. |
+| File dialogs | `rfd` is excluded from iOS dependencies. `files.rs` currently returns no selection/save target on iOS; no document picker exists yet | Compile scaffolding only; opening and saving files is not implemented | P2: UIKit document picker plus security-scoped URL bookmarks. |
+| Clipboard | `arboard` is excluded from iOS dependencies. The iOS transport currently returns an explicit unavailable error | Compile scaffolding only; cross-app clipboard is not implemented | P2: plain-text UIPasteboard integration. Rich board/topic HTML payload follows later. |
+| Credentials | `keyring` now enables the `apple-native` backend for iOS (`crates/thinoda-platform/Cargo.toml`). Runtime behavior is not tested | Compile configuration added; Keychain use unverified | Verify on device before relying on credential storage. |
 | Paths | `directories` crate (`crates/thinoda-platform/src/paths.rs:1-14,52-56`). directories 6 supports `target_os="ios"` (`directories-6.0.0/src/lib.rs:24-40`) | Compiles, but resolves to the app sandbox container | Verify Documents/Application Support/Caches mapping on device. Expose Documents to Files via `UIFileSharingEnabled`/`LSSupportsOpeningDocumentsInPlace` (decided at G3: local device and iCloud, §8). |
 | OAuth | Loopback `tokio::net::TcpListener` on `127.0.0.1` (`crates/thinoda-platform/src/cloud_auth.rs:911-918`) | Not viable on iOS | Use ASWebAuthenticationSession with a custom scheme or universal-link redirect. This needs re-registration with each cloud provider (G4). |
 | Open URL / reveal file | Spawns `open`/`xdg-open`/`explorer` (`crates/thinoda-platform/src/system.rs:38-92`) | Not viable | Use `UIApplication.open(_:)`. "Reveal in Finder" is removed. |
@@ -100,7 +102,7 @@ There is **no** `target_os = "ios"` code anywhere. Gating is almost entirely
 | Multi-viewport windows | `crates/thinoda-app/src/app.rs:318,693-731` | iOS has one window per scene | Use sheets/navigation on iPhone. iPad multi-window through scenes is in scope (§6.4, P4c). |
 | Native menu, single instance, printing | `crates/thinoda-platform/src/lib.rs:53-74` | Not applicable | Menu becomes the iPadOS menu bar/`UIKeyCommand` via the bridge (P4). Single instance is dropped. Printing later moves to the share/print sheet. |
 | Crash/recovery | Panic hook writes recovery and logs (`crates/thinoda-platform/src/crash.rs:7-43`) | Panic hook works. Kills are silent | Also autosave recovery on Suspended and on a periodic timer. |
-| Startup | `eframe::run_native`, `min_inner_size` 720×480, single-instance forward, per-OS icon (`crates/thinoda-app/src/native_main.rs:90-131`) | eframe 0.37 can run on iOS via `run_and_exit` (§3), but the Xcode host needs an exported C entry. 720×480 is larger than a phone | Add a `thinoda-ios` staticlib exporting `start_thinoda_ios`, which calls `run_native` with no min size, single instance or icon. A custom runner is only a fallback (G1). |
+| Startup | Desktop startup uses `eframe::run_native`, min size 720×480, single-instance forward and a per-OS icon (`crates/thinoda-app/src/native_main.rs:90-131`) | `thinoda-ios` now exports `start_thinoda_ios`; `apple/ThinodaP1.xcodeproj` calls it. The entry invokes `run_native` with no desktop min size, single-instance forwarding or icon. Neither device nor simulator build has run yet | Run the `ios-p1.yml` build on macOS, then prove scene attachment, safe areas, input and rendering on simulator and device for G1. |
 | Toolchain | Workspace declares `rust-version = "1.89"` (`Cargo.toml:27`), while locked eframe/egui need 1.95 | Declared MSRV is not the effective floor | P1 and iOS CI use Rust ≥ 1.95 (stable). Fixing the declared MSRV is a separate, workspace-wide decision. |
 
 ## 5. Shared Apple foundation and phone (#178) concept
@@ -329,14 +331,14 @@ matrix, office, web, pages, fuzz-smoke) and `release.yml`/`package-target.yml`
 (signed macOS/Windows/Linux packages) are **not modified**. Additions are new,
 separately named jobs, added in this order:
 
-1. **P1 `ios-check`** (CI, every PR): runs on a macOS arm64 runner. Steps:
-   `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`, then
-   `cargo check -p thinoda-ios --target aarch64-apple-ios` and the same for
-   `-sim`, with clippy `-D warnings`. Then it runs an **unsigned
-   `xcodebuild build`** of the host app for the simulator, plus a device build
-   with `CODE_SIGNING_ALLOWED=NO`. `cargo check` alone does not link the
-   executable, so it misses entry-point, framework and bundle errors. The job
-   needs no secrets. It is only made required after it is green for a week.
+1. **P1 `ios-check`** (CI, every PR): implemented as the separate workflow
+   `.github/workflows/ios-p1.yml`, on `xcode-27-arm64`. It installs stable Rust
+   with `aarch64-apple-ios` and `aarch64-apple-ios-sim`, runs `cargo check` and
+   clippy (`-D warnings`) for both, then links the minimal Xcode host for the
+   simulator and device with signing disabled. `cargo check` alone does not
+   link the executable, so the Xcode builds also cover entry-point, framework
+   and bundle errors. The job needs no secrets. The workflow has not yet run
+   on macOS; make it required only after it is green for a week.
 2. **P2 `ios-sim-test`**: `cargo test` for the platform-free crates on
    `aarch64-apple-ios-sim` via `cargo-dinghy` or an `xcodebuild test` host,
    plus an `xcodebuild` UI smoke test on an iPhone, iPad and **iPhone Duo**
@@ -388,7 +390,7 @@ gates A178/A179.
 | Phase | Needs (authorization) | Deliverable | Exit checks (evidence) |
 |---|---|---|---|
 | P0 | — | Owner answers recorded on the issues. Minimum OS, G3, G7 and G9 were decided on 2026-12-01 (§12). The bundle ID (G2) was decided the same day. Still open: G2 glue language, G6, G8 channel/devices | Answers recorded. G1 stays open until P1 ends |
-| P1 | G2, G8 (a device and a team exist) | iOS arms in `build.rs`. rfd/arboard/print/menu/update/harness gated. Keyring `apple-native` enabled for iOS. A `thinoda-ios` staticlib, a minimal Xcode host (deployment target 26.0), and the `ios-check` job | On the simulator **and** one physical iPhone: launch, render a sample map, accept touch and soft-keyboard text. The window is attached to a scene with **nonzero safe areas**, and the iPhone Duo simulator resizes the window. A second-scene attach probe on the iPad simulator (input to P4c). The result decides **G1** |
+| P1 | G2, G8 (a device and a team exist) | iOS arms in `build.rs`. rfd/arboard/print/menu/update/harness gated. Keyring `apple-native` enabled for iOS. Staticlib, minimal Xcode host (deployment target 26.0), and `.github/workflows/ios-p1.yml` are implemented; macOS compile/link result is pending | On the simulator **and** one physical iPhone: launch, render a sample map, accept touch and soft-keyboard text. The window is attached to a scene with **nonzero safe areas**, and the iPhone Duo simulator resizes the window. A second-scene attach probe on the iPad simulator (input to P4c). The result decides **G1** |
 | P2 | G1 = continue, G4 | The objc2 bridge: document picker plus bookmarks, local Documents container exposed in Files, iCloud Documents ubiquity container with `NSFileCoordinator` and conflict UI, ASWebAuthenticationSession, `UIApplication.open`, plain-text UIPasteboard, Suspended autosave, reservedRegions, safe-area feed. The coverage report (§9) | Open/edit/save a file on device storage, in Thinoda's iCloud container and elsewhere in iCloud Drive. An iCloud conflict is surfaced, not silently resolved. Cross-app text copy/paste. Recovery tests R1/R2 (§11). Sign in to one provider |
 | P3 | — | Compact shell, bottom sheets, gestures, keyboard avoidance, fold- and occlusion-aware layout | Simulator UI tests for compact and Duo inner/outer/partially folded states. Gesture checks on one physical iPhone |
 | P4 | — | Regular shell, Split View/Stage Manager, shortcuts, pointer, then the menu bar (P4b) | Simulator UI tests for iPad sizes. Keyboard and pointer checks on one physical iPad |
