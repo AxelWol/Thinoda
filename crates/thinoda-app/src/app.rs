@@ -2003,12 +2003,24 @@ impl ThinodaApp {
                     && self.ai.review.is_none()
                     && !self.ai.chat.is_busy()
                     && !self.pitch.ai_busy()
-                    && (!action.needs_topic()
-                        || self.doc().is_some_and(|doc| {
+                    && match action {
+                        crate::ai::AiCommand::GenerateMap => true,
+                        crate::ai::AiCommand::GenerateDiagram => self.doc().is_some(),
+                        crate::ai::AiCommand::Explain | crate::ai::AiCommand::Summarize => {
+                            self.doc().is_some()
+                        }
+                        _ => self.doc().is_some_and(|doc| {
                             doc.view
                                 .primary()
                                 .is_some_and(|id| doc.doc.sheet().contains(id))
-                        }))
+                                || {
+                                    let selected = crate::ai::board_selected(doc);
+                                    !selected.objects.is_empty()
+                                        || selected.relationship.is_some()
+                                        || selected.boundary.is_some()
+                                }
+                        }),
+                    }
             }
             Cmd::EditFimNode | Cmd::AddFimChild | Cmd::InsertFimBefore | Cmd::InsertFimAfter => {
                 !self.any_modal_open()
@@ -4401,6 +4413,12 @@ impl ThinodaApp {
             (
                 Cmd::Ai(crate::ai::AiCommand::GenerateMap),
                 "AI: Generate Map…",
+                "",
+                "AI",
+            ),
+            (
+                Cmd::Ai(crate::ai::AiCommand::GenerateDiagram),
+                "AI: Generate Diagram…",
                 "",
                 "AI",
             ),

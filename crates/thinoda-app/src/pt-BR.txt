@@ -371,6 +371,10 @@ Cancel AI Request|Cancelar solicitação de IA
 Apply AI Result|Aplicar resultado de IA
 Discard AI Result|Descartar resultado de IA
 Nothing changes until you apply this result.|Nada muda até você aplicar este resultado.
+AI cannot change FIM sheets. Use Explain or Summarize to read them.|A IA não pode alterar folhas FIM. Use Explicar ou Resumir para lê-las.
+The selected item no longer exists|O item selecionado não existe mais
+Choose the changes to apply.|Escolha as alterações para aplicar.
+This answer is shown only and is not applied.|Esta resposta só é exibida e não é aplicada.
 Review the current AI result first.|Revise primeiro o resultado de IA atual.
 AI settings changed. Try again.|As configurações de IA mudaram. Tente novamente.
 The AI response has an unexpected format.|A resposta de IA tem um formato inesperado.

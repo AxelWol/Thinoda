@@ -175,6 +175,7 @@ pub(crate) fn command_glyph(command: &Cmd) -> CommandIcon {
             AiCommand::Explain => (I::EXPLAIN, None, T::Ai),
             AiCommand::Summarize => (I::SUMMARIZE, None, T::Ai),
             AiCommand::GenerateMap => (I::MAP, Some(I::AI), T::Ai),
+            AiCommand::GenerateDiagram => (I::BOARD_SHAPES, Some(I::AI), T::Ai),
             AiCommand::Rewrite => (I::EDIT, Some(I::AI), T::Ai),
             AiCommand::Translate => (I::TRANSLATE, None, T::Ai),
             AiCommand::Grow => (I::SUBTOPIC, Some(I::AI), T::Ai),

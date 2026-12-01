@@ -3225,6 +3225,68 @@ const DE: &[(&str, &str)] = &[
     ("Test Connection", "Verbindung testen"),
     ("Connected", "Verbunden"),
     ("Generate Map with AI", "Map mit KI erstellen"),
+    // AI on boards and objects (issue #180).
+    ("AI: Generate Diagram…", "KI: Diagramm erstellen…"),
+    ("AI Diagram", "KI-Diagramm"),
+    (
+        "Describe the diagram to create:",
+        "Beschreiben Sie das zu erstellende Diagramm:",
+    ),
+    (
+        "Only visible text, shape kinds and structure are sent. Notes and attachments stay local.",
+        "Nur sichtbarer Text, Formarten und Struktur werden gesendet. Notizen und Anhänge bleiben lokal.",
+    ),
+    (
+        "Some items were left out of the AI context.",
+        "Einige Elemente wurden im KI-Kontext ausgelassen.",
+    ),
+    (
+        "This answer is shown only and is not applied.",
+        "Diese Antwort wird nur angezeigt und nicht angewendet.",
+    ),
+    (
+        "Choose the changes to apply.",
+        "Wählen Sie die anzuwendenden Änderungen.",
+    ),
+    (
+        "Select at least one change.",
+        "Wählen Sie mindestens eine Änderung.",
+    ),
+    (
+        "The AI proposal was rejected",
+        "Der KI-Vorschlag wurde abgelehnt",
+    ),
+    (
+        "The selected item no longer exists",
+        "Das ausgewählte Element existiert nicht mehr",
+    ),
+    ("Change text", "Text ändern"),
+    ("Change table cell", "Tabellenzelle ändern"),
+    ("Change alt text", "Alternativtext ändern"),
+    ("Add sticky note", "Haftnotiz hinzufügen"),
+    ("Add text card", "Textkarte hinzufügen"),
+    ("Add shape", "Form hinzufügen"),
+    ("Add connector", "Verbinder hinzufügen"),
+    (
+        "Not available for board selections",
+        "Für Board-Auswahlen nicht verfügbar",
+    ),
+    (
+        "Not available for this selection",
+        "Für diese Auswahl nicht verfügbar",
+    ),
+    (
+        "Select a card, shape or connector first",
+        "Wählen Sie zuerst eine Karte, Form oder einen Verbinder",
+    ),
+    (
+        "The selected items are locked or formatted",
+        "Die ausgewählten Elemente sind gesperrt oder formatiert",
+    ),
+    (
+        "AI cannot change FIM sheets. Use Explain or Summarize to read them.",
+        "KI kann FIM-Blätter nicht ändern. Verwenden Sie Erklären oder Zusammenfassen, um sie zu lesen.",
+    ),
     (
         "Describe the topic of your mind map:",
         "Beschreiben Sie das Thema Ihrer Mindmap:",
@@ -6389,6 +6451,7 @@ mod tests {
             include_str!("sankey_ui.rs"),
             include_str!("ai.rs"),
             include_str!("ai/review.rs"),
+            include_str!("ai/board.rs"),
             include_str!("ai/chat.rs"),
             include_str!("ai/chat_history.rs"),
             include_str!("ai/prompts.rs"),

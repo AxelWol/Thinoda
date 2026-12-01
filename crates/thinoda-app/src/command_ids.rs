@@ -164,6 +164,7 @@ impl Cmd {
                 crate::ai::AiCommand::Explain => "ai.explain",
                 crate::ai::AiCommand::Summarize => "ai.summarize",
                 crate::ai::AiCommand::GenerateMap => "ai.generate-map",
+                crate::ai::AiCommand::GenerateDiagram => "ai.generate-diagram",
                 crate::ai::AiCommand::Rewrite => "ai.rewrite",
                 crate::ai::AiCommand::Translate => "ai.translate",
                 crate::ai::AiCommand::Grow => "ai.grow",
