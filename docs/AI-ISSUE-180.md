@@ -1,4 +1,4 @@
-_Last updated: 2026-12-01 13:34:51 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-01 14:02:02 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # AI across maps, boards and object types (issue #180): concept and plan
 
