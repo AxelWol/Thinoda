@@ -434,6 +434,11 @@ pub enum ImportWarning {
     /// draw.io cards and frames on named or hidden layers (or layers beyond the
     /// layer limit) were placed on the base layer.
     DrawioLayerContentFlattened,
+    /// LaTeX labels of a draw.io `math="1"` page became Markdown math.
+    DrawioMathConverted,
+    /// draw.io math stayed literal text: AsciiMath, TeX outside the equation
+    /// subset, formatted labels or additional connector labels.
+    DrawioMathKeptLiteral,
     Other,
 }
 
@@ -841,6 +846,7 @@ pub fn export_bytes_with_consent_and_visual_context(
     }
     if book.has_text_markup()
         && !matches!(format, Format::Thinoda | Format::XMind)
+        && !format.is_drawio()
         && !markup_exports_as_source(format)
         && !visual_markup_is_supported(book, format, opts)
     {
@@ -1057,10 +1063,17 @@ fn exported_sheets<'a>(
         .map(|(_, sheet)| sheet)
 }
 
+/// Page titles and labels on imported draw.io `math="1"` pages that hold
+/// imported markup math or math kept literal, for the import confirmation.
+pub fn drawio_math_labels(book: &Workbook, limit: usize) -> Vec<(String, String)> {
+    drawio::math_labels(book, limit)
+}
+
 /// Text and office formats that carry markup titles and notes as their exact
 /// source text. Callers present `ExportLoss::MarkupExportedAsSource` for
-/// consent first. draw.io stays refused until its math policy is approved;
-/// FIM refuses because it cannot carry provenance for the syntax metadata.
+/// consent first. draw.io lowers markup to HTML label runs and TeX math under
+/// the D21 page policy; FIM refuses because it cannot carry provenance for the
+/// syntax metadata.
 pub(crate) fn markup_exports_as_source(format: Format) -> bool {
     matches!(
         format,

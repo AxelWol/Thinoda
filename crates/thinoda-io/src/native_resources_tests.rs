@@ -37,8 +37,7 @@ fn markup_syntax_requires_native_format_58_and_round_trips() {
     assert_eq!(crate::required_native_version(&book), 58);
     let encoded = crate::formats::native_export(&book).unwrap();
     assert_eq!(crate::formats::native_import(&encoded).unwrap(), book);
-    // Text targets keep the exact source after loss consent (P6); draw.io
-    // stays refused pending its math policy.
+    // Text targets keep the exact source after loss consent (P6).
     book.sheets[0].topics.get_mut(&root).unwrap().title = "**Bold** & $x+y$".into();
     for format in [
         Format::Markdown,
@@ -66,11 +65,18 @@ fn markup_syntax_requires_native_format_58_and_round_trips() {
         markdown.contains("Bold") && markdown.contains("x+y"),
         "{markdown}"
     );
+    // draw.io lowers markup to HTML runs and TeX math under the D21 policy.
+    let drawio = String::from_utf8(
+        crate::export_bytes(&book, Format::DrawIo, &ExportOptions::default()).unwrap(),
+    )
+    .unwrap();
     assert!(
-        crate::export_bytes(&book, Format::DrawIo, &ExportOptions::default())
-            .unwrap_err()
-            .to_string()
-            .contains("cannot yet preserve source-owned markup")
+        drawio.contains("math=\"1\"") && drawio.contains("\\(x+y\\)"),
+        "{drawio}"
+    );
+    assert!(
+        drawio.contains("font-weight:bold;&quot;&gt;Bold&lt;"),
+        "{drawio}"
     );
     book.sheets[0].topics.get_mut(&root).unwrap().title = "Root".into();
 

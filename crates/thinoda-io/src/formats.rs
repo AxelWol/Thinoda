@@ -56,7 +56,7 @@ pub(crate) fn native_import(bytes: &[u8]) -> Result<Workbook, IoError> {
             crate::native_resources::validate_directory(&z, bytes)?;
         }
         let mut book: Workbook = serde_json::from_slice(&zip_entry(&mut z, "content.json")?)?;
-        if version < 58 && book.has_text_markup() {
+        if version < 58 && (book.has_text_markup() || book.has_drawio_page_math()) {
             return Err(IoError::NewerVersion(
                 "markup syntax metadata requires native format version 58".into(),
             ));
@@ -349,7 +349,7 @@ pub(crate) fn native_import(bytes: &[u8]) -> Result<Workbook, IoError> {
         Ok(book)
     } else {
         let book: Workbook = serde_json::from_slice(bytes)?;
-        if book.has_text_markup() {
+        if book.has_text_markup() || book.has_drawio_page_math() {
             return Err(IoError::NewerVersion(
                 "markup syntax metadata requires native format version 58".into(),
             ));

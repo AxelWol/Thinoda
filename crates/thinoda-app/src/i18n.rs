@@ -203,6 +203,12 @@ pub(crate) fn import_warning_label(warning: thinoda_io::ImportWarning) -> &'stat
         ImportWarning::DrawioLayerContentFlattened => {
             "draw.io cards, frames or extra layers were placed on the base layer; their layer assignment is not preserved"
         }
+        ImportWarning::DrawioMathConverted => {
+            "draw.io LaTeX math labels were imported as Markdown math; Thinoda draws its equation subset"
+        }
+        ImportWarning::DrawioMathKeptLiteral => {
+            "Some draw.io math stayed literal text: AsciiMath, unsupported LaTeX commands, formatted labels or additional connector labels"
+        }
         ImportWarning::Other => "Other unsupported map data",
     }
 }
@@ -590,6 +596,14 @@ const DE: &[(&str, &str)] = &[
     (
         "Card text and list structure may be flattened",
         "Text- und Listenstruktur von Karten kann vereinfacht werden",
+    ),
+    (
+        "Markup formatting exported as literal source text",
+        "Markup-Formatierung als wörtlicher Quelltext exportiert",
+    ),
+    (
+        "Math written as LaTeX text because other draw.io labels contain math delimiters",
+        "Formeln als LaTeX-Text geschrieben, weil andere draw.io-Beschriftungen Formeltrennzeichen enthalten",
     ),
     (
         "Mind-map topics and links flattened to shapes",
@@ -1815,6 +1829,10 @@ const DE: &[(&str, &str)] = &[
         "Converted drawing labels (up to 8)",
         "Beschriftungen der konvertierten Zeichnung (bis zu 8)",
     ),
+    (
+        "draw.io math labels (up to 8)",
+        "draw.io-Formelbeschriftungen (bis zu 8)",
+    ),
     ("Conversion warnings", "Konvertierungswarnungen"),
     (
         "showing the first 8 topics",
@@ -1871,6 +1889,14 @@ const DE: &[(&str, &str)] = &[
     (
         "draw.io cards, frames or extra layers were placed on the base layer; their layer assignment is not preserved",
         "draw.io-Karten, Rahmen oder zusätzliche Ebenen wurden auf die Basisebene gelegt; ihre Ebenenzuordnung bleibt nicht erhalten",
+    ),
+    (
+        "draw.io LaTeX math labels were imported as Markdown math; Thinoda draws its equation subset",
+        "LaTeX-Formeln aus draw.io wurden als Markdown-Formeln importiert; Thinoda zeichnet seinen Formel-Teilumfang",
+    ),
+    (
+        "Some draw.io math stayed literal text: AsciiMath, unsupported LaTeX commands, formatted labels or additional connector labels",
+        "Manche draw.io-Formeln bleiben wörtlicher Text: AsciiMath, nicht unterstützte LaTeX-Befehle, formatierte Beschriftungen oder zusätzliche Verbinderbeschriftungen",
     ),
     (
         "Other unsupported map data",
@@ -6298,6 +6324,8 @@ mod tests {
             "Boundary and relationship styling or routing omitted",
             "Other sheets omitted",
             "Presentation slides omitted",
+            "Markup formatting exported as literal source text",
+            "Math written as LaTeX text because other draw.io labels contain math delimiters",
         ];
         for key in outline_export_losses {
             assert!(

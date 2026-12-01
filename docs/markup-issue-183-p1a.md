@@ -226,10 +226,47 @@ Cuts recorded for P5:
 - Markdown import of title markup (D14) keeps the default: imported titles
   stay plain text. No opt-in importer switch was added (cut; the default
   behavior is the contract default).
-- draw.io (all variants) still refuses markup. The draw.io `math=1`
-  import/export work is pending owner approval and was not started.
+- draw.io (all variants) now accepts markup; see "P6 draw.io math" below. The
+  owner approved the `math=1` work later in the session.
 - FIM refuses markup, because it cannot carry provenance for the syntax
   metadata.
+
+### P6 draw.io math (owner-approved)
+
+- **Import (§11.1).** A page with `math="1"` sets the new optional
+  `DrawioPagePassthrough.math` flag (skip-if-false; it raises the native
+  requirement to format 58, never a new version). Unformatted object labels and
+  topic titles whose `$$…$$` / `\(…\)` segments parse in the frozen equation
+  subset become markup math (`$$…$$` / `$…$`, other text escaped so its visible
+  text is unchanged) with `label`/`inline` syntax metadata; they are not kept
+  as literal labels. The import confirmation shows "draw.io LaTeX math labels
+  were imported as Markdown math…" and lists up to 8 page/label pairs; cell ids
+  are logged (`log::warn!`).
+- **Kept literal (with warning "Some draw.io math stayed literal text…").**
+  AsciiMath (backtick) segments, TeX outside the frozen subset (e.g.
+  `\alpha`, unbraced `r^2`; supported segments in the same label still
+  convert), formatted HTML labels (D20), labels whose converted source would
+  fall back, and additional connector labels (no syntax field). Currency
+  `$5` and labels without delimiters never change; `math="0"` pages never
+  interpret delimiters. Multiple pages keep independent flags.
+- **Export (D21).** Markup labels are lowered: emphasis/strike/code/link become
+  HTML runs (map topics now also export their rich runs), math becomes
+  `\(…\)`/`$$…$$`. An imported math page keeps `math="1"` (idempotent round
+  trip, tested). Other pages get `math="1"` only when they contain markup math
+  and no plain label, zone name or extra connector label contains `$$`, `\(`,
+  `\)` or a backtick; otherwise `math="0"` and the preflight discloses
+  `DrawioMathLiteral` ("Math written as LaTeX text because other draw.io labels
+  contain math delimiters").
+- **Fixtures/tests.** `drawio/tests.rs`: LaTeX conversion with literal and
+  entity-encoded `$`, currency and plain labels; AsciiMath, unsupported TeX and
+  rich-HTML literal cases; `math="0"`; per-page flags; import→export→import
+  idempotence; D21 both branches; native round trip of the flag. Core unit
+  tests cover segment mapping and escaping.
+- **Gaps.** Rendering in real draw.io (MathJax) was not run. A plain label
+  with delimiters added later to an imported math page is interpreted by
+  draw.io as math (the page flag is kept for idempotence). Extra connector
+  labels stay literal. The html=0 / entity opt-out heuristics of draw.io are
+  not emulated beyond entity decoding.
 
 ## P7 secondary surfaces status
 
@@ -239,7 +276,8 @@ Cuts recorded for P5:
   `set_boundary_title_syntax`) join `Sheet::has_text_markup`, so they inherit
   the P4 persistence matrix unchanged: native format 58, board clipboard 47,
   XMind source + private snapshot (round-trip tested), source-with-consent text
-  formats (`MarkupExportedAsSource` counts labels), and draw.io/FIM refusal.
+  formats (`MarkupExportedAsSource` counts labels), draw.io lowering to plain
+  text/TeX, and FIM refusal.
   Canvas, SVG/raster/PDF/print and PPTX paint the visible projection
   (`display_title`, escaped) at the existing single-line label metrics; the
   label is plain-styled (no bold/italic runs) because relationship/boundary

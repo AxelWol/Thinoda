@@ -49,6 +49,7 @@ mod html;
 mod label_html;
 
 use label_html::{parse_rich_html, strip_html};
+use thinoda_core::markup::MarkupProfile;
 
 /// Largest accepted input and inflated diagram text.
 const MAX_BYTES: usize = 64 * 1024 * 1024;
@@ -5747,7 +5748,147 @@ fn import_page(
         warnings.insert(ImportWarning::Other);
     }
     sheet.drawio = drawio;
+    if model.attr("math").is_some_and(|value| value.trim() == "1") {
+        import_page_math(&mut sheet, warnings);
+    }
     Ok(sheet)
+}
+
+/// Markup source for a label on a `math="1"` page (§11.1), or `None` when the
+/// label stays plain. Records why math stayed literal.
+fn math_label_source(
+    label: &str,
+    profile: thinoda_core::markup::MarkupProfile,
+    rich: bool,
+    literal: &mut bool,
+) -> Option<String> {
+    if !thinoda_core::markup::has_drawio_math_delimiters(label) {
+        return None;
+    }
+    let import = thinoda_core::markup::from_drawio_math_label(label);
+    *literal |= import.ascii_math || import.unsupported_tex;
+    let source = import.source?;
+    // D20: formatted HTML labels keep their InlineText and literal math.
+    if rich {
+        *literal = true;
+        return None;
+    }
+    let doc = thinoda_core::markup::parse(&source, profile);
+    if doc.literal_fallback {
+        *literal = true;
+        return None;
+    }
+    Some(source)
+}
+
+/// Turns LaTeX labels of a draw.io `math="1"` page into markup math, keeps
+/// AsciiMath, unsupported TeX and formatted labels literal, and remembers the
+/// page flag for export.
+fn import_page_math(sheet: &mut Sheet, warnings: &mut BTreeSet<ImportWarning>) {
+    use thinoda_core::markup::{MarkupProfile, MarkupSyntax};
+    let mut passthrough = sheet.drawio.as_deref().cloned().unwrap_or_default();
+    passthrough.math = true;
+    sheet.drawio = Some(Arc::new(passthrough));
+    let mut converted = Vec::new();
+    let mut literal_cells = Vec::new();
+    for object in &mut sheet.canvas.objects {
+        let mut literal = false;
+        let source = math_label_source(
+            object.label(),
+            MarkupProfile::Label,
+            object.label_rich_text.is_some(),
+            &mut literal,
+        );
+        let cell = object_cell(object);
+        if literal {
+            literal_cells.push(cell.clone());
+        }
+        if let Some(source) = source
+            && object.set_label_with_rich_text(&source, None).is_ok()
+        {
+            object.label_syntax = Some(MarkupSyntax::gfm(MarkupProfile::Label));
+            converted.push(cell);
+        }
+        if let CanvasObjectKind::Connector(connector) = &object.kind
+            && connector
+                .extra_labels
+                .iter()
+                .any(|label| thinoda_core::markup::has_drawio_math_delimiters(&label.text))
+        {
+            // Additional connector labels have no syntax metadata.
+            literal_cells.push(format!("{} (extra label)", object_cell(object)));
+        }
+    }
+    for topic in sheet.topics.values_mut() {
+        let mut literal = false;
+        let source = math_label_source(
+            &topic.title,
+            MarkupProfile::Inline,
+            !topic.inline_text.is_empty(),
+            &mut literal,
+        );
+        let cell = topic
+            .drawio_source_id
+            .clone()
+            .unwrap_or_else(|| format!("topic {}", topic.id.0));
+        if literal {
+            literal_cells.push(cell.clone());
+        }
+        if let Some(source) = source {
+            topic.title = source;
+            topic.title_syntax = Some(MarkupSyntax::gfm(MarkupProfile::Inline));
+            converted.push(cell);
+        }
+    }
+    if !converted.is_empty() {
+        warnings.insert(ImportWarning::DrawioMathConverted);
+        log::warn!(
+            "draw.io page {:?}: LaTeX labels imported as markup math in cells {}",
+            sheet.title,
+            converted.join(", ")
+        );
+    }
+    if !literal_cells.is_empty() {
+        warnings.insert(ImportWarning::DrawioMathKeptLiteral);
+        log::warn!(
+            "draw.io page {:?}: math kept as literal text in cells {}",
+            sheet.title,
+            literal_cells.join(", ")
+        );
+    }
+}
+
+/// Up to `limit` (page title, label) pairs on `math="1"` pages whose label
+/// holds markup math or a draw.io math delimiter left literal.
+pub(crate) fn math_labels(book: &Workbook, limit: usize) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for sheet in &book.sheets {
+        if !sheet.drawio.as_ref().is_some_and(|page| page.math) {
+            continue;
+        }
+        visit_math_labels(sheet, |text, profile| {
+            let math = match profile {
+                Some(profile) => thinoda_core::markup::parse(text, profile)
+                    .runs
+                    .iter()
+                    .any(|run| run.style.math),
+                None => false,
+            };
+            if out.len() < limit && (math || thinoda_core::markup::has_drawio_math_delimiters(text))
+            {
+                out.push((sheet.title.clone(), text.to_owned()));
+            }
+        });
+    }
+    out
+}
+
+fn object_cell(object: &CanvasObject) -> String {
+    object
+        .drawio
+        .as_ref()
+        .and_then(|cell| cell.source_id.clone())
+        .unwrap_or_else(|| format!("object {}", object.id.0))
 }
 
 /// Record source IDs for represented owners so generated IDs cannot reuse
@@ -5763,6 +5904,7 @@ fn page_passthrough(
         diagram_id: page.id.clone(),
         model_attributes: Vec::new(),
         cell_ids: Vec::new(),
+        math: false,
     };
     let mut seen = HashSet::new();
     let mut dropped = page.dropped_id;
@@ -8339,13 +8481,16 @@ impl<'a> PageWriter<'a> {
             ));
             let link = topic.hyperlink.clone().unwrap_or_default();
             let cell = self.topic_cells[&id].clone();
-            self.vertex(
+            self.vertex_with_alternate_bounds(
                 &cell,
                 &topic.title,
                 &style,
                 "1",
                 rect,
+                None,
+                false,
                 (!link.is_empty()).then_some(("", link.as_str())),
+                (!topic.inline_text.is_empty()).then_some((&topic.inline_text, None)),
             );
         }
         for relationship in self.layout.relationships.clone() {
@@ -8496,6 +8641,9 @@ fn export_sheets<'a>(
             GridKind::Lines => (1, "lines"),
         };
         let thinoda_snap = u8::from(sheet.board.snap);
+        let (math, _) = math_export_policy(sheet);
+        let lowered = lower_markup_labels(sheet)?;
+        let sheet: &Sheet = &lowered;
         let writer = PageWriter::new(sheet)?;
         let sankey = if sheet.has_sankey() {
             let extension = SankeyExtension::from_sheet(
@@ -8519,10 +8667,11 @@ fn export_sheets<'a>(
             })
             .unwrap_or_default();
         out.push_str(&format!(
-            "<diagram id=\"{}\" name=\"{}\">\n<mxGraphModel dx=\"0\" dy=\"0\" grid=\"{grid}\" gridSize=\"{}\" thinodaGrid=\"{thinoda_grid}\" thinodaSnap=\"{thinoda_snap}\"{background}{sankey} guides=\"1\" tooltips=\"1\" connect=\"1\" arrows=\"1\" fold=\"1\" page=\"0\" pageScale=\"1\" pageWidth=\"850\" pageHeight=\"1100\" math=\"0\" shadow=\"0\"{model_attributes}>\n<root>\n<mxCell id=\"0\"/>\n<mxCell id=\"1\" parent=\"0\"/>\n",
+            "<diagram id=\"{}\" name=\"{}\">\n<mxGraphModel dx=\"0\" dy=\"0\" grid=\"{grid}\" gridSize=\"{}\" thinodaGrid=\"{thinoda_grid}\" thinodaSnap=\"{thinoda_snap}\"{background}{sankey} guides=\"1\" tooltips=\"1\" connect=\"1\" arrows=\"1\" fold=\"1\" page=\"0\" pageScale=\"1\" pageWidth=\"850\" pageHeight=\"1100\" math=\"{}\" shadow=\"0\"{model_attributes}>\n<root>\n<mxCell id=\"0\"/>\n<mxCell id=\"1\" parent=\"0\"/>\n",
             esc(&diagram_id),
             esc(&sheet.title),
             num(sheet.board.grid_size),
+            u8::from(math),
         ));
         for layer in &sheet.canvas.layers {
             let id = writer
@@ -8547,6 +8696,118 @@ fn export_sheets<'a>(
     }
     out.push_str("</mxfile>\n");
     Ok(out)
+}
+
+/// Calls `visit` with every exported label that draw.io's diagram-wide math
+/// switch could reinterpret, and its valid markup syntax, if any.
+fn visit_math_labels(sheet: &Sheet, mut visit: impl FnMut(&str, Option<MarkupProfile>)) {
+    let profile = |syntax: Option<&thinoda_core::markup::MarkupSyntax>| {
+        syntax
+            .filter(|syntax| syntax.validate().is_ok())
+            .map(|syntax| syntax.profile)
+    };
+    for object in &sheet.canvas.objects {
+        let syntax =
+            profile(object.label_syntax.as_ref()).filter(|_| object.label_rich_text.is_none());
+        visit(object.label(), syntax);
+        if let CanvasObjectKind::Connector(connector) = &object.kind {
+            for label in &connector.extra_labels {
+                visit(&label.text, None);
+            }
+        }
+    }
+    for topic in sheet.topics.values() {
+        let syntax = profile(topic.title_syntax.as_ref()).filter(|_| topic.inline_text.is_empty());
+        visit(&topic.title, syntax);
+    }
+    for relationship in &sheet.relationships {
+        visit(
+            &relationship.title,
+            profile(relationship.title_syntax.as_ref()),
+        );
+    }
+    for boundary in &sheet.boundaries {
+        if let Some(title) = &boundary.title {
+            visit(title, profile(boundary.title_syntax.as_ref()));
+        }
+    }
+    for zone in &sheet.zones {
+        visit(&zone.name, None);
+    }
+}
+
+/// D21: the page's draw.io `math` value and the number of markup labels whose
+/// math is written as literal TeX because enabling math would reinterpret a
+/// plain label. Imported `math="1"` pages keep their value.
+pub(crate) fn math_export_policy(sheet: &Sheet) -> (bool, usize) {
+    if sheet.drawio.as_ref().is_some_and(|page| page.math) {
+        return (true, 0);
+    }
+    let mut math_labels = 0;
+    let mut plain_delimiters = false;
+    visit_math_labels(sheet, |text, profile| match profile {
+        Some(profile) => {
+            let lowered = thinoda_core::markup::drawio_label(text, profile);
+            math_labels += usize::from(lowered.has_math);
+            plain_delimiters |= lowered.plain_has_delimiters;
+        }
+        None => plain_delimiters |= thinoda_core::markup::has_drawio_math_delimiters(text),
+    });
+    if math_labels > 0 && !plain_delimiters {
+        (true, 0)
+    } else {
+        (false, math_labels)
+    }
+}
+
+/// Writes markup labels as draw.io text: emphasis, strike, code and link
+/// styling become HTML runs and math becomes `\(…\)`/`$$…$$` TeX.
+fn lower_markup_labels(sheet: &Sheet) -> Result<std::borrow::Cow<'_, Sheet>, IoError> {
+    use thinoda_core::markup::drawio_label;
+    if !sheet.has_text_markup() {
+        return Ok(std::borrow::Cow::Borrowed(sheet));
+    }
+    let mut sheet = sheet.clone();
+    let valid = |syntax: Option<thinoda_core::markup::MarkupSyntax>| {
+        syntax.filter(|syntax| syntax.validate().is_ok())
+    };
+    for object in &mut sheet.canvas.objects {
+        let Some(syntax) = valid(object.label_syntax.take()) else {
+            continue;
+        };
+        if object.label_rich_text.is_some() {
+            continue;
+        }
+        let lowered = drawio_label(object.label(), syntax.profile);
+        let rich = (!lowered.formatting.is_empty()).then_some(lowered.formatting);
+        object
+            .set_label_with_rich_text(&lowered.text, rich)
+            .map_err(|error| invalid(&error))?;
+    }
+    for topic in sheet.topics.values_mut() {
+        let Some(syntax) = valid(topic.title_syntax.take()) else {
+            continue;
+        };
+        if !topic.inline_text.is_empty() {
+            continue;
+        }
+        let lowered = drawio_label(&topic.title, syntax.profile);
+        topic.title = lowered.text;
+        topic.inline_text = lowered.formatting;
+    }
+    for relationship in &mut sheet.relationships {
+        if let Some(syntax) = valid(relationship.title_syntax.take()) {
+            relationship.title = drawio_label(&relationship.title, syntax.profile).text;
+        }
+    }
+    for boundary in &mut sheet.boundaries {
+        if let (Some(syntax), Some(title)) =
+            (valid(boundary.title_syntax.take()), &mut boundary.title)
+        {
+            *title = drawio_label(title, syntax.profile).text;
+        }
+    }
+    Ok(std::borrow::Cow::Owned(sheet))
 }
 
 fn has_isolated_scene_containers(sheet: &Sheet) -> bool {

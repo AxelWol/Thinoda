@@ -2788,6 +2788,13 @@ impl Workbook {
         self.sheets.iter().any(Sheet::has_text_markup)
     }
 
+    /// Whether an imported draw.io page remembers `math="1"`.
+    pub fn has_drawio_page_math(&self) -> bool {
+        self.sheets
+            .iter()
+            .any(|sheet| sheet.drawio.as_ref().is_some_and(|page| page.math))
+    }
+
     /// Whether any sheet uses card baseline overrides.
     pub fn has_card_baseline_overrides(&self) -> bool {
         self.sheets.iter().any(Sheet::has_card_baseline_overrides)

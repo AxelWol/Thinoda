@@ -265,6 +265,10 @@ struct PreScan {
 /// intentionally conservative: no source marker disappears and no HTML or
 /// destination is executed.
 pub fn parse(source: &str, profile: MarkupProfile) -> MarkupDoc {
+    parse_with(source, profile, true)
+}
+
+fn parse_with(source: &str, profile: MarkupProfile, check_math: bool) -> MarkupDoc {
     if source.chars().count() > MAX_SOURCE_CHARS {
         return literal_doc(
             source,
@@ -415,12 +419,16 @@ pub fn parse(source: &str, profile: MarkupProfile) -> MarkupDoc {
                 );
             }
             Event::InlineMath(math) => {
-                if let Err(fallback) = append_math(&mut doc, source, &math, range, style, false) {
+                if let Err(fallback) =
+                    append_math(&mut doc, source, &math, range, style, false, check_math)
+                {
                     return fallback;
                 }
             }
             Event::DisplayMath(math) => {
-                if let Err(fallback) = append_math(&mut doc, source, &math, range, style, true) {
+                if let Err(fallback) =
+                    append_math(&mut doc, source, &math, range, style, true, check_math)
+                {
                     return fallback;
                 }
             }
@@ -543,8 +551,9 @@ fn append_math(
     range: Range<usize>,
     style: MarkupTextStyle,
     display: bool,
+    check: bool,
 ) -> Result<(), MarkupDoc> {
-    if let Err(error) = crate::equations::parse_markup(math) {
+    if check && let Err(error) = crate::equations::parse_markup(math) {
         let kind = if error == crate::equations::LIMIT_ERROR {
             DiagnosticKind::Limit
         } else if unsupported_math_command(math) {
@@ -805,15 +814,7 @@ pub fn convert_inline_text(text: &str, formatting: &crate::InlineText) -> (Strin
     let mut output = String::with_capacity(text.len() + 8);
     let mut cursor = 0usize;
     let mut line_start = true;
-    let push_plain = |output: &mut String, slice: &[char], line_start: &mut bool| {
-        for &character in slice {
-            if needs_escape(character, *line_start) {
-                output.push('\\');
-            }
-            output.push(character);
-            *line_start = character == '\n' || (*line_start && character == ' ');
-        }
-    };
+    let push_plain = escape_plain_into;
     for run in &formatting.runs {
         let start = (run.start as usize).min(chars.len());
         let end = (run.end as usize).min(chars.len());
@@ -873,11 +874,164 @@ pub fn convert_inline_text(text: &str, formatting: &crate::InlineText) -> (Strin
     (output, lossy)
 }
 
+/// A draw.io label lowered from markup (§11.1, D21).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawioLabel {
+    /// Visible text; math appears as `\(…\)` or `$$…$$` TeX source.
+    pub text: String,
+    /// Non-math emphasis, strike, code and link styling as inline runs.
+    pub formatting: crate::InlineText,
+    /// Whether the label contains a math segment.
+    pub has_math: bool,
+    /// Whether a non-math part would be read as a draw.io math delimiter.
+    pub plain_has_delimiters: bool,
+}
+
+/// Whether `text` contains a sequence draw.io interprets on a `math=1` page:
+/// `$$`, `\(`, `\)` or an AsciiMath backtick.
+pub fn has_drawio_math_delimiters(text: &str) -> bool {
+    text.contains("$$") || text.contains("\\(") || text.contains("\\)") || text.contains('`')
+}
+
+/// Lowers a markup label to its draw.io form. Math outside the bounded
+/// Thinoda engine keeps its TeX, so draw.io's MathJax may still render it.
+pub fn drawio_label(source: &str, profile: MarkupProfile) -> DrawioLabel {
+    let mut doc = parse_with(source, profile, false);
+    let mut has_math = false;
+    let mut plain = String::new();
+    for run in &mut doc.runs {
+        if run.style.math {
+            has_math = true;
+            run.text = if run.style.display_math {
+                format!("$${}$$", run.text)
+            } else {
+                format!("\\({}\\)", run.text)
+            };
+            run.style.math = false;
+            run.style.display_math = false;
+            plain.push('\0');
+        } else {
+            plain.push_str(&run.text);
+        }
+    }
+    let plain_has_delimiters = has_drawio_math_delimiters(&plain);
+    let (text, formatting) = doc.styled_projection();
+    DrawioLabel {
+        text,
+        formatting,
+        has_math,
+        plain_has_delimiters,
+    }
+}
+
+/// Markup source recovered from a draw.io `math=1` label (§11.1).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DrawioMathImport {
+    /// Markup source when the label holds at least one LaTeX segment. Text
+    /// outside math is escaped so it keeps its literal meaning.
+    pub source: Option<String>,
+    /// The label uses backtick AsciiMath, which stays literal (D6).
+    pub ascii_math: bool,
+    /// A LaTeX segment is outside the bounded equation subset and stays
+    /// literal text with its delimiters.
+    pub unsupported_tex: bool,
+}
+
+/// Maps `$$…$$` to display math and `\(…\)` to inline math, escaping the
+/// surrounding text. Segments that cannot be expressed (empty, multi-line,
+/// containing `$` or outside the equation subset) stay literal text.
+pub fn from_drawio_math_label(text: &str) -> DrawioMathImport {
+    let mut output = String::with_capacity(text.len() + 8);
+    let mut line_start = true;
+    let mut has_latex = false;
+    let mut ascii_math = false;
+    let mut unsupported_tex = false;
+    let mut rest = text;
+    let push_plain = |output: &mut String, plain: &str, line_start: &mut bool| {
+        let chars: Vec<char> = plain.chars().collect();
+        escape_plain_into(output, &chars, line_start);
+    };
+    while !rest.is_empty() {
+        let next = [("$$", "$$", true), ("\\(", "\\)", false)]
+            .into_iter()
+            .filter_map(|(open, close, display)| {
+                let start = rest.find(open)?;
+                let body = &rest[start + open.len()..];
+                let end = body.find(close)?;
+                Some((start, open.len(), &body[..end], close.len(), display))
+            })
+            .min_by_key(|candidate| candidate.0);
+        let Some((start, open_len, math, close_len, display)) = next else {
+            break;
+        };
+        let trimmed = math.trim();
+        let expressible = !trimmed.is_empty() && !trimmed.contains(['$', '\n', '\r']);
+        let supported = expressible && crate::equations::parse_markup(trimmed).is_ok();
+        unsupported_tex |= expressible && !supported;
+        push_plain(&mut output, &rest[..start], &mut line_start);
+        let consumed = start + open_len + math.len() + close_len;
+        if supported {
+            has_latex = true;
+            let delimiter = if display { "$$" } else { "$" };
+            output.push_str(delimiter);
+            output.push_str(trimmed);
+            output.push_str(delimiter);
+            line_start = false;
+        } else {
+            push_plain(&mut output, &rest[start..consumed], &mut line_start);
+        }
+        rest = &rest[consumed..];
+    }
+    ascii_math |= text
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .zip(text.split('`').skip(2))
+        .any(|(inner, _)| !inner.trim().is_empty());
+    push_plain(&mut output, rest, &mut line_start);
+    DrawioMathImport {
+        source: has_latex.then_some(output),
+        ascii_math,
+        unsupported_tex,
+    }
+}
+
+/// Appends `chars` as literal Markdown text. Only ASCII punctuation is
+/// backslash-escapable, so an ordered-list marker keeps its digits and
+/// escapes the following `.` or `)`.
+fn escape_plain_into(output: &mut String, chars: &[char], line_start: &mut bool) {
+    let mut index = 0;
+    while index < chars.len() {
+        let character = chars[index];
+        if *line_start && character.is_ascii_digit() {
+            let digits = chars[index..]
+                .iter()
+                .take_while(|c| c.is_ascii_digit())
+                .count();
+            output.extend(&chars[index..index + digits]);
+            index += digits;
+            if let Some(&marker @ ('.' | ')')) = chars.get(index) {
+                output.push('\\');
+                output.push(marker);
+                index += 1;
+            }
+            *line_start = false;
+            continue;
+        }
+        if needs_escape(character, *line_start) {
+            output.push('\\');
+        }
+        output.push(character);
+        *line_start = character == '\n' || (*line_start && character == ' ');
+        index += 1;
+    }
+}
+
 fn needs_escape(character: char, line_start: bool) -> bool {
     matches!(
         character,
         '\\' | '*' | '_' | '~' | '`' | '$' | '[' | ']' | '<' | '>' | '!' | '|'
-    ) || (line_start && matches!(character, '#' | '-' | '+' | '=' | '0'..='9'))
+    ) || (line_start && matches!(character, '#' | '-' | '+' | '='))
 }
 
 #[cfg(test)]
@@ -931,6 +1085,93 @@ mod tests {
         assert_eq!(styled(|s| s.font_family.is_some()), "e");
         assert!(styled(|s| s.italic == Some(true)).starts_with('c'));
         assert!(styled(|s| s.italic == Some(true)).contains("a+b"));
+    }
+
+    #[test]
+    fn drawio_math_labels_map_to_markup_and_back() {
+        let import = from_drawio_math_label("Area *x* = \\(r^{2}\\) and $$\\frac{a}{b}$$ costs $5");
+        let source = import.source.unwrap();
+        assert!(!import.ascii_math);
+        let doc = parse(&source, MarkupProfile::Label);
+        assert!(!doc.literal_fallback, "{source} {:?}", doc.diagnostics);
+        assert_eq!(doc.runs.iter().filter(|run| run.style.math).count(), 2);
+        assert!(doc.visible_text().starts_with("Area *x* = "), "{source}");
+        assert!(doc.visible_text().ends_with(" costs $5"), "{source}");
+        let lowered = drawio_label(&source, MarkupProfile::Label);
+        assert_eq!(
+            lowered.text,
+            "Area *x* = \\(r^{2}\\) and $$\\frac{a}{b}$$ costs $5"
+        );
+        assert!(lowered.has_math && !lowered.plain_has_delimiters);
+        assert!(
+            lowered.formatting.runs.is_empty(),
+            "{:?}",
+            lowered.formatting
+        );
+        assert_eq!(
+            from_drawio_math_label(&lowered.text).source.as_deref(),
+            Some(source.as_str())
+        );
+    }
+
+    #[test]
+    fn drawio_math_import_keeps_ascii_math_unsupported_tex_and_plain_text() {
+        assert_eq!(
+            from_drawio_math_label("$5 and $6"),
+            DrawioMathImport::default()
+        );
+        let ascii = from_drawio_math_label("`sum_(i=1)^n i`");
+        assert!(ascii.ascii_math && ascii.source.is_none());
+        let unsupported = from_drawio_math_label("\\(\\alpha\\)");
+        assert!(unsupported.unsupported_tex && unsupported.source.is_none());
+        let mixed = from_drawio_math_label("\\(\\alpha\\) and \\(x\\)");
+        assert!(mixed.unsupported_tex);
+        let mixed = mixed.source.unwrap();
+        let doc = parse(&mixed, MarkupProfile::Label);
+        assert_eq!(doc.visible_text(), "\\(\\alpha\\) and x");
+        assert_eq!(
+            drawio_label(&mixed, MarkupProfile::Label).text,
+            "\\(\\alpha\\) and \\(x\\)"
+        );
+        // Hand-written TeX outside the subset still reaches draw.io's MathJax.
+        let doc = parse("$\\alpha$", MarkupProfile::Label);
+        assert!(
+            doc.diagnostics
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::MathUnsupportedCommand)
+        );
+        assert_eq!(
+            drawio_label("$\\alpha$", MarkupProfile::Label).text,
+            "\\(\\alpha\\)"
+        );
+        let multi = from_drawio_math_label("\\(a\nb\\) and \\(c\\)")
+            .source
+            .unwrap();
+        assert_eq!(
+            parse(&multi, MarkupProfile::Label)
+                .runs
+                .iter()
+                .filter(|r| r.style.math)
+                .count(),
+            1
+        );
+        assert!(drawio_label("a \\$\\$ b", MarkupProfile::Label).plain_has_delimiters);
+    }
+
+    #[test]
+    fn drawio_math_import_escaping_preserves_visible_text() {
+        for plain in [
+            "# h",
+            "1. x",
+            "- y",
+            "a_b*c*[d](e) <f> `g`",
+            "\\\\ ~~s~~ | !",
+        ] {
+            let label = format!("{plain} \\(x\\)");
+            let source = from_drawio_math_label(&label).source.unwrap();
+            let doc = parse(&source, MarkupProfile::Label);
+            assert_eq!(doc.visible_text(), format!("{plain} x"), "{source}");
+        }
     }
 
     #[test]

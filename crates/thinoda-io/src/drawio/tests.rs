@@ -14962,3 +14962,221 @@ fn native_tables_export_to_drawio_and_back() {
     assert_eq!(round_trip.canvas.object(id).unwrap().rect, frame);
     assert!(thinoda_core::scene_table::table_header(&round_trip.canvas, id).is_none());
 }
+fn math_page(math: &str, cells: &str) -> String {
+    format!(
+        "<mxfile><diagram name=\"P\"><mxGraphModel math=\"{math}\"><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>{cells}</root></mxGraphModel></diagram></mxfile>"
+    )
+}
+
+fn math_cell(id: &str, value: &str, style: &str, y: u32) -> String {
+    format!(
+        "<mxCell id=\"{id}\" value=\"{value}\" style=\"{style}\" vertex=\"1\" parent=\"1\"><mxGeometry x=\"10\" y=\"{y}\" width=\"120\" height=\"40\" as=\"geometry\"/></mxCell>"
+    )
+}
+
+fn labelled<'a>(sheet: &'a Sheet, text: &str) -> &'a CanvasObject {
+    sheet
+        .canvas
+        .objects
+        .iter()
+        .find(|object| object.label() == text)
+        .unwrap_or_else(|| {
+            let labels: Vec<_> = sheet.canvas.objects.iter().map(|o| o.label()).collect();
+            panic!("no label {text:?} in {labels:?}")
+        })
+}
+
+#[test]
+fn drawio_math_page_imports_latex_as_markup_math() {
+    let cells = [
+        math_cell("a", "$$x^{2}$$", "rounded=0;", 0),
+        math_cell("b", "Area \\(r^{2}\\)", "rounded=0;", 60),
+        math_cell("c", "plain label", "rounded=0;", 120),
+        math_cell("d", "costs $5", "rounded=0;", 180),
+        math_cell("e", "&#36;&#36;y_{i}&#36;&#36;", "rounded=0;", 240),
+    ]
+    .concat();
+    let report = load(&math_page("1", &cells));
+    assert!(
+        report
+            .warnings
+            .contains(&ImportWarning::DrawioMathConverted),
+        "{:?}",
+        report.warnings
+    );
+    assert!(
+        !report
+            .warnings
+            .contains(&ImportWarning::DrawioMathKeptLiteral)
+    );
+    let sheet = &report.workbook.sheets[0];
+    assert!(sheet.drawio.as_ref().unwrap().math);
+    let syntax = Some(thinoda_core::markup::MarkupSyntax::gfm(
+        thinoda_core::markup::MarkupProfile::Label,
+    ));
+    assert_eq!(labelled(sheet, "$$x^{2}$$").label_syntax, syntax);
+    assert_eq!(labelled(sheet, "Area $r^{2}$").label_syntax, syntax);
+    assert_eq!(labelled(sheet, "$$y_{i}$$").label_syntax, syntax);
+    assert_eq!(labelled(sheet, "plain label").label_syntax, None);
+    assert_eq!(labelled(sheet, "costs $5").label_syntax, None);
+    assert_eq!(
+        crate::drawio_math_labels(&report.workbook, 8).len(),
+        3,
+        "{:?}",
+        crate::drawio_math_labels(&report.workbook, 8)
+    );
+    assert_eq!(crate::required_native_version(&report.workbook), 58);
+}
+
+#[test]
+fn drawio_math_keeps_ascii_math_unsupported_tex_and_rich_labels_literal() {
+    let cells = [
+        math_cell("a", "`x^2`", "rounded=0;", 0),
+        math_cell("b", "$$\\alpha$$", "rounded=0;", 60),
+        math_cell(
+            "c",
+            "&lt;b&gt;Bold&lt;/b&gt; \\(x^{2}\\)",
+            "rounded=0;html=1;",
+            120,
+        ),
+    ]
+    .concat();
+    let report = load(&math_page("1", &cells));
+    assert!(
+        report
+            .warnings
+            .contains(&ImportWarning::DrawioMathKeptLiteral),
+        "{:?}",
+        report.warnings
+    );
+    assert!(
+        !report
+            .warnings
+            .contains(&ImportWarning::DrawioMathConverted)
+    );
+    let sheet = &report.workbook.sheets[0];
+    assert!(
+        sheet
+            .canvas
+            .objects
+            .iter()
+            .all(|o| o.label_syntax.is_none())
+    );
+    labelled(sheet, "`x^2`");
+    labelled(sheet, "$$\\alpha$$");
+}
+
+#[test]
+fn drawio_math_zero_never_interprets_delimiters() {
+    let cells = [
+        math_cell("a", "$$x^{2}$$", "rounded=0;", 0),
+        math_cell("b", "\\(y\\)", "rounded=0;", 60),
+    ]
+    .concat();
+    let sheet = clean(&math_page("0", &cells));
+    assert!(sheet.drawio.as_ref().is_none_or(|page| !page.math));
+    assert!(
+        sheet
+            .canvas
+            .objects
+            .iter()
+            .all(|o| o.label_syntax.is_none())
+    );
+    labelled(&sheet, "$$x^{2}$$");
+}
+
+#[test]
+fn drawio_math_flag_is_per_page() {
+    let xml = format!(
+        "<mxfile><diagram name=\"A\"><mxGraphModel math=\"1\"><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>{}</root></mxGraphModel></diagram><diagram name=\"B\"><mxGraphModel><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>{}</root></mxGraphModel></diagram></mxfile>",
+        math_cell("a", "$$x^{2}$$", "rounded=0;", 0),
+        math_cell("a", "$$x^{2}$$", "rounded=0;", 0),
+    );
+    let report = load(&xml);
+    let [a, b] = &report.workbook.sheets[..] else {
+        panic!("two pages expected")
+    };
+    assert!(labelled(a, "$$x^{2}$$").label_syntax.is_some());
+    assert!(labelled(b, "$$x^{2}$$").label_syntax.is_none());
+    assert!(a.drawio.as_ref().unwrap().math);
+    assert!(b.drawio.as_ref().is_none_or(|page| !page.math));
+}
+
+#[test]
+fn drawio_math_page_round_trips_idempotently() {
+    let cells = [
+        math_cell("a", "$$x^{2}$$", "rounded=0;", 0),
+        math_cell("b", "Area \\(r^{2}\\)", "rounded=0;", 60),
+        math_cell("c", "`x^2`", "rounded=0;", 120),
+    ]
+    .concat();
+    let first = load(&math_page("1", &cells)).workbook;
+    let bytes = export(&first).unwrap();
+    let xml = std::str::from_utf8(&bytes).unwrap();
+    assert!(xml.contains("math=\"1\""), "{xml}");
+    let second = load(xml).workbook;
+    let summary = |book: &Workbook| -> Vec<_> {
+        book.sheets[0]
+            .canvas
+            .objects
+            .iter()
+            .map(|o| (o.label().to_owned(), o.label_syntax.is_some()))
+            .collect()
+    };
+    assert_eq!(summary(&first), summary(&second));
+    assert!(second.sheets[0].drawio.as_ref().unwrap().math);
+}
+
+#[test]
+fn drawio_export_applies_d21_math_page_policy() {
+    use thinoda_core::markup::{MarkupProfile, MarkupSyntax};
+    let has_loss = |book: &Workbook| {
+        export_losses(book, Format::DrawIo, &ExportOptions::default())
+            .iter()
+            .any(|loss| matches!(loss, ExportLoss::DrawioMathLiteral(_)))
+    };
+    let mut sheet = Sheet::new("Board", "Root");
+    let mut object = CanvasObject::shape(ShapeKind::Rectangle, rect(0.0, 0.0, 120.0, 40.0));
+    object.set_label_with_rich_text("$x_{i}$", None).unwrap();
+    object.label_syntax = Some(MarkupSyntax::gfm(MarkupProfile::Label));
+    sheet.add_canvas_object(object).unwrap();
+    let book = Workbook::new(sheet.clone());
+    assert!(!has_loss(&book));
+    let bytes = export(&book).unwrap();
+    let xml = std::str::from_utf8(&bytes).unwrap();
+    assert!(xml.contains("math=\"1\""), "{xml}");
+    let imported = load(xml).workbook;
+    assert!(
+        labelled(&imported.sheets[0], "$x_{i}$")
+            .label_syntax
+            .is_some()
+    );
+
+    let mut plain = CanvasObject::shape(ShapeKind::Rectangle, rect(200.0, 0.0, 120.0, 40.0));
+    plain
+        .set_label_with_rich_text("price $$ list", None)
+        .unwrap();
+    sheet.add_canvas_object(plain).unwrap();
+    let book = Workbook::new(sheet);
+    assert!(
+        export_losses(&book, Format::DrawIo, &ExportOptions::default())
+            .contains(&ExportLoss::DrawioMathLiteral(1)),
+        "{:?}",
+        export_losses(&book, Format::DrawIo, &ExportOptions::default())
+    );
+    let bytes = export(&book).unwrap();
+    let xml = std::str::from_utf8(&bytes).unwrap();
+    assert!(xml.contains("math=\"0\""), "{xml}");
+    assert!(xml.contains("\\(x_{i}\\)"), "{xml}");
+}
+
+#[test]
+fn drawio_math_flag_survives_native_save() {
+    let report = load(&math_page(
+        "1",
+        &math_cell("a", "$$x^{2}$$", "rounded=0;", 0),
+    ));
+    let bytes = export_bytes(&report.workbook, Format::Thinoda, &ExportOptions::default()).unwrap();
+    let loaded = crate::import_bytes(Format::Thinoda, &bytes).unwrap();
+    assert!(loaded.sheets[0].drawio.as_ref().unwrap().math);
+}

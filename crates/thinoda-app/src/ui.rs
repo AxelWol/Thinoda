@@ -9901,6 +9901,17 @@ impl ThinodaApp {
                     message.push_str(&format!("\n- {}", preview_text(label)));
                 }
             }
+            let math = thinoda_io::drawio_math_labels(document.doc.workbook(), 8);
+            if !math.is_empty() {
+                message.push_str(&format!("\n\n{}:", t("draw.io math labels (up to 8)")));
+                for (page, label) in math {
+                    message.push_str(&format!(
+                        "\n- {}: {}",
+                        preview_text(&page),
+                        preview_text(&label)
+                    ));
+                }
+            }
             message.push_str(&format!("\n\n{}:", t("Conversion warnings")));
             for warning in warnings {
                 message.push_str("\n- ");

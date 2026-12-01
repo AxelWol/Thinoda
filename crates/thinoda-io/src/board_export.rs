@@ -40,10 +40,11 @@ pub const NATIVE_FORMAT_VERSION: u64 = 58;
 /// primary connector-label formatting, 51 additional connector-label formatting,
 /// and 52 card text baseline overrides, 53 draw.io document passthrough, and
 /// 54 draw.io zone source IDs, 55 draw.io topic source IDs, and
-/// 56 draw.io group source IDs and 58 source-owned markup syntax metadata.
+/// 56 draw.io group source IDs and 58 source-owned markup syntax metadata
+/// (including the remembered draw.io page math flag).
 /// Workbooks without newer content keep their previous format version.
 pub fn required_native_version(book: &Workbook) -> u64 {
-    if book.has_text_markup() {
+    if book.has_text_markup() || book.has_drawio_page_math() {
         58
     } else if book.has_drawio_group_source_ids() {
         56
@@ -317,6 +318,9 @@ pub enum ExportLoss {
     /// XMind's public projection contains markup source as plain title text;
     /// Thinoda metadata remains in the private workbook snapshot.
     MarkupExportedAsSource(usize),
+    /// draw.io math is diagram-wide; labels with math are written as literal
+    /// TeX with `math="0"` because a plain label holds `$$`, `\(` or a backtick.
+    DrawioMathLiteral(usize),
     /// Mind-map topics, branches and annotations are written as unlinked drawn
     /// shapes and lines: they no longer reflow or form a hierarchy.
     MapElementsFlattened(usize),
@@ -708,7 +712,9 @@ fn drawio_losses<'a>(sheets: impl IntoIterator<Item = &'a Sheet>) -> Vec<ExportL
     let mut grid_settings = 0;
     let mut background_appearance = 0;
     let mut card_appearance = 0;
+    let mut math_literal = 0;
     for sheet in sheets {
+        math_literal += crate::drawio::math_export_policy(sheet).1;
         sankey += usize::from(sheet.has_sankey());
         semantic += usize::from(sheet.has_semantic_model());
         let flow_nodes = thinoda_core::sankey::evaluate(sheet)
@@ -940,6 +946,7 @@ fn drawio_losses<'a>(sheets: impl IntoIterator<Item = &'a Sheet>) -> Vec<ExportL
         ),
         (ExportLoss::TopicDetailsDropped, details),
         (ExportLoss::SlidesDropped, slides),
+        (ExportLoss::DrawioMathLiteral, math_literal),
     ] {
         if count > 0 {
             out.push(loss(count));

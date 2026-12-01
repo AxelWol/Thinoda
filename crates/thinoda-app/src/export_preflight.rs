@@ -189,6 +189,10 @@ pub(crate) fn loss_lines(report: &LossReport, format: Format) -> Vec<String> {
                 ExportLoss::MarkupExportedAsSource(count) => {
                     (*count, "Markup formatting exported as literal source text")
                 }
+                ExportLoss::DrawioMathLiteral(count) => (
+                    *count,
+                    "Math written as LaTeX text because other draw.io labels contain math delimiters",
+                ),
                 ExportLoss::MapElementsFlattened(count) => {
                     (*count, "Mind-map topics and links flattened to shapes")
                 }
