@@ -2994,6 +2994,7 @@ impl ThinodaApp {
         allow_symbol_color_loss: bool,
         allow_note_format_loss: bool,
         allow_board_loss: bool,
+        visual: thinoda_io::VisualExportContext,
     ) {
         if let Some(doc) = self.doc()
             && let Err(error) = doc.ensure_no_pending_ink()
@@ -3026,7 +3027,6 @@ impl ThinodaApp {
             allow_symbol_color_loss,
             allow_note_format_loss,
         );
-        let visual = crate::visual_export::for_view(d.view.accent, d.view.dark);
         let res = thinoda_io::export_bytes_with_consent_and_visual_context(
             d.doc.workbook(),
             format,

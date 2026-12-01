@@ -706,6 +706,8 @@ pub struct Sheet {
     pub theme: ThemeSettings,
     #[serde(default)]
     pub scheduling: SchedulingData,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub data_tables: BTreeMap<crate::data_table::DataTableId, crate::data_table::DataTableRecord>,
     #[serde(
         default,
         skip_serializing_if = "crate::resources::ResourceStore::is_empty"
@@ -758,6 +760,7 @@ impl Sheet {
             structure: Structure::default(),
             theme: ThemeSettings::default(),
             scheduling: SchedulingData::default(),
+            data_tables: BTreeMap::new(),
             resources: Default::default(),
             root_mode: Default::default(),
             canvas: Default::default(),
@@ -895,6 +898,67 @@ impl Sheet {
         !self.canvas.scene.tables.is_empty()
     }
 
+    /// Whether this sheet owns any Smart Object data tables.
+    pub fn has_data_tables(&self) -> bool {
+        !self.data_tables.is_empty()
+    }
+
+    /// Applies a bounded table edit atomically while retaining unresolved stable-ID bindings.
+    pub fn edit_data_table(
+        &mut self,
+        id: crate::data_table::DataTableId,
+        edit: impl FnOnce(&mut crate::data_table::DataTable) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut candidate = self.clone();
+        let record = candidate
+            .data_tables
+            .get_mut(&id)
+            .ok_or_else(|| format!("data table {id} not found"))?;
+        let crate::data_table::DataTableRecord::Typed(table) = record else {
+            return Err(format!(
+                "data table {id} uses an unsupported schema and is read-only"
+            ));
+        };
+        let before = table.clone();
+        edit(table)?;
+        if *table != before && table.revision == before.revision {
+            table.revision = before
+                .revision
+                .checked_add(1)
+                .ok_or("data table revision is exhausted")?;
+        }
+        if table.revision < before.revision {
+            return Err("data table revision cannot decrease".into());
+        }
+        candidate.validate_data_tables()?;
+        *self = candidate;
+        Ok(())
+    }
+
+    pub fn smart_object_revision(
+        &self,
+        object_id: crate::board::CanvasObjectId,
+    ) -> Result<crate::smart_object::SmartObjectRevision, String> {
+        let object = self
+            .canvas
+            .object(object_id)
+            .ok_or_else(|| format!("canvas object {object_id} not found"))?;
+        let smart = object
+            .smart
+            .as_ref()
+            .ok_or_else(|| format!("canvas object {object_id} is not a Smart Object"))?;
+        let data_table_revision = match self.data_tables.get(&smart.table) {
+            Some(crate::data_table::DataTableRecord::Typed(table)) => Some(table.revision),
+            Some(crate::data_table::DataTableRecord::Opaque(_)) | None => None,
+        };
+        Ok(crate::smart_object::SmartObjectRevision {
+            object_edit_revision: smart.edit_revision,
+            data_table_revision,
+            definition_hash: smart.view.definition_hash.clone(),
+            options_hash: smart.options_hash()?,
+        })
+    }
+
     /// Whether the sheet needs draw.io segment-route-aware persistence.
     pub fn has_drawio_segment_routes(&self) -> bool {
         self.canvas.has_drawio_segment_routes()
@@ -927,6 +991,13 @@ impl Sheet {
 
     pub fn has_stencils(&self) -> bool {
         self.canvas.has_stencils()
+    }
+
+    pub fn has_smart_objects(&self) -> bool {
+        self.canvas
+            .objects
+            .iter()
+            .any(|object| object.smart.is_some())
     }
 
     pub fn has_drawio_passthrough(&self) -> bool {
@@ -1079,6 +1150,25 @@ impl Sheet {
                     .iter()
                     .flat_map(|model| model.relations.keys().map(|id| id.0)),
             )
+            .chain(self.data_tables.keys().map(|id| id.0))
+            .chain(self.data_tables.values().flat_map(|record| {
+                match record {
+                    crate::data_table::DataTableRecord::Typed(table) => table
+                        .columns
+                        .iter()
+                        .map(|column| column.id.0)
+                        .chain(table.rows.iter().map(|row| row.id.0))
+                        .collect::<Vec<_>>(),
+                    crate::data_table::DataTableRecord::Opaque(_) => Vec::new(),
+                }
+            }))
+            .chain(
+                self.canvas
+                    .objects
+                    .iter()
+                    .filter_map(|object| object.smart.as_ref())
+                    .flat_map(|smart| smart.bindings.values().flatten().map(|id| id.0)),
+            )
     }
 
     fn bump_next_id(&mut self) {
@@ -1120,6 +1210,18 @@ impl Sheet {
 
     pub fn alloc_zone_id(&mut self) -> ZoneId {
         ZoneId(self.alloc())
+    }
+
+    pub fn alloc_data_table_id(&mut self) -> crate::data_table::DataTableId {
+        crate::data_table::DataTableId(self.alloc())
+    }
+
+    pub fn alloc_data_column_id(&mut self) -> crate::data_table::ColumnId {
+        crate::data_table::ColumnId(self.alloc())
+    }
+
+    pub fn alloc_data_row_id(&mut self) -> crate::data_table::RowId {
+        crate::data_table::RowId(self.alloc())
     }
 
     pub fn alloc_semantic_entity_id(&mut self) -> crate::semantic::SemanticEntityId {
@@ -1621,6 +1723,7 @@ impl Sheet {
     }
 
     pub(crate) fn validate_resource_references(&self) -> Result<(), String> {
+        self.validate_data_tables()?;
         for topic in self.topics.values() {
             if let Some(attachment) = &topic.attachment {
                 attachment.validate(self)?;
@@ -1638,6 +1741,18 @@ impl Sheet {
             }
         }
         for object in &self.canvas.objects {
+            if let Some(smart) = &object.smart {
+                smart.validate()?;
+                if smart.view.package_resource.is_some() {
+                    self.resources.get(
+                        smart
+                            .view
+                            .package_resource
+                            .as_deref()
+                            .ok_or("missing smart view package resource")?,
+                    )?;
+                }
+            }
             if let Some(stencil) = &object.stencil {
                 stencil.validate()?;
                 if stencil.package_resource.is_some() {
@@ -1645,6 +1760,66 @@ impl Sheet {
                     stencil.hydrate_package(&self.resources)?;
                 }
             }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate_data_tables(&self) -> Result<(), String> {
+        if self.data_tables.len() > crate::smart_object::MAX_SMART_OBJECTS_PER_SHEET {
+            return Err(format!(
+                "sheet exceeds {} Smart Objects",
+                crate::smart_object::MAX_SMART_OBJECTS_PER_SHEET
+            ));
+        }
+        let mut column_ids = HashSet::new();
+        let mut row_ids = HashSet::new();
+        let mut table_owners = std::collections::BTreeMap::new();
+        for object in &self.canvas.objects {
+            if let Some(smart) = &object.smart {
+                if !self.data_tables.contains_key(&smart.table) {
+                    return Err(format!(
+                        "Smart Object {} references missing data table {}",
+                        object.id, smart.table
+                    ));
+                }
+                *table_owners.entry(smart.table).or_insert(0usize) += 1;
+            }
+        }
+        let mut total_bytes = 0usize;
+        for (id, record) in &self.data_tables {
+            record.validate()?;
+            if table_owners.get(id).copied() != Some(1) {
+                return Err(format!(
+                    "data table {id} must be referenced by exactly one Smart Object"
+                ));
+            }
+            if let crate::data_table::DataTableRecord::Typed(table) = record {
+                if table.id != *id {
+                    return Err(format!("data table map key does not match table ID {id}"));
+                }
+                for column in &table.columns {
+                    if !column_ids.insert(column.id) {
+                        return Err(format!("duplicate sheet column ID {}", column.id));
+                    }
+                }
+                for row in &table.rows {
+                    if !row_ids.insert(row.id) {
+                        return Err(format!("duplicate sheet row ID {}", row.id));
+                    }
+                }
+            }
+            total_bytes = total_bytes.saturating_add(match record {
+                crate::data_table::DataTableRecord::Typed(table) => {
+                    serde_json::to_vec(table).map_or(usize::MAX, |bytes| bytes.len())
+                }
+                crate::data_table::DataTableRecord::Opaque(table) => table.raw.as_bytes().len(),
+            });
+        }
+        if total_bytes > crate::smart_object::MAX_SMART_DATA_BYTES_PER_SHEET {
+            return Err(format!(
+                "sheet Smart Object data exceeds {} bytes",
+                crate::smart_object::MAX_SMART_DATA_BYTES_PER_SHEET
+            ));
         }
         Ok(())
     }
@@ -2831,6 +3006,14 @@ impl Workbook {
 
     pub fn has_stencils(&self) -> bool {
         self.sheets.iter().any(Sheet::has_stencils)
+    }
+
+    pub fn has_data_tables(&self) -> bool {
+        self.sheets.iter().any(Sheet::has_data_tables)
+    }
+
+    pub fn has_smart_objects(&self) -> bool {
+        self.sheets.iter().any(Sheet::has_smart_objects)
     }
 
     pub fn has_drawio_passthrough(&self) -> bool {

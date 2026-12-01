@@ -162,6 +162,50 @@ fn approx_workbook_bytes(workbook: &Workbook) -> usize {
             .map_or(0, String::len)
 }
 
+fn update_smart_object_revisions(before: &Sheet, after: &mut Sheet) -> Result<(), String> {
+    for object in &mut after.canvas.objects {
+        if object.smart.is_none() {
+            continue;
+        }
+        let Some(previous) = before.canvas.object(object.id) else {
+            if let Some(smart) = &mut object.smart {
+                smart.edit_revision = 0;
+            }
+            continue;
+        };
+        let Some(previous_smart) = previous.smart.as_ref() else {
+            if let Some(smart) = &mut object.smart {
+                smart.edit_revision = 0;
+            }
+            continue;
+        };
+        let previous_revision = previous_smart.edit_revision;
+        let mut previous_state = previous.clone();
+        previous_state
+            .smart
+            .as_mut()
+            .expect("checked above")
+            .edit_revision = 0;
+        let mut current_state = object.clone();
+        current_state
+            .smart
+            .as_mut()
+            .expect("checked above")
+            .edit_revision = 0;
+        let revision = if current_state != previous_state {
+            previous_revision
+                .checked_add(1)
+                .ok_or("Smart Object edit revision is exhausted")?
+        } else {
+            previous_revision
+        };
+        if let Some(smart) = &mut object.smart {
+            smart.edit_revision = revision;
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Default)]
 struct HistoryAccounting {
     snapshot_bytes: usize,
@@ -255,6 +299,11 @@ pub fn approx_sheet_bytes(sheet: &Sheet) -> usize {
                 }
         })
         .sum();
+    let data_tables_bytes: usize = sheet
+        .data_tables
+        .values()
+        .map(|table| serde_json::to_vec(table).map_or(0, |bytes| bytes.len()))
+        .sum();
     let resource_metadata: usize = sheet
         .resources
         .entries
@@ -273,6 +322,7 @@ pub fn approx_sheet_bytes(sheet: &Sheet) -> usize {
         + sheet.theme.font_family.as_ref().map_or(0, String::len)
         + topics
         + objects
+        + data_tables_bytes
         + resource_metadata
         + sheet.floating.len() * size_of::<crate::model::TopicId>()
         + sheet.canvas.groups.len() * size_of::<crate::board::CanvasGroup>()
@@ -527,6 +577,12 @@ impl Document {
         let before = self.workbook.sheets[index].clone();
         match f(&mut self.workbook.sheets[index]) {
             Ok(v) => {
+                if let Err(error) =
+                    update_smart_object_revisions(&before, &mut self.workbook.sheets[index])
+                {
+                    self.workbook.sheets[index] = before;
+                    return Err(EditError::Invalid(error));
+                }
                 if let Err(error) =
                     crate::scene_table::reconcile_content(&before, &mut self.workbook.sheets[index])
                 {
@@ -1086,6 +1142,18 @@ impl Document {
         };
         self.edit_sheet(label, |sheet| {
             sheet.add_canvas_object(object).map_err(EditError::Invalid)
+        })
+    }
+
+    pub fn add_smart_object(
+        &mut self,
+        object: CanvasObject,
+        table: crate::data_table::DataTable,
+    ) -> EditResult<CanvasObjectId> {
+        self.edit_sheet("Add Smart Object", |sheet| {
+            sheet
+                .add_smart_object(object, table)
+                .map_err(EditError::Invalid)
         })
     }
 

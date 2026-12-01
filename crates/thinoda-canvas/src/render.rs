@@ -75,6 +75,8 @@ pub struct PaintOptions<'a> {
     pub editing: Option<TopicId>,
     pub accent: Color32,
     pub dark: bool,
+    /// Locale used for Smart Object summaries and formatted values.
+    pub locale: Option<&'a str>,
     /// Topics dimmed by an active filter (`None` = no filter).
     pub filter: Option<&'a [TopicId]>,
     /// Additional source topics dimmed while a view-only drag preview is active.
@@ -1685,6 +1687,10 @@ fn paint_canvas_object(
     ink_tessellation: InkTessellationConfig,
 ) {
     let z = xf.zoom;
+    if object.smart.is_some() {
+        crate::smart_object::paint(painter, sheet, object, xf, opts);
+        return;
+    }
     let editing_primary = editing_board_label
         == Some(BoardLabelTarget {
             object: object.id,

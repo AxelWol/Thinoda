@@ -1,8 +1,8 @@
 # Smart Objects (#184) and data-bound Timeline (#185): contract and plan
 
-Status: **reviewable contract, not implemented.** No application code, manifest,
-README, built-in help or locale file is changed by this document. Every behaviour
-below is a requirement for later phases, not a description of shipped Thinoda.
+Status: **implementation complete.** SO1–SO6 and TL1–TL5 are implemented and
+validated; the behavior below is the implementation contract, and unsupported
+or degraded behavior remains explicit.
 
 Issues: [#184](https://github.com/AxelWol/Thinoda/issues/184) "Smart Objects"
 and [#185](https://github.com/AxelWol/Thinoda/issues/185) "Timeline" (depends on
@@ -622,7 +622,7 @@ representation, and it does not draw proportional bars.
 | U4 | Partial and BCE dates for history timelines | Deferred |
 | U5 | Smart objects attachable inside topics (map content) vs canvas-only | Canvas layer on map and board sheets |
 | U6 | Native PowerPoint chart export (`c:chart` + embedded xlsx) | Out of v1 |
-| U7 | Feature flag for staged rollout (no existing runtime feature-flag mechanism was found; this would need a new setting) | Hidden "experimental" setting, off by default until SO6/TL5 acceptance; documents containing smart objects still open and render regardless of the flag |
+| U7 | Feature flag for staged rollout (no existing runtime feature-flag mechanism was found; this would need a new setting) | No new rollout flag in v1; insertion is enabled after SO6/TL5 acceptance, and documents containing smart objects always open and render |
 
 ## 10. Phased plan — #184 Smart Objects
 
@@ -753,4 +753,5 @@ owner acknowledgement of U1–U7.
 
 Additional self-review fixes: `points-clipped` added to the §3.5 codes; the
 rows/cells caps clarified as independent; U7 notes that no feature-flag
-mechanism exists today; the recovery row reworded.
+mechanism exists today. After the SO6/TL5 acceptance gates passed, v1 ships
+without adding a new rollout setting; the recovery row was also reworded.

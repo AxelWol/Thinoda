@@ -51,13 +51,34 @@ pub struct SceneStructure {
 
 impl Sheet {
     pub(crate) fn commit_scene_canvas(&mut self, candidate: CanvasLayer) -> Result<(), String> {
-        let previous = std::mem::replace(&mut self.canvas, candidate);
-        let semantic_error = self
-            .semantic
-            .as_ref()
-            .and_then(|semantic| semantic.validate(self).err());
-        if let Some(error) = semantic_error {
-            self.canvas = previous;
+        let referenced_tables: std::collections::BTreeSet<_> = candidate
+            .objects
+            .iter()
+            .filter_map(|object| object.smart.as_ref().map(|smart| smart.table))
+            .collect();
+        let mut candidate_tables = self.data_tables.clone();
+        candidate_tables.retain(|id, _| referenced_tables.contains(id));
+        self.commit_scene_canvas_and_tables(candidate, candidate_tables)
+    }
+
+    pub(crate) fn commit_scene_canvas_and_tables(
+        &mut self,
+        candidate: CanvasLayer,
+        candidate_tables: std::collections::BTreeMap<
+            crate::data_table::DataTableId,
+            crate::data_table::DataTableRecord,
+        >,
+    ) -> Result<(), String> {
+        let previous_canvas = std::mem::replace(&mut self.canvas, candidate);
+        let previous_tables = std::mem::replace(&mut self.data_tables, candidate_tables);
+        let candidate_error = self.validate_data_tables().err().or_else(|| {
+            self.semantic
+                .as_ref()
+                .and_then(|semantic| semantic.validate(self).err())
+        });
+        if let Some(error) = candidate_error {
+            self.canvas = previous_canvas;
+            self.data_tables = previous_tables;
             return Err(error);
         }
         Ok(())

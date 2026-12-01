@@ -8,6 +8,7 @@ use crate::board::{
     BoardMember, CanvasGroupId, CanvasObjectId, CanvasObjectKind, Endpoint, MAX_CANVAS_OBJECTS,
     SheetRootMode,
 };
+use crate::data_table::{ColumnId, DataTableId, DataTableRecord, RowId};
 use crate::drawio_passthrough::DrawioCellPassthrough;
 use crate::geometry::{Rect, Vec2};
 use crate::layout::{ApproxMeasure, Layout, layout_sheet};
@@ -64,6 +65,7 @@ const RICH_LABELS_BOARD_PREFIX: &str = "THINODA-BOARD-CLIPBOARD-42\n";
 const RICH_CONNECTOR_LABELS_BOARD_PREFIX: &str = "THINODA-BOARD-CLIPBOARD-43\n";
 const RICH_EXTRA_CONNECTOR_LABELS_BOARD_PREFIX: &str = "THINODA-BOARD-CLIPBOARD-44\n";
 const CARD_BASELINE_BOARD_PREFIX: &str = "THINODA-BOARD-CLIPBOARD-45\n";
+const SMART_OBJECT_BOARD_PREFIX: &str = "THINODA-BOARD-CLIPBOARD-46\n";
 /// Maximum size of the serialized internal board payload, including its prefix.
 pub const MAX_BOARD_CLIPBOARD_BYTES: usize = 16 * 1024 * 1024;
 const MAX_BOARD_CLIPBOARD_TOPICS: usize = MAX_CANVAS_OBJECTS;
@@ -82,7 +84,9 @@ pub struct BoardClipboardPayload {
 
 impl BoardClipboardPayload {
     fn prefix(&self) -> &'static str {
-        if self.fragment.has_card_baseline_overrides() {
+        if self.fragment.has_smart_objects() {
+            SMART_OBJECT_BOARD_PREFIX
+        } else if self.fragment.has_card_baseline_overrides() {
             CARD_BASELINE_BOARD_PREFIX
         } else if self.fragment.has_rich_extra_connector_labels() {
             RICH_EXTRA_CONNECTOR_LABELS_BOARD_PREFIX
@@ -380,9 +384,14 @@ pub fn decode_board_payload(text: &str) -> Result<BoardClipboardPayload, String>
         return Err("board clipboard payload exceeds 16 MiB".into());
     }
     let (version, json) = text
-        .strip_prefix(CARD_BASELINE_BOARD_PREFIX)
-        .or_else(|| text.strip_prefix("THINODA-BOARD-CLIPBOARD-45\r\n"))
-        .map(|json| (45, json))
+        .strip_prefix(SMART_OBJECT_BOARD_PREFIX)
+        .or_else(|| text.strip_prefix("THINODA-BOARD-CLIPBOARD-46\r\n"))
+        .map(|json| (46, json))
+        .or_else(|| {
+            text.strip_prefix(CARD_BASELINE_BOARD_PREFIX)
+                .or_else(|| text.strip_prefix("THINODA-BOARD-CLIPBOARD-45\r\n"))
+                .map(|json| (45, json))
+        })
         .or_else(|| {
             text.strip_prefix(RICH_EXTRA_CONNECTOR_LABELS_BOARD_PREFIX)
                 .or_else(|| text.strip_prefix("THINODA-BOARD-CLIPBOARD-44\r\n"))
@@ -607,6 +616,9 @@ pub fn decode_board_payload(text: &str) -> Result<BoardClipboardPayload, String>
         .ok_or("clipboard does not contain a supported Thinoda board selection")?;
     let mut payload: BoardClipboardPayload =
         serde_json::from_str(json).map_err(|error| error.to_string())?;
+    if version < 46 && payload.fragment.has_smart_objects() {
+        return Err("Smart Objects require board clipboard version 46".into());
+    }
     if version < 45 && payload.fragment.has_card_baseline_overrides() {
         return Err("card baseline overrides require board clipboard version 45".into());
     }
@@ -1115,7 +1127,7 @@ fn copy_prepared_board_selection(
         }
     }
 
-    let copied_objects: Vec<_> = sheet
+    let mut copied_objects: Vec<_> = sheet
         .canvas
         .objects
         .iter()
@@ -1123,10 +1135,30 @@ fn copy_prepared_board_selection(
         .cloned()
         .collect();
     for object in &copied_objects {
-        if let Some(reference) = object
+        let Some(smart) = &object.smart else {
+            continue;
+        };
+        let record = sheet
+            .data_tables
+            .get(&smart.table)
+            .ok_or("Smart Object table is missing")?;
+        if matches!(record, DataTableRecord::Opaque(_)) {
+            return Err("unsupported Smart Object table schemas cannot be copied safely".into());
+        }
+        fragment.data_tables.insert(smart.table, record.clone());
+    }
+    for object in &copied_objects {
+        for reference in object
             .stencil
             .as_ref()
             .and_then(|stencil| stencil.package_resource.as_deref())
+            .into_iter()
+            .chain(
+                object
+                    .smart
+                    .as_ref()
+                    .and_then(|smart| smart.view.package_resource.as_deref()),
+            )
         {
             let resource = sheet.resources.get(reference)?;
             let id = reference
@@ -1137,6 +1169,26 @@ fn copy_prepared_board_selection(
                 .entries
                 .insert(id.to_owned(), resource.clone());
         }
+    }
+    for object in &mut copied_objects {
+        let Some(smart) = &mut object.smart else {
+            continue;
+        };
+        if smart.view.package_resource.is_some() {
+            continue;
+        }
+        let Some(definition) =
+            crate::smart_view::builtin_smart_view(&smart.view.package, &smart.view.definition)
+        else {
+            continue;
+        };
+        if definition.content_hash() != smart.view.definition_hash.to_ascii_lowercase() {
+            continue;
+        }
+        let bytes = serde_json::to_vec(definition).map_err(|error| error.to_string())?;
+        let resource =
+            crate::resources::Resource::new("smart-view.json", "application/json", bytes)?;
+        smart.view.package_resource = Some(fragment.resources.insert(resource)?);
     }
     let requires_detachment = copied_objects.iter().any(|object| {
         if let CanvasObjectKind::Connector(connector) = &object.kind {
@@ -1297,6 +1349,16 @@ fn plain_text(
     roots: &[TopicId],
     objects: &[crate::board::CanvasObject],
 ) -> Result<String, String> {
+    if roots.is_empty()
+        && let [object] = objects
+        && let Some(smart) = &object.smart
+    {
+        let Some(DataTableRecord::Typed(table)) = sheet.data_tables.get(&smart.table) else {
+            return Err("unsupported Smart Object table cannot be copied as plain text".into());
+        };
+        return Ok(data_table_to_tsv(table));
+    }
+
     fn append(text: &mut String, title: &str, depth: usize) -> Result<(), String> {
         if text
             .len()
@@ -1333,6 +1395,67 @@ fn plain_text(
         text = "[Board selection]\n".into();
     }
     Ok(text)
+}
+
+fn data_table_to_tsv(table: &crate::data_table::DataTable) -> String {
+    fn escape(value: &str) -> String {
+        if value
+            .chars()
+            .any(|character| matches!(character, '\t' | '\n' | '\r' | '"'))
+        {
+            format!("\"{}\"", value.replace('"', "\"\""))
+        } else {
+            value.to_owned()
+        }
+    }
+
+    fn cell_text(cell: &crate::data_table::Cell) -> String {
+        use crate::data_table::Cell;
+        match cell {
+            Cell::Empty => String::new(),
+            Cell::Text(value) | Cell::Link(value) => value.clone(),
+            Cell::Number(value) => value.to_string(),
+            Cell::Date(value) => value.to_string(),
+            Cell::DateTime(value) => {
+                let mut text = format!(
+                    "{}T{:02}:{:02}:{:02}",
+                    value.date, value.hour, value.minute, value.second
+                );
+                if let Some(offset) = value.offset_minutes {
+                    if value.unknown_offset {
+                        text.push_str("-00:00");
+                    } else if offset == 0 {
+                        text.push('Z');
+                    } else {
+                        let sign = if offset < 0 { '-' } else { '+' };
+                        let minutes = i32::from(offset).abs();
+                        text.push_str(&format!("{sign}{:02}:{:02}", minutes / 60, minutes % 60));
+                    }
+                }
+                text
+            }
+            Cell::Boolean(value) => value.to_string(),
+            Cell::Invalid { raw, .. } => raw.clone(),
+        }
+    }
+
+    let mut lines = Vec::with_capacity(table.rows.len() + 1);
+    lines.push(
+        table
+            .columns
+            .iter()
+            .map(|column| escape(&column.name))
+            .collect::<Vec<_>>()
+            .join("\t"),
+    );
+    lines.extend(table.rows.iter().map(|row| {
+        row.cells
+            .iter()
+            .map(|cell| escape(&cell_text(cell)))
+            .collect::<Vec<_>>()
+            .join("\t")
+    }));
+    lines.join("\n")
 }
 
 /// Pastes legacy subtrees or parsed OS text as floating roots.
@@ -1530,6 +1653,37 @@ pub fn paste_board_selection(
         .and_then(|n| n.checked_add(source.relationships.len()))
         .and_then(|n| n.checked_add(source.boundaries.len()))
         .and_then(|n| n.checked_add(source.summaries.len()))
+        .and_then(|n| n.checked_add(source.data_tables.len()))
+        .and_then(|n| {
+            source.data_tables.values().try_fold(n, |total, record| {
+                let DataTableRecord::Typed(table) = record else {
+                    return None;
+                };
+                total
+                    .checked_add(table.columns.len())?
+                    .checked_add(table.rows.len())
+            })
+        })
+        .and_then(|n| {
+            let columns: HashSet<_> = source
+                .data_tables
+                .values()
+                .filter_map(|record| match record {
+                    DataTableRecord::Typed(table) => Some(table.columns.iter().map(|c| c.id)),
+                    DataTableRecord::Opaque(_) => None,
+                })
+                .flatten()
+                .collect();
+            let unresolved: HashSet<_> = source
+                .canvas
+                .objects
+                .iter()
+                .filter_map(|object| object.smart.as_ref())
+                .flat_map(|smart| smart.bindings.values().flatten().copied())
+                .filter(|column| !columns.contains(column))
+                .collect();
+            n.checked_add(unresolved.len())
+        })
         .ok_or("board clipboard has too many IDs")?;
     // Reserve a consecutive range using the sheet's shared allocator. Avoid
     // source IDs too, even when pasting into a different, initially empty
@@ -1545,6 +1699,26 @@ pub fn paste_board_selection(
         .chain(source.relationships.iter().map(|item| item.id.0))
         .chain(source.boundaries.iter().map(|item| item.id.0))
         .chain(source.summaries.iter().map(|item| item.id.0))
+        .chain(source.data_tables.keys().map(|id| id.0))
+        .chain(source.data_tables.values().flat_map(|record| {
+            match record {
+                DataTableRecord::Typed(table) => table
+                    .columns
+                    .iter()
+                    .map(|column| column.id.0)
+                    .chain(table.rows.iter().map(|row| row.id.0))
+                    .collect::<Vec<_>>(),
+                DataTableRecord::Opaque(_) => Vec::new(),
+            }
+        }))
+        .chain(
+            source
+                .canvas
+                .objects
+                .iter()
+                .filter_map(|object| object.smart.as_ref())
+                .flat_map(|smart| smart.bindings.values().flatten().map(|id| id.0)),
+        )
         .max()
         .unwrap_or(0);
     let after_source = source_max
@@ -1563,6 +1737,26 @@ pub fn paste_board_selection(
         .chain(candidate.summaries.iter().map(|item| item.id.0))
         .chain(candidate.zones.iter().map(|item| item.id.0))
         .chain(candidate.presentation.slides.iter().map(|item| item.id.0))
+        .chain(candidate.data_tables.keys().map(|id| id.0))
+        .chain(candidate.data_tables.values().flat_map(|record| {
+            match record {
+                DataTableRecord::Typed(table) => table
+                    .columns
+                    .iter()
+                    .map(|column| column.id.0)
+                    .chain(table.rows.iter().map(|row| row.id.0))
+                    .collect::<Vec<_>>(),
+                DataTableRecord::Opaque(_) => Vec::new(),
+            }
+        }))
+        .chain(
+            candidate
+                .canvas
+                .objects
+                .iter()
+                .filter_map(|object| object.smart.as_ref())
+                .flat_map(|smart| smart.bindings.values().flatten().map(|id| id.0)),
+        )
         .any(|id| id >= u64::MAX - 1)
     {
         return Err("destination sheet exhausts available IDs".into());
@@ -1597,6 +1791,36 @@ pub fn paste_board_selection(
         .iter()
         .map(|group| (group.id, CanvasGroupId(fresh())))
         .collect();
+    let table_map: HashMap<_, _> = source
+        .data_tables
+        .keys()
+        .copied()
+        .map(|id| (id, DataTableId(fresh())))
+        .collect();
+    let mut column_map = HashMap::new();
+    let mut row_map = HashMap::new();
+    for record in source.data_tables.values() {
+        if let DataTableRecord::Typed(table) = record {
+            for column in &table.columns {
+                column_map.insert(column.id, ColumnId(fresh()));
+            }
+            for row in &table.rows {
+                row_map.insert(row.id, RowId(fresh()));
+            }
+        }
+    }
+    let bound_columns: HashSet<_> = source
+        .canvas
+        .objects
+        .iter()
+        .filter_map(|object| object.smart.as_ref())
+        .flat_map(|smart| smart.bindings.values().flatten().copied())
+        .collect();
+    for column in bound_columns {
+        column_map
+            .entry(column)
+            .or_insert_with(|| ColumnId(fresh()));
+    }
     let map_topic = |id: TopicId| {
         topic_map
             .get(&id)
@@ -1705,6 +1929,23 @@ pub fn paste_board_selection(
         summary.topic = map_topic(summary.topic)?;
         candidate.summaries.push(summary);
     }
+    for (old_id, record) in &source.data_tables {
+        let DataTableRecord::Typed(original) = record else {
+            return Err("unsupported Smart Object table schemas cannot be pasted safely".into());
+        };
+        let mut table = original.clone();
+        table.id = table_map[old_id];
+        for column in &mut table.columns {
+            column.id = column_map[&column.id];
+        }
+        for row in &mut table.rows {
+            row.id = row_map[&row.id];
+        }
+        table.validate()?;
+        candidate
+            .data_tables
+            .insert(table.id, DataTableRecord::Typed(table));
+    }
     debug_assert_eq!(next, end);
 
     for group in &source.canvas.groups {
@@ -1772,6 +2013,9 @@ pub fn paste_board_selection(
     for original in &source.canvas.objects {
         let mut object = original.clone();
         object.id = map_object(original.id)?;
+        if let Some(smart) = &mut object.smart {
+            smart.remap_ids(&table_map, &column_map)?;
+        }
         object.layer = object
             .layer
             .and_then(|layer| layer_map.get(&layer).copied());
