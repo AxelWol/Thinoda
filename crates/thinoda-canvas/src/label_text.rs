@@ -21,7 +21,10 @@ pub(crate) struct MarkupPaintStyle<'a> {
     pub align: TextAlign,
     pub bold: bool,
     pub italic: bool,
+    pub underline: bool,
     pub strike: bool,
+    pub rotation_degrees: f32,
+    pub pivot: Pos2,
 }
 
 /// Screen-space corners of a text-space rectangle.
@@ -202,6 +205,8 @@ pub(crate) fn paint_markup_layout(
     zoom: f32,
     style: &MarkupPaintStyle<'_>,
 ) {
+    let angle = style.rotation_degrees.to_radians();
+    let rotation = Rot2::from_angle(angle);
     for line in &layout.lines {
         let line_offset = match style.align {
             TextAlign::Left => 0.0,
@@ -227,7 +232,7 @@ pub(crate) fn paint_markup_layout(
                     ),
                     color: run_color,
                     italics: run.style.emphasis || style.italic,
-                    underline: if run.link.is_some() {
+                    underline: if run.link.is_some() || style.underline {
                         decoration
                     } else {
                         Stroke::NONE
@@ -241,16 +246,16 @@ pub(crate) fn paint_markup_layout(
                 },
             );
             let galley = painter.layout_job(job);
-            let position =
+            let unrotated =
                 origin + vec2(run.x + line_offset, run.baseline - galley.size().y * 0.8) * zoom;
+            let position = style.pivot + rotation * (unrotated - style.pivot);
             if run.style.strong || style.bold {
-                painter.add(TextShape::new(
-                    position + vec2(0.45 * zoom, 0.0),
-                    galley.clone(),
-                    run_color,
-                ));
+                painter.add(
+                    TextShape::new(position + vec2(0.45 * zoom, 0.0), galley.clone(), run_color)
+                        .with_angle(angle),
+                );
             }
-            painter.add(TextShape::new(position, galley, run_color));
+            painter.add(TextShape::new(position, galley, run_color).with_angle(angle));
         }
     }
 }
@@ -401,7 +406,10 @@ mod tests {
                     align: TextAlign::Left,
                     bold: false,
                     italic: false,
+                    underline: false,
                     strike: false,
+                    rotation_degrees: 0.0,
+                    pivot: Pos2::ZERO,
                 },
             );
         });

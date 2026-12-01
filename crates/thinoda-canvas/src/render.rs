@@ -1613,6 +1613,9 @@ fn paint_stencil_object(
     }
     let text_rect = thinoda_core::stencil_object::label_rect(object, render);
     let text_color = opacity_color(text_color, object.style.opacity);
+    if paint_markup_board_label(painter, object, label, text_rect, text_color, xf) {
+        return;
+    }
     if let Some(layout) = thinoda_core::label_style::layout(object, text_rect, label) {
         let default = thinoda_core::label_style::LabelStyle::default();
         let style = object.label_style.as_deref().unwrap_or(&default);
@@ -1638,12 +1641,83 @@ fn paint_stencil_object(
     painter.add(egui::epaint::TextShape::new(origin, galley, text_color).with_angle(angle));
 }
 
+/// Paints a bounded markup projection in the existing shape-label frame.
+/// Math is left literal until its vector equation painter is available.
+fn paint_markup_board_label(
+    painter: &Painter,
+    object: &CanvasObject,
+    label: &str,
+    base: thinoda_core::Rect,
+    color: Color32,
+    xf: Xf,
+) -> bool {
+    let Some(syntax) = object
+        .label_syntax
+        .as_ref()
+        .filter(|syntax| syntax.validate().is_ok())
+    else {
+        return false;
+    };
+    if object.label_rich_text.is_some() {
+        return false;
+    }
+    let parsed = thinoda_core::markup::parse(label, syntax.profile);
+    if parsed.runs.iter().any(|run| run.style.math) {
+        return false;
+    }
+    let default = thinoda_core::label_style::LabelStyle::default();
+    let style = object.label_style.as_deref().unwrap_or(&default);
+    if style.vertical {
+        return false;
+    }
+    let layout =
+        thinoda_core::label_style::layout_with(style, object.rect, object.rotation, base, label);
+    let zoom = xf.zoom;
+    let size = style.size() * zoom;
+    let markup_layout = parsed.shape(
+        &crate::measure::EguiMeasure::new(painter.ctx()),
+        size,
+        layout.frame.size.x * zoom,
+    );
+    let used_height = markup_layout.size.y / zoom.max(f32::EPSILON);
+    let y_offset = match style.vertical_align {
+        thinoda_core::label_style::LabelVAlign::Top => 0.0,
+        thinoda_core::label_style::LabelVAlign::Middle => {
+            ((layout.frame.size.y - used_height) / 2.0).max(0.0)
+        }
+        thinoda_core::label_style::LabelVAlign::Bottom => {
+            (layout.frame.size.y - used_height).max(0.0)
+        }
+    };
+    let origin = xf.pos(Vec2::new(layout.frame.min.x, layout.frame.min.y + y_offset));
+    crate::label_text::paint_markup_layout(
+        painter,
+        &markup_layout,
+        origin,
+        size,
+        color,
+        1.0,
+        &crate::label_text::MarkupPaintStyle {
+            font_family: style.font_family.as_deref(),
+            align: style.align,
+            bold: style.bold,
+            italic: style.italic,
+            underline: style.underline,
+            strike: style.strikethrough,
+            rotation_degrees: layout.rotation,
+            pivot: xf.pos(layout.pivot),
+        },
+    );
+    true
+}
+
 #[allow(clippy::too_many_arguments)]
 fn paint_connector_label(
     painter: &Painter,
     label: &str,
     anchor: thinoda_core::Vec2,
     rich: Option<&thinoda_core::InlineText>,
+    syntax: Option<&thinoda_core::MarkupSyntax>,
     flow: bool,
     text_color: Color32,
     backdrop: Color32,
@@ -1657,6 +1731,46 @@ fn paint_connector_label(
         return;
     }
     let z = xf.zoom;
+    if let Some(syntax) = syntax.filter(|syntax| syntax.validate().is_ok()) {
+        let parsed = thinoda_core::markup::parse(label, syntax.profile);
+        if !parsed.runs.iter().any(|run| run.style.math) {
+            let font_size = if flow {
+                12.0 * z
+            } else {
+                opts.label_font(z).size
+            };
+            let max_width = if flow { 200.0 * z } else { 16_384.0 };
+            let layout = parsed.shape(
+                &crate::measure::EguiMeasure::new(painter.ctx()),
+                font_size,
+                max_width,
+            );
+            let rect = Rect::from_center_size(
+                xf.pos(anchor),
+                egui::vec2(layout.size.x + 8.0 * z, layout.size.y + 4.0 * z),
+            );
+            painter.rect_filled(rect, CornerRadius::same((4.0 * z) as u8), backdrop);
+            crate::label_text::paint_markup_layout(
+                painter,
+                &layout,
+                rect.min + vec2(4.0, 2.0) * z,
+                font_size,
+                text_color,
+                1.0,
+                &crate::label_text::MarkupPaintStyle {
+                    font_family: None,
+                    align: TextAlign::Center,
+                    bold: false,
+                    italic: false,
+                    underline: false,
+                    strike: false,
+                    rotation_degrees: 0.0,
+                    pivot: rect.center(),
+                },
+            );
+            return;
+        }
+    }
     let galley = if flow {
         painter.layout(
             label.to_owned(),
@@ -1855,7 +1969,11 @@ fn paint_canvas_object(
                 );
                 let (text_color, _) = board_label_colors(sheet, &object.style, opts.dark);
                 let text_color = opacity_color(text_color, object.style.opacity);
-                if let Some(layout) = thinoda_core::label_style::layout(object, text_rect, label) {
+                if paint_markup_board_label(painter, object, label, text_rect, text_color, xf) {
+                    // The retained markup layout has already been painted.
+                } else if let Some(layout) =
+                    thinoda_core::label_style::layout(object, text_rect, label)
+                {
                     let default = thinoda_core::label_style::LabelStyle::default();
                     let style = object.label_style.as_deref().unwrap_or(&default);
                     crate::label_text::paint(
@@ -1972,6 +2090,7 @@ fn paint_canvas_object(
                     &label,
                     anchor,
                     object.label_rich_text.as_deref(),
+                    None,
                     true,
                     text_color,
                     backdrop,
@@ -1999,6 +2118,7 @@ fn paint_canvas_object(
                             &label.text,
                             anchor,
                             label.rich_text.as_deref(),
+                            None,
                             false,
                             text_color,
                             backdrop,
@@ -2130,6 +2250,7 @@ fn paint_canvas_object(
                         label_center.expect("a connector path has points"),
                         true,
                         object.label_rich_text.as_deref(),
+                        None,
                     ));
                 } else if !editing_primary
                     && (!connector.label.is_empty() || object.has_label_list())
@@ -2140,6 +2261,7 @@ fn paint_canvas_object(
                         anchor,
                         false,
                         object.label_rich_text.as_deref(),
+                        object.label_syntax.as_ref(),
                     ));
                 }
                 labels.extend(connector.extra_labels.iter().enumerate().filter_map(
@@ -2159,10 +2281,11 @@ fn paint_canvas_object(
                             anchor,
                             false,
                             label.rich_text.as_deref(),
+                            None,
                         ))
                     },
                 ));
-                for (label, anchor, flow, rich) in labels {
+                for (label, anchor, flow, rich, syntax) in labels {
                     let text_color = object
                         .style
                         .text_color
@@ -2180,6 +2303,7 @@ fn paint_canvas_object(
                         &label,
                         anchor,
                         rich,
+                        syntax,
                         flow,
                         text_color,
                         backdrop,
@@ -2626,7 +2750,10 @@ fn paint_topic(
                             align: st.align,
                             bold: st.bold,
                             italic: st.italic,
+                            underline: st.underline,
                             strike: st.strikethrough,
+                            rotation_degrees: 0.0,
+                            pivot: tr.center(),
                         },
                     );
                     true
@@ -3069,6 +3196,103 @@ fn dashed_rect(painter: &Painter, r: Rect, stroke: Stroke, dash: f32, gap: f32) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn markup_shape_label_paints_retained_runs_and_preserves_source() {
+        let mut sheet = Sheet::new("Markup labels", "");
+        sheet.root_mode = thinoda_core::SheetRootMode::Hidden;
+        let mut object = CanvasObject::shape(
+            ShapeKind::Rectangle,
+            thinoda_core::Rect::from_min_size(Vec2::ZERO, Vec2::new(220.0, 100.0)),
+        );
+        object.set_label("A **bold** label").unwrap();
+        object.label_syntax = Some(thinoda_core::MarkupSyntax::gfm(
+            thinoda_core::MarkupProfile::Label,
+        ));
+        let id = sheet.add_canvas_object(object).unwrap();
+        let layout = thinoda_core::layout_sheet(&sheet, &thinoda_core::ApproxMeasure, false);
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_pass(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
+                ..Default::default()
+            },
+            |ctx| {
+                paint_map(
+                    &ctx.layer_painter(egui::LayerId::background()),
+                    &sheet,
+                    &layout,
+                    Xf {
+                        origin: pos2(100.0, 100.0),
+                        zoom: 1.0,
+                    },
+                    &PaintOptions::default(),
+                );
+            },
+        );
+        output.textures_delta.clear();
+        let painted: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                Shape::Text(text) => Some(text.galley.job.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(painted.contains(&"bold"));
+        assert!(!painted.iter().any(|text| text.contains("**")));
+        assert_eq!(sheet.canvas.object(id).unwrap().label(), "A **bold** label");
+    }
+
+    #[test]
+    fn markup_connector_label_paints_retained_runs_and_preserves_source() {
+        use thinoda_core::board::{CanvasConnector, Endpoint};
+
+        let mut sheet = Sheet::new("Markup connectors", "");
+        sheet.root_mode = thinoda_core::SheetRootMode::Hidden;
+        let mut connector = CanvasConnector::new(
+            Endpoint::Point(Vec2::new(0.0, 0.0)),
+            Endpoint::Point(Vec2::new(200.0, 0.0)),
+        );
+        connector.label = "A **bold** label".into();
+        let mut object = CanvasObject::connector(connector);
+        object.label_syntax = Some(thinoda_core::MarkupSyntax::gfm(
+            thinoda_core::MarkupProfile::Label,
+        ));
+        let id = sheet.add_canvas_object(object).unwrap();
+        let layout = thinoda_core::layout_sheet(&sheet, &thinoda_core::ApproxMeasure, false);
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_pass(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
+                ..Default::default()
+            },
+            |ctx| {
+                paint_map(
+                    &ctx.layer_painter(egui::LayerId::background()),
+                    &sheet,
+                    &layout,
+                    Xf {
+                        origin: pos2(100.0, 100.0),
+                        zoom: 1.0,
+                    },
+                    &PaintOptions::default(),
+                );
+            },
+        );
+        output.textures_delta.clear();
+        let painted: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                Shape::Text(text) => Some(text.galley.job.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(painted.contains(&"bold"));
+        assert!(!painted.iter().any(|text| text.contains("**")));
+        assert_eq!(sheet.canvas.object(id).unwrap().label(), "A **bold** label");
+    }
 
     #[test]
     fn rich_connector_paints_primary_and_extra_runs_independently() {

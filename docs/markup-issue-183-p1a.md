@@ -99,9 +99,10 @@ without a second wrap pass; source containing math is conservatively painted as
 literal source until the equation painter exists. A focused core test proves
 that marked-up title geometry measures visible runs without rewriting source,
 and the canvas painter fixture covers retained-run painting. This does not yet
-cover board-object labels, SVG/PDF/PPTX visual export, math-glyph painting,
-overflow behavior, or the plan's full 4%/2 pt geometry tolerances. It is not
-general font parity.
+cover all board-object labels (shape labels and primary connector labels now
+paint retained runs; connector extra labels remain plain), SVG/PDF/PPTX visual
+export, math-glyph painting, overflow behavior, or the plan's full 4%/2 pt
+geometry tolerances. It is not general font parity.
 
 ## P4 persistence status
 
