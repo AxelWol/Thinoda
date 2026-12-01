@@ -281,7 +281,7 @@ works.
   - *Local:* the app's Documents folder is exposed in Files ("On My
     iPhone/iPad › Thinoda") via `UIFileSharingEnabled` and
     `LSSupportsOpeningDocumentsInPlace`.
-  - *iCloud:* an iCloud Documents ubiquity container (`iCloud.<bundle-id>`)
+  - *iCloud:* an iCloud Documents ubiquity container (`iCloud.io.github.axelwol.thinoda`)
     holds Thinoda's own iCloud Drive folder. In-place editing of files
     anywhere in iCloud Drive or Files works through the document picker with
     security-scoped bookmarks.
@@ -292,7 +292,7 @@ works.
     profile, and a signed-in iCloud test account on the QA devices. Simulator
     iCloud tests are *partial*; acceptance needs a device.
 - **Signing:** this needs an Apple Developer Program team, an App ID
-  (`dev.thinoda.app` or similar, G2), Apple Distribution certificate,
+  (`io.github.axelwol.thinoda`, decided, §12.1), Apple Distribution certificate,
   provisioning profiles and an App Store Connect API key. The existing macOS
   secrets (`MACOS_CERT_P12`, `APPLE_API_KEY_P8`, …, used by
   `.github/scripts/package_macos.py`) cover Developer ID, not iOS distribution.
@@ -387,7 +387,7 @@ gates A178/A179.
 
 | Phase | Needs (authorization) | Deliverable | Exit checks (evidence) |
 |---|---|---|---|
-| P0 | — | Owner answers recorded on the issues. Minimum OS, G3, G7 and G9 were decided on 2026-12-01 (§12). Still open: bundle ID and glue (G2), G6, G8 channel/devices | Answers recorded. G1 stays open until P1 ends |
+| P0 | — | Owner answers recorded on the issues. Minimum OS, G3, G7 and G9 were decided on 2026-12-01 (§12). The bundle ID (G2) was decided the same day. Still open: G2 glue language, G6, G8 channel/devices | Answers recorded. G1 stays open until P1 ends |
 | P1 | G2, G8 (a device and a team exist) | iOS arms in `build.rs`. rfd/arboard/print/menu/update/harness gated. Keyring `apple-native` enabled for iOS. A `thinoda-ios` staticlib, a minimal Xcode host (deployment target 26.0), and the `ios-check` job | On the simulator **and** one physical iPhone: launch, render a sample map, accept touch and soft-keyboard text. The window is attached to a scene with **nonzero safe areas**, and the iPhone Duo simulator resizes the window. A second-scene attach probe on the iPad simulator (input to P4c). The result decides **G1** |
 | P2 | G1 = continue, G4 | The objc2 bridge: document picker plus bookmarks, local Documents container exposed in Files, iCloud Documents ubiquity container with `NSFileCoordinator` and conflict UI, ASWebAuthenticationSession, `UIApplication.open`, plain-text UIPasteboard, Suspended autosave, reservedRegions, safe-area feed. The coverage report (§9) | Open/edit/save a file on device storage, in Thinoda's iCloud container and elsewhere in iCloud Drive. An iCloud conflict is surfaced, not silently resolved. Cross-app text copy/paste. Recovery tests R1/R2 (§11). Sign in to one provider |
 | P3 | — | Compact shell, bottom sheets, gestures, keyboard avoidance, fold- and occlusion-aware layout | Simulator UI tests for compact and Duo inner/outer/partially folded states. Gesture checks on one physical iPhone |
@@ -478,13 +478,13 @@ Each manual run is recorded as a dated entry in a device-acceptance table in
 | Gate | Question | Recommendation |
 |---|---|---|
 | G1 | *Evidence gate, decided at the end of P1.* Does eframe/egui-winit on iOS meet the P1 bar on device: launch, render, IME, touch, lifecycle, **scene attachment with nonzero safe areas, Duo resize**? If not, choose between a winit patch/upgrade, a custom winit+egui-wgpu runner, or stopping Track N. | Run the P1 spike. A patch or runner is acceptable. Stop if the soft keyboard/IME cannot be made usable |
-| G2 | Bundle ID, minimum iOS version, host glue language (objc2-only vs Swift), and `apple/` project location | **Min OS decided:** last two majors (§8). Open: `dev.thinoda.*`, objc2 first |
+| G2 | Bundle ID, minimum iOS version, host glue language (objc2-only vs Swift), and `apple/` project location | **Decided:** min OS is the last two majors (§8). Bundle ID is `io.github.axelwol.thinoda` (§12.1). Open: glue language (objc2 first) and project location |
 | G3 | Document model: app container plus Files exposure, or edit in place only | **Decided:** local device storage and iCloud (§8) |
 | G4 | Cloud OAuth redirect: custom scheme or universal link. Provider re-registration | Universal link where providers allow it |
 | G5 | Which AI/cloud/stencil features ship in an App Store build, plus privacy labels | HTTP providers opt-in. No CLI. Data-only stencils |
 | G6 | CI runner label and minutes budget for macOS jobs | `ios-check` on every PR. Simulator tests nightly + PR label |
 | G7 | Is iPad multi-scene part of #179 acceptance? | **Decided: yes** (§6.4, P4c) |
-| G8 | Distribution: TestFlight only, App Store, or both. Apple Developer account owner | **Partly decided:** owner account, environment `apple-ios-release` created (§8). Open: channel (TestFlight first recommended), bundle ID, test devices |
+| G8 | Distribution: TestFlight only, App Store, or both. Apple Developer account owner | **Partly decided:** owner account, environment `apple-ios-release` created (§8). Open: channel (TestFlight first recommended), test devices |
 | G9 | Is Track W (web-on-iOS device acceptance) an acceptable interim deliverable? | **Decided: yes** |
 
 ### 12.1 Recorded owner decisions (2026-12-01, @AxelWol)
@@ -496,9 +496,15 @@ Each manual run is recorded as a dated entry in a device-acceptance table in
    `apple-ios-release` (required reviewer, `main` and `v*` only). The owner
    adds the secret and variable values listed in §8.
 5. Track W counts as an interim deliverable.
+6. Bundle ID: `io.github.axelwol.thinoda`. This is the same identifier the
+   macOS app uses (`crates/thinoda-app/Cargo.toml:86`,
+   `.github/scripts/verify_macos_packages.py:164`).
+   - It is registered as an explicit iOS App ID with the iCloud capability.
+   - The iCloud container is `iCloud.io.github.axelwol.thinoda`.
+   - `IOS_BUNDLE_ID` in `apple-ios-release` holds this value.
 
-Still open: G1 (evidence, end of P1), G2 bundle ID and glue language, G4, G5,
-G6, and the G8 distribution channel and test devices.
+Still open: G1 (evidence, end of P1), G2 glue language and `apple/` project
+location, G4, G5, G6, and the G8 distribution channel and test devices.
 
 ## 13. Risks
 
