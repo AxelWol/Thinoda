@@ -17,6 +17,7 @@ struct Page {
 pub(crate) const BOARD_INK_GUIDE: &str = "Pen and Highlighter draw freehand. Adjust Ink color, Ink width and Opacity, or Eraser radius for erasing; settings are captured when each gesture begins.";
 pub(crate) const BOARD_TOOLS_GUIDE: &str = "Object eraser removes whole ink strokes; Pixel eraser removes parts of strokes. Lasso selects topics and objects. Image card opens a local PNG/JPEG picker.";
 pub(crate) const BOARD_DUPLICATION_GUIDE: &str = "On boards, Alt-drag or Alt+arrow duplicates movable items (Shift makes arrow steps larger). Ctrl+Alt+Left/Right rotates by 1° (Shift: 15°); use Command+Option on macOS. Locked items and groups cannot be duplicated by these gestures.";
+pub(crate) const BOARD_MATRIX_GUIDE: &str = "Edit > Arrange > Distribute as Matrix places two or more selected floating topics, cards, shapes or groups in a grid. Rows First keeps vertical order, Columns First keeps horizontal order and Auto makes a near-square grid. Move an item and distribute again to reassign it; locked items stay in place.";
 pub(crate) const BOARD_TOOLBAR_FALLBACK_GUIDE: &str =
     "If the selected-topic toolbar cannot fit, use the main menu or the topic's context menu.";
 
@@ -39,6 +40,7 @@ const PAGES: &[Page] = &[
             BOARD_INK_GUIDE,
             BOARD_TOOLS_GUIDE,
             BOARD_DUPLICATION_GUIDE,
+            BOARD_MATRIX_GUIDE,
             "Board > Hide central topic moves any central-topic content to a floating topic. Board > Show central topic shows the central topic again; floating topics stay separate. FIM sheets always show a central topic.",
             "Select a topic. Tab adds a child; Enter adds a sibling. Space or F2 edits its title. Escape cancels an edit or clears selection.",
             "Use the Style sidebar for topic appearance and the Map sidebar for layout and theme. Select a topic to see its current properties.",

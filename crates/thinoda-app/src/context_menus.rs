@@ -451,7 +451,7 @@ impl ThinodaApp {
 
     /// Floating topics use canvas alignment; board selections use board alignment.
     fn align_menu(&self, board: bool) -> CtxEntry {
-        let (mut align, mut distribute) = (Vec::new(), Vec::new());
+        let (mut align, mut distribute, mut matrix) = (Vec::new(), Vec::new(), Vec::new());
         for (action, label) in Self::arrangement_commands() {
             let Action::AlignFloating(arrangement) = action else {
                 continue;
@@ -461,7 +461,9 @@ impl ThinodaApp {
             } else {
                 Cmd::Canvas(Action::AlignFloating(arrangement))
             };
-            if matches!(
+            if arrangement.matrix_order().is_some() {
+                matrix.push(cmd(label, command));
+            } else if matches!(
                 arrangement,
                 FloatingArrangement::DistributeHorizontal | FloatingArrangement::DistributeVertical
             ) {
@@ -470,7 +472,7 @@ impl ThinodaApp {
                 align.push(cmd(label, command));
             }
         }
-        submenu("Align", grouped(vec![align, distribute]))
+        submenu("Align", grouped(vec![align, distribute, matrix]))
     }
 
     fn select_menu(&self) -> CtxEntry {
@@ -874,7 +876,7 @@ mod tests {
                     .iter()
                     .filter(|entry| matches!(entry, CtxEntry::Command { .. }))
                     .count(),
-                8
+                11
             );
         }
         for entries in [&topic, &board] {

@@ -2481,6 +2481,18 @@ impl ThinodaApp {
                 Action::AlignFloating(FloatingArrangement::DistributeVertical),
                 "Distribute Vertical Centers",
             ),
+            (
+                Action::AlignFloating(FloatingArrangement::DistributeMatrixRows),
+                "Distribute as Matrix (Rows First)",
+            ),
+            (
+                Action::AlignFloating(FloatingArrangement::DistributeMatrixColumns),
+                "Distribute as Matrix (Columns First)",
+            ),
+            (
+                Action::AlignFloating(FloatingArrangement::DistributeMatrixAuto),
+                "Distribute as Matrix (Auto)",
+            ),
         ]
     }
 
