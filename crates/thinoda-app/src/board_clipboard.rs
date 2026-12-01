@@ -290,6 +290,11 @@ impl ClipboardBridge {
         }
     }
 
+    #[cfg(target_os = "ios")]
+    pub(crate) fn headless() -> Self {
+        Self::default()
+    }
+
     #[cfg(all(test, not(any(target_arch = "wasm32", target_os = "ios"))))]
     fn with_fake(fake: std::rc::Rc<std::cell::RefCell<native::FakeClipboard>>) -> Self {
         Self {
