@@ -635,6 +635,86 @@ mod tests {
     }
 
     #[test]
+    fn markup_titles_are_searched_and_replaced_as_source_without_dropping_metadata() {
+        let mut sheet = Sheet::new("S", "[visible label](https://example.invalid/replace-me)");
+        let syntax = crate::markup::MarkupSyntax::gfm(crate::markup::MarkupProfile::Inline);
+        sheet.topic_mut(sheet.root).unwrap().title_syntax = Some(syntax.clone());
+
+        assert_eq!(
+            search_sheet(&sheet, 0, "replace-me", &SearchOptions::default()).len(),
+            1
+        );
+        let root = sheet.root;
+        assert_eq!(
+            replace_in_titles(
+                &mut sheet,
+                &[root],
+                "replace-me",
+                "new-target",
+                &SearchOptions::default(),
+            )
+            .unwrap(),
+            1
+        );
+        let topic = sheet.topic(sheet.root).unwrap();
+        assert_eq!(
+            topic.title,
+            "[visible label](https://example.invalid/new-target)"
+        );
+        assert_eq!(topic.title_syntax.as_ref(), Some(&syntax));
+    }
+
+    #[test]
+    fn markup_canvas_labels_are_searched_and_replaced_as_source() {
+        use crate::{CanvasObject, Rect, ShapeKind, Vec2};
+
+        let mut sheet = Sheet::new("Board", "");
+        let mut shape = CanvasObject::shape(
+            ShapeKind::Rectangle,
+            Rect::from_min_size(Vec2::ZERO, Vec2::new(120.0, 60.0)),
+        );
+        shape
+            .set_label("[visible](https://example.invalid/replace-me)")
+            .unwrap();
+        let syntax = crate::markup::MarkupSyntax::gfm(crate::markup::MarkupProfile::Label);
+        shape.label_syntax = Some(syntax.clone());
+        shape
+            .set_label("[visible](https://example.invalid/replace-me)")
+            .unwrap();
+        assert_eq!(shape.label_syntax.as_ref(), Some(&syntax));
+        let shape_id = sheet.add_canvas_object(shape).unwrap();
+
+        assert_eq!(
+            search_canvas(&sheet, 0, "replace-me", &SearchOptions::default())
+                .first()
+                .map(|hit| hit.object),
+            Some(shape_id)
+        );
+        assert_eq!(
+            replace_in_canvas(
+                &mut sheet,
+                &[shape_id],
+                "replace-me",
+                "new-target",
+                &SearchOptions::default(),
+            )
+            .unwrap(),
+            1
+        );
+        let object = sheet
+            .canvas
+            .objects
+            .iter()
+            .find(|object| object.id == shape_id)
+            .unwrap();
+        assert_eq!(
+            object.label(),
+            "[visible](https://example.invalid/new-target)"
+        );
+        assert_eq!(object.label_syntax.as_ref(), Some(&syntax));
+    }
+
+    #[test]
     fn formatted_notes_search_visible_markdown_text_without_link_destinations() {
         let mut sheet = s();
         let topic = sheet.children(sheet.root)[0];

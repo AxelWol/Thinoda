@@ -14,6 +14,51 @@ use crate::model::{
 use crate::theme::{Level, ResolvedStyle, level_of, resolve_style};
 use std::collections::HashMap;
 
+/// One source-preserving text run for markup shaping.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkupShapeRun {
+    pub text: String,
+    pub style: crate::markup::MarkupTextStyle,
+    pub link: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PositionedMarkupRun {
+    pub text: String,
+    pub style: crate::markup::MarkupTextStyle,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub baseline: f32,
+    pub link: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MarkupLine {
+    pub runs: Vec<PositionedMarkupRun>,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub baseline: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LinkHitRect {
+    pub destination: String,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MarkupLayout {
+    pub lines: Vec<MarkupLine>,
+    pub links: Vec<LinkHitRect>,
+    pub size: Vec2,
+}
+
 /// Text measuring backend (the GUI uses real font metrics, export uses [`ApproxMeasure`]).
 pub trait TextMeasure {
     /// Size of `text` wrapped at `max_width`.
@@ -28,6 +73,250 @@ pub trait TextMeasure {
     ) -> Vec2 {
         self.measure(text, font_size, bold, max_width)
     }
+
+    /// Styled-run measurement defaults to the legacy string API. Backends may
+    /// specialize monospace/math font choices without changing callers.
+    fn measure_markup_run(
+        &self,
+        text: &str,
+        font_size: f32,
+        style: crate::markup::MarkupTextStyle,
+        max_width: f32,
+    ) -> Vec2 {
+        if style.math {
+            let equation_size = font_size.clamp(8.0, 32.0);
+            if let Ok(layout) =
+                crate::equations::layout_markup(text, equation_size, |character, size| {
+                    let glyph = self.measure(&character.to_string(), size, false, max_width);
+                    (glyph.x, glyph.y)
+                })
+            {
+                let scale = font_size / equation_size;
+                return Vec2::new(layout.width * scale, layout.height * scale);
+            }
+        }
+        self.measure_with_family(
+            text,
+            font_size,
+            style.strong,
+            max_width,
+            style.code.then_some("monospace"),
+        )
+    }
+
+    /// Shapes mixed styled runs once. Painters consume the positioned result
+    /// and must not apply another line-wrapping pass.
+    fn shape_markup_runs(
+        &self,
+        runs: &[MarkupShapeRun],
+        font_size: f32,
+        max_width: f32,
+    ) -> MarkupLayout
+    where
+        Self: Sized,
+    {
+        shape_markup_runs(self, runs, font_size, max_width)
+    }
+}
+
+/// Shared greedy word shaper used by canvas and vector export backends.
+pub fn shape_markup_runs(
+    measure: &dyn TextMeasure,
+    runs: &[MarkupShapeRun],
+    font_size: f32,
+    max_width: f32,
+) -> MarkupLayout {
+    let max_width = if max_width.is_finite() {
+        max_width.clamp(font_size.max(1.0), 16_384.0)
+    } else {
+        16_384.0
+    };
+    if !font_size.is_finite() || font_size <= 0.0 {
+        return MarkupLayout::default();
+    }
+
+    let mut result = MarkupLayout::default();
+    let mut line_runs = Vec::new();
+    let mut line_width = 0.0_f32;
+    let mut line_height = font_size * ApproxMeasure::LINE_HEIGHT;
+    let mut y = 0.0_f32;
+
+    fn finish_line(
+        result: &mut MarkupLayout,
+        line_runs: &mut Vec<PositionedMarkupRun>,
+        line_width: &mut f32,
+        line_height: &mut f32,
+        y: &mut f32,
+        font_size: f32,
+    ) {
+        let height = (*line_height).max(font_size);
+        let baseline = *y + height * 0.8;
+        for run in line_runs.iter_mut() {
+            run.baseline = baseline;
+            if let Some(destination) = &run.link {
+                result.links.push(LinkHitRect {
+                    destination: destination.clone(),
+                    x: run.x,
+                    y: *y,
+                    width: run.width,
+                    height,
+                });
+            }
+        }
+        result.size.x = result.size.x.max(*line_width);
+        result.lines.push(MarkupLine {
+            runs: std::mem::take(line_runs),
+            y: *y,
+            width: *line_width,
+            height,
+            baseline,
+        });
+        *y += height;
+        *line_width = 0.0;
+        *line_height = font_size * ApproxMeasure::LINE_HEIGHT;
+    }
+
+    for run in runs {
+        if run.style.display_math && !line_runs.is_empty() {
+            finish_line(
+                &mut result,
+                &mut line_runs,
+                &mut line_width,
+                &mut line_height,
+                &mut y,
+                font_size,
+            );
+        }
+        let tokens = if run.style.math {
+            vec![run.text.as_str()]
+        } else {
+            markup_tokens(&run.text)
+        };
+        for token in tokens {
+            if token == "\n" {
+                finish_line(
+                    &mut result,
+                    &mut line_runs,
+                    &mut line_width,
+                    &mut line_height,
+                    &mut y,
+                    font_size,
+                );
+                continue;
+            }
+            let size = measure.measure_markup_run(token, font_size, run.style, max_width);
+            if token.chars().all(char::is_whitespace)
+                && line_runs.is_empty()
+                && !result.lines.is_empty()
+            {
+                continue;
+            }
+            if line_width > 0.0 && line_width + size.x > max_width {
+                finish_line(
+                    &mut result,
+                    &mut line_runs,
+                    &mut line_width,
+                    &mut line_height,
+                    &mut y,
+                    font_size,
+                );
+                if token.chars().all(char::is_whitespace) {
+                    continue;
+                }
+            }
+            if size.x > max_width && token.chars().count() > 1 {
+                for character in token.chars() {
+                    let fragment = character.to_string();
+                    let measured =
+                        measure.measure_markup_run(&fragment, font_size, run.style, max_width);
+                    if line_width > 0.0 && line_width + measured.x > max_width {
+                        finish_line(
+                            &mut result,
+                            &mut line_runs,
+                            &mut line_width,
+                            &mut line_height,
+                            &mut y,
+                            font_size,
+                        );
+                    }
+                    line_runs.push(PositionedMarkupRun {
+                        text: fragment,
+                        style: run.style,
+                        x: line_width,
+                        y,
+                        width: measured.x,
+                        height: measured.y,
+                        baseline: 0.0,
+                        link: run.link.clone(),
+                    });
+                    line_width += measured.x;
+                    line_height = line_height.max(measured.y);
+                }
+                continue;
+            }
+            line_runs.push(PositionedMarkupRun {
+                text: token.to_owned(),
+                style: run.style,
+                x: line_width,
+                y,
+                width: size.x,
+                height: size.y,
+                baseline: 0.0,
+                link: run.link.clone(),
+            });
+            line_width += size.x;
+            line_height = line_height.max(size.y);
+        }
+        if run.style.display_math && !line_runs.is_empty() {
+            finish_line(
+                &mut result,
+                &mut line_runs,
+                &mut line_width,
+                &mut line_height,
+                &mut y,
+                font_size,
+            );
+        }
+    }
+    if !line_runs.is_empty() || result.lines.is_empty() {
+        finish_line(
+            &mut result,
+            &mut line_runs,
+            &mut line_width,
+            &mut line_height,
+            &mut y,
+            font_size,
+        );
+    }
+    result.size.y = y;
+    result
+}
+
+fn markup_tokens(source: &str) -> Vec<&str> {
+    let mut tokens = Vec::new();
+    let mut start = 0usize;
+    let mut previous_whitespace = None;
+    for (index, character) in source.char_indices() {
+        if character == '\n' {
+            if start < index {
+                tokens.push(&source[start..index]);
+            }
+            tokens.push(&source[index..index + character.len_utf8()]);
+            start = index + character.len_utf8();
+            previous_whitespace = None;
+        } else {
+            let whitespace = character.is_whitespace();
+            if previous_whitespace.is_some_and(|previous| previous != whitespace) {
+                tokens.push(&source[start..index]);
+                start = index;
+            }
+            previous_whitespace = Some(whitespace);
+        }
+    }
+    if start < source.len() {
+        tokens.push(&source[start..]);
+    }
+    tokens
 }
 
 /// Font-independent approximation of text metrics.
@@ -842,13 +1131,21 @@ impl Engine<'_> {
         } else {
             t.title.as_str()
         };
-        let mut ts = self.measure.measure_with_family(
-            title,
-            fs,
-            style.bold,
-            max_w,
-            style.font_family.as_deref(),
-        );
+        let mut ts = if let Some(syntax) = t.title_syntax.as_ref()
+            && syntax.validate().is_ok()
+        {
+            crate::markup::parse(title, syntax.profile)
+                .shape(self.measure, fs, max_w)
+                .size
+        } else {
+            self.measure.measure_with_family(
+                title,
+                fs,
+                style.bold,
+                max_w,
+                style.font_family.as_deref(),
+            )
+        };
         if !t.inline_text.is_empty() {
             let rich = crate::label_style::measure_rich_text(title, &t.inline_text, fs, max_w);
             ts.x = ts.x.max(rich.x);
@@ -1533,6 +1830,71 @@ mod tests {
         assert!(lines.x <= 60.0 + 14.0);
         let multi = m.measure("a\nb", 14.0, false, 1000.0);
         assert_eq!(multi.y, 2.0 * 14.0 * ApproxMeasure::LINE_HEIGHT);
+    }
+
+    #[test]
+    fn markup_shaping_retains_styled_runs_baselines_and_link_hit_rectangles() {
+        let runs = [
+            MarkupShapeRun {
+                text: "bold linked words".to_owned(),
+                style: crate::markup::MarkupTextStyle {
+                    strong: true,
+                    ..Default::default()
+                },
+                link: Some("https://example.test".to_owned()),
+            },
+            MarkupShapeRun {
+                text: "\nlast".to_owned(),
+                style: crate::markup::MarkupTextStyle::default(),
+                link: None,
+            },
+        ];
+        let shaped = ApproxMeasure.shape_markup_runs(&runs, 14.0, 60.0);
+        assert!(shaped.lines.len() >= 3);
+        assert!(shaped.size.x <= 60.0);
+        assert!(shaped.size.y > 0.0);
+        assert!(shaped.lines.iter().all(|line| {
+            line.baseline >= line.y
+                && line.baseline <= line.y + line.height
+                && line.runs.iter().all(|run| run.y <= run.baseline)
+        }));
+        assert!(!shaped.links.is_empty());
+        assert!(
+            shaped
+                .links
+                .iter()
+                .all(|link| link.destination == "https://example.test" && link.width > 0.0)
+        );
+    }
+
+    #[test]
+    fn markup_math_uses_a_bounded_equation_box_in_shared_layout() {
+        let doc = crate::markup::parse("$\\frac{a}{b}$", crate::MarkupProfile::Inline);
+        assert!(!doc.literal_fallback);
+        let layout = doc.shape(&ApproxMeasure, 14.0, 200.0);
+        assert_eq!(layout.lines.len(), 1);
+        assert_eq!(layout.lines[0].runs.len(), 1);
+        let run = &layout.lines[0].runs[0];
+        assert!(run.style.math);
+        assert!(!run.text.contains('$'));
+        assert!(run.width > 0.0);
+        assert!(layout.lines[0].height > 14.0 * ApproxMeasure::LINE_HEIGHT);
+    }
+
+    #[test]
+    fn markup_topic_geometry_measures_visible_runs_without_rewriting_source() {
+        let mut sheet = Sheet::new("Markup", "**bold**");
+        let source = sheet.topic(sheet.root).unwrap().title.clone();
+        let literal_layout = layout_sheet(&sheet, &ApproxMeasure, false);
+        sheet.topic_mut(sheet.root).unwrap().title_syntax = Some(crate::markup::MarkupSyntax::gfm(
+            crate::markup::MarkupProfile::Inline,
+        ));
+
+        let markup_layout = layout_sheet(&sheet, &ApproxMeasure, false);
+        let title_rect = markup_layout.topics[&sheet.root].title_rect;
+        assert_eq!(sheet.topic(sheet.root).unwrap().title, source);
+        assert!(title_rect.size.x < literal_layout.topics[&sheet.root].title_rect.size.x);
+        assert!(title_rect.size.y > 0.0);
     }
 
     #[test]

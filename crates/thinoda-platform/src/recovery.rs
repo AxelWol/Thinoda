@@ -2411,6 +2411,34 @@ mod lock_tests {
     }
 
     #[test]
+    fn markup_recovery_round_trips_with_and_without_pending_ink() {
+        let mut book = Workbook::default();
+        let root = book.sheets[0].root;
+        book.sheets[0].topics.get_mut(&root).unwrap().title_syntax = Some(
+            thinoda_core::markup::MarkupSyntax::gfm(thinoda_core::markup::MarkupProfile::Inline),
+        );
+        let meta = SnapshotMeta {
+            title: "Markup recovery".into(),
+            dirty: true,
+            ..SnapshotMeta::default()
+        };
+
+        for bytes in [
+            Snapshot::to_bytes(meta.clone(), &book).unwrap(),
+            Snapshot::to_bytes_with_pending_ink(meta.clone(), &book, "pending ink").unwrap(),
+        ] {
+            let snapshot: Snapshot = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(snapshot.meta, meta);
+            assert_eq!(snapshot.workbook, book);
+            assert_eq!(
+                serde_json::to_vec(&snapshot).unwrap(),
+                bytes,
+                "recovery serialization should remain canonical"
+            );
+        }
+    }
+
+    #[test]
     fn recovery_workbook_versions_protect_waypoints_on_inactive_sheets() {
         use thinoda_core::{CanvasConnector, CanvasObject, Endpoint, Sheet, Vec2};
 

@@ -4320,6 +4320,46 @@ fn card_title_accessible_value(
     }
 }
 
+/// Source-markup editor shortcuts: wrap or unwrap the selection with GFM or
+/// math markers. The editor always shows the authored source; rendering
+/// happens after commit (D13).
+pub const MARKUP_WRAP_SHORTCUTS: [(Key, thinoda_core::markup::MarkupWrap); 5] = [
+    (Key::B, thinoda_core::markup::MarkupWrap::Strong),
+    (Key::I, thinoda_core::markup::MarkupWrap::Emphasis),
+    (Key::E, thinoda_core::markup::MarkupWrap::Code),
+    (Key::M, thinoda_core::markup::MarkupWrap::Math),
+    (Key::D, thinoda_core::markup::MarkupWrap::Strike),
+];
+
+fn apply_markup_wrap_shortcut(ctx: &egui::Context, edit_id: Id, edit: &mut EditState) {
+    let Some(wrap) = MARKUP_WRAP_SHORTCUTS.into_iter().find_map(|(key, wrap)| {
+        ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, key))
+            .then_some(wrap)
+    }) else {
+        return;
+    };
+    let length = edit.text.chars().count();
+    let mut state = TextEdit::load_state(ctx, edit_id).unwrap_or_default();
+    let selection = state
+        .cursor
+        .char_range()
+        .map(|range| {
+            let (a, b) = (range.secondary.index.0, range.primary.index.0);
+            a.min(b).min(length)..a.max(b).min(length)
+        })
+        .unwrap_or(length..length);
+    let (text, selection) = thinoda_core::markup::wrap_selection(&edit.text, selection, wrap);
+    edit.text = text;
+    edit.plain_text_history_active = true;
+    state
+        .cursor
+        .set_char_range(Some(egui::text::CCursorRange::two(
+            egui::text::CCursor::new(selection.start),
+            egui::text::CCursor::new(selection.end),
+        )));
+    state.store(ctx, edit_id);
+}
+
 fn show_editor_pass(
     ui: &mut Ui,
     doc: &mut Document,
@@ -4332,10 +4372,11 @@ fn show_editor_pass(
         .as_ref()
         .and_then(|edit| doc.sheet().topic(edit.topic))
         .is_some_and(|topic| {
-            matches!(
-                topic.card.as_ref().map(|card| card.kind),
-                Some(thinoda_core::CardKind::Sticky | thinoda_core::CardKind::Text)
-            )
+            topic.title_syntax.is_none()
+                && matches!(
+                    topic.card.as_ref().map(|card| card.kind),
+                    Some(thinoda_core::CardKind::Sticky | thinoda_core::CardKind::Text)
+                )
         });
     if rich_card_title {
         let owner = doc.instance_id();
@@ -4498,7 +4539,19 @@ fn show_editor_pass(
             })
         };
     // Text queued with a finish key must reach the editor before the commit.
+    let markup_title = doc
+        .sheet()
+        .topic(topic_id)
+        .is_some_and(|topic| topic.title_syntax.is_some());
     let edit = view.editing.as_mut().unwrap();
+    if markup_title
+        && edit.rich_history.is_none()
+        && !ime_active
+        && !out.minimap_blocks_keyboard
+        && ui.memory(|memory| memory.has_focus(edit_id))
+    {
+        apply_markup_wrap_shortcut(ui.ctx(), edit_id, edit);
+    }
     if let Some((viewport, frame)) = edit.focus_retry_after
         && (viewport != ui.ctx().viewport_id() || frame < ui.ctx().cumulative_frame_nr())
     {
@@ -6065,6 +6118,66 @@ mod tests {
             h.run_steps(1);
             assert_eq!(h.state().view.editing_topic(), None);
         }
+    }
+
+    #[test]
+    fn markup_title_editor_shortcuts_wrap_source_and_commit_keeps_syntax() {
+        use thinoda_core::{CardKind, board::Card, geometry::Vec2};
+
+        let mut sheet = Sheet::new("Board", "Root");
+        let id = sheet
+            .add_card(
+                "make bold",
+                Vec2::ZERO,
+                Card::new(CardKind::Sticky, Vec2::new(220.0, 100.0)),
+            )
+            .unwrap();
+        sheet.topic_mut(id).unwrap().title_syntax = Some(thinoda_core::MarkupSyntax::gfm(
+            thinoda_core::MarkupProfile::Label,
+        ));
+        let doc = Document::new(Workbook::new(sheet));
+        let mut view = MapView::default();
+        view.begin_edit(doc.sheet(), id, false);
+        let mut h = Harness::builder()
+            .with_size(vec2(900.0, 600.0))
+            .build_ui_state(
+                |ui, state: &mut State| {
+                    MapCanvas::show(ui, &mut state.doc, &mut state.view);
+                },
+                State { doc, view },
+            );
+        h.run_steps(2);
+        let edit_id = MapCanvas::title_editor_id();
+        let mut state = TextEdit::load_state(&h.ctx, edit_id).unwrap();
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::two(
+                egui::text::CCursor::new(5),
+                egui::text::CCursor::new(9),
+            )));
+        state.store(&h.ctx, edit_id);
+        h.key_press_modifiers(Modifiers::COMMAND, Key::B);
+        h.run_steps(1);
+        assert_eq!(h.state().view.editing_text(), Some("make **bold**"));
+        h.key_press_modifiers(Modifiers::COMMAND, Key::M);
+        h.run_steps(1);
+        assert_eq!(h.state().view.editing_text(), Some("make **$bold$**"));
+        h.key_press(Key::Enter);
+        h.run_steps(1);
+        let state = h.state_mut();
+        let topic = state.doc.sheet().topic(id).unwrap();
+        assert_eq!(topic.title, "make **$bold$**");
+        assert!(topic.title_syntax.is_some());
+        assert!(topic.inline_text.is_empty());
+        assert!(state.doc.undo());
+        let topic = state.doc.sheet().topic(id).unwrap();
+        assert_eq!(topic.title, "make bold");
+        assert!(topic.title_syntax.is_some());
+        assert!(state.doc.redo());
+        assert_eq!(
+            state.doc.sheet().topic(id).unwrap().title,
+            "make **$bold$**"
+        );
     }
 
     #[test]

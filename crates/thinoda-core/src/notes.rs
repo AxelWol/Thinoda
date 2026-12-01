@@ -8,6 +8,10 @@ use serde::{Deserialize, Serialize};
 pub enum NoteFormat {
     #[serde(rename = "markdown-v1")]
     MarkdownV1,
+    /// Opt-in successor of `markdown-v1` that additionally interprets `$…$`
+    /// and `$$…$$` as math. Existing `markdown-v1` notes never change meaning.
+    #[serde(rename = "markdown-v2")]
+    MarkdownV2,
 }
 
 /// Legacy strings remain literal; explicit formatting uses a versioned envelope.
@@ -26,16 +30,38 @@ impl NoteContent {
         }
     }
 
+    /// A Markdown note whose `$…$` spans are math (explicit opt-in, D16).
+    pub fn markdown_v2(source: String) -> Self {
+        Self::Formatted {
+            format: NoteFormat::MarkdownV2,
+            source,
+        }
+    }
+
     pub fn is_markdown(&self) -> bool {
         matches!(self, Self::Formatted { .. })
     }
 
+    pub fn format(&self) -> Option<NoteFormat> {
+        match self {
+            Self::Plain(_) => None,
+            Self::Formatted { format, .. } => Some(*format),
+        }
+    }
+
+    /// Whether this note opted into `markdown-v2` math.
+    pub fn is_markdown_v2(&self) -> bool {
+        self.format() == Some(NoteFormat::MarkdownV2)
+    }
+
     /// Editing the source never silently changes its declared syntax.
     pub fn with_source(&self, source: String) -> Self {
-        if self.is_markdown() {
-            Self::markdown(source)
-        } else {
-            Self::Plain(source)
+        match self {
+            Self::Plain(_) => Self::Plain(source),
+            Self::Formatted { format, .. } => Self::Formatted {
+                format: *format,
+                source,
+            },
         }
     }
 }
@@ -77,6 +103,16 @@ pub fn has_formatted_notes(book: &crate::Workbook) -> bool {
     })
 }
 
+/// Whether a sheet contains `markdown-v2` notes (native format 58 and later).
+pub fn sheet_has_markdown_v2_notes(sheet: &crate::Sheet) -> bool {
+    sheet.topics.values().any(|topic| {
+        topic
+            .notes
+            .as_ref()
+            .is_some_and(NoteContent::is_markdown_v2)
+    })
+}
+
 pub const MAX_PROJECTION_BYTES: usize = 16 * 1024;
 pub const MAX_PROJECTION_EVENTS: usize = 2048;
 pub const MAX_PROJECTION_DEPTH: usize = 32;
@@ -85,10 +121,31 @@ const OPTIONS: pulldown_cmark::Options = pulldown_cmark::Options::ENABLE_TABLES
     .union(pulldown_cmark::Options::ENABLE_STRIKETHROUGH)
     .union(pulldown_cmark::Options::ENABLE_TASKLISTS)
     .union(pulldown_cmark::Options::ENABLE_FOOTNOTES);
+const V2_OPTIONS: pulldown_cmark::Options = OPTIONS.union(pulldown_cmark::Options::ENABLE_MATH);
+
+/// Plain projection honouring the note's declared format: `markdown-v2` keeps
+/// math source as text, `markdown-v1` and plain notes behave exactly as before.
+pub fn note_plain_text_projection(note: &NoteContent) -> Option<String> {
+    match note {
+        NoteContent::Plain(source) => Some(source.clone()),
+        NoteContent::Formatted {
+            format: NoteFormat::MarkdownV1,
+            source,
+        } => plain_text_projection(source),
+        NoteContent::Formatted {
+            format: NoteFormat::MarkdownV2,
+            source,
+        } => projection_with(source, V2_OPTIONS),
+    }
+}
 
 /// Returns visible note text for search/copy, or `None` when a safe bounded
 /// projection is unavailable. The original source is never altered.
 pub fn plain_text_projection(source: &str) -> Option<String> {
+    projection_with(source, OPTIONS)
+}
+
+fn projection_with(source: &str, options: pulldown_cmark::Options) -> Option<String> {
     check_projection_bounds(source)?;
 
     let mut output = String::new();
@@ -100,7 +157,7 @@ pub fn plain_text_projection(source: &str) -> Option<String> {
             output.push('\n');
         }
     };
-    for event in Parser::new_ext(source, OPTIONS) {
+    for event in Parser::new_ext(source, options) {
         match event {
             Event::Text(text)
             | Event::Code(text)
@@ -480,12 +537,74 @@ mod tests {
             formatted
         );
         for invalid in [
-            serde_json::json!({"format": "markdown-v2", "source": source}),
+            serde_json::json!({"format": "markdown-v3", "source": source}),
             serde_json::json!({"format": "markdown-v1"}),
             serde_json::json!({"format": "markdown-v1", "source": source, "unknown": true}),
         ] {
             assert!(serde_json::from_value::<NoteContent>(invalid).is_err());
         }
+    }
+
+    #[test]
+    fn markdown_v2_is_explicit_preserved_on_edit_and_projects_math_as_source() {
+        let v2 = NoteContent::markdown_v2("Area $\\pi r^2$ **big**".into());
+        assert_eq!(
+            serde_json::to_value(&v2).unwrap(),
+            serde_json::json!({"format": "markdown-v2", "source": "Area $\\pi r^2$ **big**"})
+        );
+        assert_eq!(
+            serde_json::from_value::<NoteContent>(serde_json::to_value(&v2).unwrap()).unwrap(),
+            v2
+        );
+        assert!(v2.is_markdown() && v2.is_markdown_v2());
+        assert!(v2.with_source("x".into()).is_markdown_v2());
+        assert_eq!(
+            note_plain_text_projection(&v2).as_deref(),
+            Some("Area \\pi r^2 big")
+        );
+        // v1 never reinterprets dollars.
+        let v1 = NoteContent::markdown("Cost $5 and $6".into());
+        assert_eq!(
+            note_plain_text_projection(&v1).as_deref(),
+            Some("Cost $5 and $6")
+        );
+
+        let mut doc = crate::Document::new(crate::Workbook::default());
+        let root = doc.sheet().root;
+        assert!(!doc.sheet().has_text_markup());
+        doc.edit_sheet("Plain", |sheet| sheet.set_notes(root, Some("$x$".into())))
+            .unwrap();
+        assert!(
+            doc.edit_sheet("Upgrade plain", |sheet| {
+                sheet.set_note_format(root, NoteFormat::MarkdownV2)
+            })
+            .is_err()
+        );
+        doc.edit_sheet("Format", |sheet| {
+            sheet.set_markdown_notes(root, Some("$x$".into()))
+        })
+        .unwrap();
+        doc.edit_sheet("Enable math", |sheet| {
+            sheet.set_note_format(root, NoteFormat::MarkdownV2)
+        })
+        .unwrap();
+        assert!(doc.sheet().has_text_markup());
+        doc.edit_sheet("Edit", |sheet| {
+            sheet.set_markdown_notes(root, Some("$y$".into()))
+        })
+        .unwrap();
+        assert!(
+            doc.sheet()
+                .root_topic()
+                .notes
+                .as_ref()
+                .unwrap()
+                .is_markdown_v2()
+        );
+        assert!(doc.undo() && doc.undo());
+        assert!(!doc.sheet().has_text_markup());
+        assert!(doc.redo());
+        assert!(doc.sheet().has_text_markup());
     }
 
     #[test]

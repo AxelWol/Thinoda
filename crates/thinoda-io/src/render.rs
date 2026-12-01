@@ -5,7 +5,7 @@ use thinoda_core::{
     data_table::DataTableRecord,
     equations::{self as math, Layout as EquationLayout, Primitive as EquationPrimitive},
     geometry::{Color, Vec2},
-    layout::{ConnectorKind, Dir, layout_sheet},
+    layout::{ConnectorKind, Dir, TextMeasure, layout_sheet},
     model::TopicShape,
     smart_view::{
         InterpreterBudget, SceneRect, SmartMark, SmartViewContext, interpret_smart_view,
@@ -96,6 +96,127 @@ fn esc(s: &str) -> String {
 }
 fn col(c: Color) -> String {
     c.to_hex()
+}
+
+struct MarkupSvgStyle<'a> {
+    font: &'a str,
+    size: f32,
+    align: TextAlign,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strike: bool,
+    color: Color,
+}
+
+fn append_markup_title_svg(
+    out: &mut String,
+    topic: TopicId,
+    layout: &thinoda_core::MarkupLayout,
+    rect: Rect,
+    style: &MarkupSvgStyle<'_>,
+) {
+    for (line_index, line) in layout.lines.iter().enumerate() {
+        let line_offset = match style.align {
+            TextAlign::Left => 0.0,
+            TextAlign::Center => -line.width / 2.0,
+            TextAlign::Right => -line.width,
+        };
+        for (run_index, run) in line.runs.iter().enumerate() {
+            if run.style.math {
+                let equation_size = style.size.clamp(8.0, 32.0);
+                if let Ok(equation) =
+                    math::layout_markup(&run.text, equation_size, |character, size| {
+                        let glyph = thinoda_core::ApproxMeasure.measure(
+                            &character.to_string(),
+                            size,
+                            false,
+                            4096.0,
+                        );
+                        (glyph.x, glyph.y)
+                    })
+                {
+                    let scale = style.size / equation_size;
+                    let x = rect.min.x + run.x + line_offset;
+                    let top = rect.min.y + run.baseline - equation.baseline * scale;
+                    for primitive in equation.primitives {
+                        match primitive {
+                            EquationPrimitive::Glyph {
+                                character,
+                                x: glyph_x,
+                                y: glyph_y,
+                                size,
+                            } => out.push_str(&format!(
+                                "<text id=\"topic-{topic}-markup-{line_index}-{run_index}-math\" x=\"{:.2}\" y=\"{:.2}\" font-family=\"{}\" font-size=\"{:.2}\" textLength=\"{:.2}\" lengthAdjust=\"spacingAndGlyphs\" fill=\"{}\">{}</text>",
+                                x + glyph_x * scale,
+                                top + (glyph_y + size * 0.8) * scale,
+                                esc(style.font),
+                                size * scale,
+                                size * 0.62 * scale,
+                                col(style.color),
+                                esc(&character.to_string()),
+                            )),
+                            EquationPrimitive::Rule {
+                                x: rule_x,
+                                y: rule_y,
+                                width,
+                            } => out.push_str(&format!(
+                                "<path id=\"topic-{topic}-markup-{line_index}-{run_index}-rule\" d=\"M {:.2},{:.2} L {:.2},{:.2}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{:.2}\"/>",
+                                x + rule_x * scale,
+                                top + rule_y * scale,
+                                x + (rule_x + width) * scale,
+                                top + rule_y * scale,
+                                col(style.color),
+                                (1.2 * scale).max(0.6),
+                            )),
+                        }
+                    }
+                    continue;
+                }
+            }
+            let weight = if run.style.strong || style.bold {
+                "bold"
+            } else {
+                "normal"
+            };
+            let italic = if run.style.emphasis || style.italic {
+                " font-style=\"italic\""
+            } else {
+                ""
+            };
+            let decorations = match (
+                run.link.is_some() || style.underline,
+                run.style.strike || style.strike,
+            ) {
+                (true, true) => " text-decoration=\"underline line-through\"",
+                (true, false) => " text-decoration=\"underline\"",
+                (false, true) => " text-decoration=\"line-through\"",
+                (false, false) => "",
+            };
+            let family = if run.style.code {
+                "monospace"
+            } else {
+                style.font
+            };
+            let length = if run.text.trim().is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " textLength=\"{:.2}\" lengthAdjust=\"spacingAndGlyphs\"",
+                    run.width
+                )
+            };
+            out.push_str(&format!(
+                "<text id=\"topic-{topic}-markup-{line_index}-{run_index}\" x=\"{:.2}\" y=\"{:.2}\" font-family=\"{}\" font-size=\"{:.2}\" font-weight=\"{weight}\"{italic}{decorations} fill=\"{}\"{length}>{}</text>",
+                rect.min.x + run.x + line_offset,
+                rect.min.y + run.baseline,
+                esc(family),
+                style.size,
+                col(style.color),
+                esc(&run.text),
+            ));
+        }
+    }
 }
 
 /// Choose a board frame title against the existing export fill and theme.
@@ -707,8 +828,9 @@ fn svg_layout_with_fonts(
             boundary.id.0,
         );
         let title = source
-            .and_then(|source| source.title.as_deref())
-            .unwrap_or("");
+            .and_then(|source| source.display_title())
+            .unwrap_or_default();
+        let title = title.as_ref();
         let color = source
             .and_then(|source| source.color)
             .unwrap_or(Color::rgb(0x8A, 0x9B, 0xB0));
@@ -809,7 +931,10 @@ fn svg_layout_with_fonts(
             None
         };
         let clipped = open_scene_clip(&mut out, clip, "relationship", r.id.0);
-        let title = source.map(|source| source.title.as_str()).unwrap_or("");
+        let title = source
+            .map(|source| source.display_title())
+            .unwrap_or_default();
+        let title = title.as_ref();
         out.push_str(&format!("<path d=\"M {} C {} {} {}\" fill=\"none\" stroke=\"#777777\" stroke-dasharray=\"5 4\" marker-end=\"url(#arrow)\"/>",xy(r.start),xy(r.c1),xy(r.c2),xy(r.end)));
         if !title.is_empty() {
             out.push_str(&format!(
@@ -1001,27 +1126,59 @@ fn svg_layout_with_fonts(
             );
             out.push_str(&styled_label_svg(&rich, &label_style, text_color, 1.0));
         } else {
-            let block = text.topic(*id);
-            let mut y = tl.title_rect.min.y;
-            for (index, line) in block.lines.iter().enumerate() {
-                let x = match style.align {
-                    TextAlign::Left => tl.title_rect.min.x - line.bounds.min.x,
-                    TextAlign::Center => tl.title_rect.center().x - line.bounds.center().x,
-                    TextAlign::Right => tl.title_rect.max().x - line.bounds.max().x,
-                };
-                let baseline =
-                    y + (block.line_height - line.bounds.size.y) / 2.0 - line.bounds.min.y;
-                // Standalone SVG viewers may substitute fonts; retain the measured width.
-                let length = if line.text.is_empty() {
-                    String::new()
-                } else {
-                    format!(
-                        " textLength=\"{:.2}\" lengthAdjust=\"spacingAndGlyphs\"",
-                        line.bounds.size.x
-                    )
-                };
-                out.push_str(&format!("<text id=\"topic-{id}-line-{index}\" x=\"{x:.2}\" y=\"{baseline:.2}\" font-family=\"{}\" font-size=\"{:.2}\" font-weight=\"{weight}\"{italic}{decoration} fill=\"{}\"{length}>{}</text>",esc(font),style.font_size,col(text_color),esc(&line.text)));
-                y += block.line_height;
+            let markup_layout = s.topic(*id).and_then(|topic| {
+                topic
+                    .title_syntax
+                    .as_ref()
+                    .filter(|syntax| syntax.validate().is_ok())
+                    .map(|syntax| {
+                        thinoda_core::markup::parse(&topic.title, syntax.profile).shape(
+                            &text,
+                            style.font_size,
+                            tl.title_rect.size.x,
+                        )
+                    })
+            });
+            if let Some(markup_layout) = markup_layout {
+                append_markup_title_svg(
+                    &mut out,
+                    *id,
+                    &markup_layout,
+                    tl.title_rect,
+                    &MarkupSvgStyle {
+                        font,
+                        size: style.font_size,
+                        align: style.align,
+                        bold: style.bold,
+                        italic: style.italic,
+                        underline: style.underline,
+                        strike: style.strikethrough,
+                        color: text_color,
+                    },
+                );
+            } else {
+                let block = text.topic(*id);
+                let mut y = tl.title_rect.min.y;
+                for (index, line) in block.lines.iter().enumerate() {
+                    let x = match style.align {
+                        TextAlign::Left => tl.title_rect.min.x - line.bounds.min.x,
+                        TextAlign::Center => tl.title_rect.center().x - line.bounds.center().x,
+                        TextAlign::Right => tl.title_rect.max().x - line.bounds.max().x,
+                    };
+                    let baseline =
+                        y + (block.line_height - line.bounds.size.y) / 2.0 - line.bounds.min.y;
+                    // Standalone SVG viewers may substitute fonts; retain the measured width.
+                    let length = if line.text.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            " textLength=\"{:.2}\" lengthAdjust=\"spacingAndGlyphs\"",
+                            line.bounds.size.x
+                        )
+                    };
+                    out.push_str(&format!("<text id=\"topic-{id}-line-{index}\" x=\"{x:.2}\" y=\"{baseline:.2}\" font-family=\"{}\" font-size=\"{:.2}\" font-weight=\"{weight}\"{italic}{decoration} fill=\"{}\"{length}>{}</text>",esc(font),style.font_size,col(text_color),esc(&line.text)));
+                    y += block.line_height;
+                }
             }
         }
         if let Some((label, nr)) = &tl.number {
@@ -2582,6 +2739,148 @@ mod tests {
         )
         .unwrap();
         assert!(xml.contains("&lt;root&gt;"));
+    }
+
+    #[test]
+    fn svg_renders_supported_math_and_preserves_unsupported_commands_literally() {
+        let mut sheet = Sheet::new("Markup", "A **bold** label");
+        sheet.topic_mut(sheet.root).unwrap().title_syntax = Some(thinoda_core::MarkupSyntax::gfm(
+            thinoda_core::MarkupProfile::Inline,
+        ));
+        let bytes = crate::export_bytes(
+            &Workbook::new(sheet),
+            crate::Format::Svg,
+            &ExportOptions::default(),
+        )
+        .unwrap();
+        let svg = String::from_utf8(bytes).unwrap();
+        assert!(svg.contains(">bold</text>"));
+        assert!(svg.contains("font-weight=\"bold\""));
+        assert!(!svg.contains("**"));
+
+        let mut math = Sheet::new("Math", "$\\frac{a}{b}$");
+        math.topic_mut(math.root).unwrap().title_syntax = Some(thinoda_core::MarkupSyntax::gfm(
+            thinoda_core::MarkupProfile::Inline,
+        ));
+        let bytes = crate::export_bytes(
+            &Workbook::new(math),
+            crate::Format::Svg,
+            &ExportOptions::default(),
+        );
+        let svg = String::from_utf8(bytes.unwrap()).unwrap();
+        assert!(
+            svg.contains("-math\""),
+            "SVG did not contain math glyphs: {svg}"
+        );
+        assert!(!svg.contains("$\\frac"));
+
+        let unsupported = "$\\sum{x}$";
+        let parsed = thinoda_core::markup::parse(unsupported, thinoda_core::MarkupProfile::Inline);
+        assert!(parsed.literal_fallback);
+        assert!(!parsed.diagnostics.is_empty());
+        let mut sheet = Sheet::new("Literal math", unsupported);
+        sheet.topic_mut(sheet.root).unwrap().title_syntax = Some(thinoda_core::MarkupSyntax::gfm(
+            thinoda_core::MarkupProfile::Inline,
+        ));
+        let svg = String::from_utf8(
+            crate::export_bytes(
+                &Workbook::new(sheet),
+                crate::Format::Svg,
+                &ExportOptions::default(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(svg.contains("$\\sum{x}$"));
+    }
+
+    #[test]
+    fn visual_formats_export_supported_topic_markup_through_shared_svg_layout() {
+        let mut sheet = Sheet::new("Markup", "A **bold** label");
+        sheet.topic_mut(sheet.root).unwrap().title_syntax = Some(thinoda_core::MarkupSyntax::gfm(
+            thinoda_core::MarkupProfile::Inline,
+        ));
+        let book = Workbook::new(sheet);
+        for (format, signature) in [
+            (crate::Format::Svg, b"<svg".as_slice()),
+            (crate::Format::Png, b"\x89PNG".as_slice()),
+            (crate::Format::Jpeg, b"\xFF\xD8".as_slice()),
+            (crate::Format::WebP, b"RIFF".as_slice()),
+            (crate::Format::Gif, b"GIF8".as_slice()),
+            (crate::Format::Pdf, b"%PDF".as_slice()),
+        ] {
+            let bytes = crate::export_bytes(&book, format, &ExportOptions::default())
+                .unwrap_or_else(|error| panic!("{format:?}: {error}"));
+            assert!(
+                bytes.starts_with(signature),
+                "{format:?} output did not have the expected signature"
+            );
+        }
+    }
+
+    #[test]
+    fn board_markup_labels_export_styled_escaped_runs() {
+        use thinoda_core::{CanvasObject, ShapeKind, SheetRootMode};
+        let mut sheet = Sheet::new("Board", "");
+        sheet.root_mode = SheetRootMode::Hidden;
+        let mut object = CanvasObject::shape(
+            ShapeKind::Rectangle,
+            Rect::from_min_size(Vec2::new(20.0, 20.0), Vec2::new(240.0, 80.0)),
+        );
+        object.set_label("**Bold** & <tag> $a+b$").unwrap();
+        object.label_syntax = Some(thinoda_core::MarkupSyntax::gfm(
+            thinoda_core::MarkupProfile::Label,
+        ));
+        sheet.add_canvas_object(object).unwrap();
+        let book = Workbook::new(sheet);
+        let svg = String::from_utf8(
+            crate::export_bytes(&book, crate::Format::Svg, &ExportOptions::default()).unwrap(),
+        )
+        .unwrap();
+        assert!(!svg.contains("**"), "{svg}");
+        assert!(
+            svg.contains("&amp;") && svg.contains("&lt;tag&gt;"),
+            "{svg}"
+        );
+        assert!(!svg.contains("<tag>"), "{svg}");
+        assert!(svg.contains("bold"), "{svg}");
+        for format in [crate::Format::Png, crate::Format::Pdf] {
+            crate::export_bytes(&book, format, &ExportOptions::default())
+                .unwrap_or_else(|error| panic!("{format:?}: {error}"));
+        }
+        // Printing rasterizes the same SVG renderer, so markup has print parity.
+        crate::print::render_print(&book, 0, crate::print::PrintSettings::default()).unwrap();
+
+        // PowerPoint keeps editable runs for board labels and topic titles.
+        let mut book = book;
+        let sheet = book.active_mut();
+        let topic = sheet.add_floating("**Topic** _it_", Vec2::new(60.0, 160.0));
+        sheet.topic_mut(topic).unwrap().title_syntax = Some(thinoda_core::MarkupSyntax::gfm(
+            thinoda_core::MarkupProfile::Inline,
+        ));
+        sheet
+            .add_presentation_slide(
+                "Slide",
+                thinoda_core::PresentationSource::Branch(topic),
+                Rect::from_min_size(Vec2::new(-40.0, -40.0), Vec2::new(420.0, 320.0)),
+            )
+            .unwrap();
+        let pptx = crate::export_bytes(&book, crate::Format::PowerPoint, &ExportOptions::default())
+            .unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(pptx)).unwrap();
+        let mut slide = String::new();
+        std::io::Read::read_to_string(
+            &mut archive.by_name("ppt/slides/slide1.xml").unwrap(),
+            &mut slide,
+        )
+        .unwrap();
+        assert!(!slide.contains("**"), "{slide}");
+        assert!(
+            slide.contains("&lt;tag&gt;") && !slide.contains("<tag>"),
+            "{slide}"
+        );
+        assert!(slide.contains(r#"b="1""#), "{slide}");
+        assert!(slide.contains(">Topic<"), "{slide}");
     }
 
     #[test]

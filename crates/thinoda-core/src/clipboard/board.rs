@@ -66,6 +66,7 @@ const RICH_CONNECTOR_LABELS_BOARD_PREFIX: &str = "THINODA-BOARD-CLIPBOARD-43\n";
 const RICH_EXTRA_CONNECTOR_LABELS_BOARD_PREFIX: &str = "THINODA-BOARD-CLIPBOARD-44\n";
 const CARD_BASELINE_BOARD_PREFIX: &str = "THINODA-BOARD-CLIPBOARD-45\n";
 const SMART_OBJECT_BOARD_PREFIX: &str = "THINODA-BOARD-CLIPBOARD-46\n";
+const MARKUP_BOARD_PREFIX: &str = "THINODA-BOARD-CLIPBOARD-47\n";
 /// Maximum size of the serialized internal board payload, including its prefix.
 pub const MAX_BOARD_CLIPBOARD_BYTES: usize = 16 * 1024 * 1024;
 const MAX_BOARD_CLIPBOARD_TOPICS: usize = MAX_CANVAS_OBJECTS;
@@ -83,8 +84,40 @@ pub struct BoardClipboardPayload {
 }
 
 impl BoardClipboardPayload {
+    /// Inert HTML projection of the markup labels and titles in this payload,
+    /// for other applications' rich paste. `None` without markup.
+    pub fn markup_html(&self) -> Option<String> {
+        let mut html = String::new();
+        let mut push = |source: &str, profile| {
+            html.push_str("<p>");
+            html.push_str(&crate::markup::parse(source, profile).html_projection());
+            html.push_str("</p>");
+        };
+        for topic in self.fragment.topics.values() {
+            if let Some(syntax) = topic
+                .title_syntax
+                .as_ref()
+                .filter(|syntax| syntax.validate().is_ok())
+            {
+                push(&topic.title, syntax.profile);
+            }
+        }
+        for object in &self.fragment.canvas.objects {
+            if let Some(syntax) = object
+                .label_syntax
+                .as_ref()
+                .filter(|syntax| syntax.validate().is_ok())
+            {
+                push(object.label(), syntax.profile);
+            }
+        }
+        (!html.is_empty()).then_some(html)
+    }
+
     fn prefix(&self) -> &'static str {
-        if self.fragment.has_smart_objects() {
+        if self.fragment.has_text_markup() {
+            MARKUP_BOARD_PREFIX
+        } else if self.fragment.has_smart_objects() {
             SMART_OBJECT_BOARD_PREFIX
         } else if self.fragment.has_card_baseline_overrides() {
             CARD_BASELINE_BOARD_PREFIX
@@ -384,9 +417,14 @@ pub fn decode_board_payload(text: &str) -> Result<BoardClipboardPayload, String>
         return Err("board clipboard payload exceeds 16 MiB".into());
     }
     let (version, json) = text
-        .strip_prefix(SMART_OBJECT_BOARD_PREFIX)
-        .or_else(|| text.strip_prefix("THINODA-BOARD-CLIPBOARD-46\r\n"))
-        .map(|json| (46, json))
+        .strip_prefix(MARKUP_BOARD_PREFIX)
+        .or_else(|| text.strip_prefix("THINODA-BOARD-CLIPBOARD-47\r\n"))
+        .map(|json| (47, json))
+        .or_else(|| {
+            text.strip_prefix(SMART_OBJECT_BOARD_PREFIX)
+                .or_else(|| text.strip_prefix("THINODA-BOARD-CLIPBOARD-46\r\n"))
+                .map(|json| (46, json))
+        })
         .or_else(|| {
             text.strip_prefix(CARD_BASELINE_BOARD_PREFIX)
                 .or_else(|| text.strip_prefix("THINODA-BOARD-CLIPBOARD-45\r\n"))
@@ -616,6 +654,9 @@ pub fn decode_board_payload(text: &str) -> Result<BoardClipboardPayload, String>
         .ok_or("clipboard does not contain a supported Thinoda board selection")?;
     let mut payload: BoardClipboardPayload =
         serde_json::from_str(json).map_err(|error| error.to_string())?;
+    if version < 47 && payload.fragment.has_text_markup() {
+        return Err("markup syntax requires board clipboard version 47".into());
+    }
     if version < 46 && payload.fragment.has_smart_objects() {
         return Err("Smart Objects require board clipboard version 46".into());
     }

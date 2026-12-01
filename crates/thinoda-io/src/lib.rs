@@ -476,6 +476,11 @@ pub enum ImportWarning {
     /// draw.io cards and frames on named or hidden layers (or layers beyond the
     /// layer limit) were placed on the base layer.
     DrawioLayerContentFlattened,
+    /// LaTeX labels of a draw.io `math="1"` page became Markdown math.
+    DrawioMathConverted,
+    /// draw.io math stayed literal text: AsciiMath, TeX outside the equation
+    /// subset, formatted labels or additional connector labels.
+    DrawioMathKeptLiteral,
     Other,
 }
 
@@ -881,6 +886,17 @@ pub fn export_bytes_with_consent_and_visual_context(
     if !format.can_export() {
         return Err(IoError::UnsupportedFormat(format.label().into()));
     }
+    if book.has_text_markup()
+        && !matches!(format, Format::Thinoda | Format::XMind)
+        && !format.is_drawio()
+        && !markup_exports_as_source(format)
+        && !visual_markup_is_supported(book, format, opts)
+    {
+        return Err(IoError::Invalid(
+            "this export path cannot yet preserve source-owned markup; save as .thinoda to retain syntax metadata"
+                .into(),
+        ));
+    }
     if format.is_drawio() && !allow_lossy {
         let attachments: Vec<_> = export_losses(book, format, opts)
             .into_iter()
@@ -1099,6 +1115,68 @@ fn exported_sheets<'a>(
         .enumerate()
         .filter(move |(index, _)| selected.is_none_or(|selected| selected == *index))
         .map(|(_, sheet)| sheet)
+}
+
+/// Page titles and labels on imported draw.io `math="1"` pages that hold
+/// imported markup math or math kept literal, for the import confirmation.
+pub fn drawio_math_labels(book: &Workbook, limit: usize) -> Vec<(String, String)> {
+    drawio::math_labels(book, limit)
+}
+
+/// Text and office formats that carry markup titles and notes as their exact
+/// source text. Callers present `ExportLoss::MarkupExportedAsSource` for
+/// consent first. draw.io lowers markup to HTML label runs and TeX math under
+/// the D21 page policy; FIM refuses because it cannot carry provenance for the
+/// syntax metadata.
+pub(crate) fn markup_exports_as_source(format: Format) -> bool {
+    matches!(
+        format,
+        Format::XMindMark
+            | Format::FreeMind
+            | Format::Opml
+            | Format::Markdown
+            | Format::PlainText
+            | Format::MindManager
+            | Format::MindManagerXml
+            | Format::TextBundle
+            | Format::Word
+            | Format::Excel
+            | Format::Csv
+    )
+}
+
+fn visual_markup_is_supported(book: &Workbook, format: Format, opts: &ExportOptions) -> bool {
+    if !matches!(
+        format,
+        Format::Svg
+            | Format::Png
+            | Format::Jpeg
+            | Format::WebP
+            | Format::Gif
+            | Format::Pdf
+            | Format::PowerPoint
+    ) {
+        return false;
+    }
+    exported_sheets(book, format, opts).all(|sheet| {
+        if sheet.canvas.objects.iter().any(|object| {
+            object
+                .label_syntax
+                .as_ref()
+                .is_some_and(|syntax| syntax.validate().is_err())
+        }) {
+            return false;
+        }
+        // The parser preserves unsupported syntax as literal source, so a
+        // validated profile is safe to export even when a command falls
+        // outside the bounded math renderer.
+        sheet.topics.values().all(|topic| {
+            topic
+                .title_syntax
+                .as_ref()
+                .is_none_or(|syntax| syntax.validate().is_ok())
+        })
+    })
 }
 
 /// Formats which do not preserve or render notes equations still refuse them.

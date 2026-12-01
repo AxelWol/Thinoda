@@ -71,6 +71,8 @@ Use the board toolbar to add sticky notes, text cards, shapes, connectors and fr
 Board > Hide central topic moves any central-topic content to a floating topic. Board > Show central topic shows the central topic again; floating topics stay separate. FIM sheets always show a central topic.|Quadro > Ocultar tópico central move o conteúdo do tópico central, se houver, para um tópico flutuante. Quadro > Mostrar tópico central exibe o tópico central novamente; os tópicos flutuantes permanecem separados. As folhas FIM sempre exibem um tópico central.
 Save boards as .thinoda to preserve cards, shapes, connectors, frames and board settings. Other formats may change or omit board content; review the export warnings.|Salve os quadros como .thinoda para preservar cartões, formas, conectores, molduras e configurações do quadro. Outros formatos podem alterar ou omitir conteúdo do quadro; confira os avisos de exportação.
 Inline card text and list formatting omitted|Formatação e listas do texto dos cartões omitidas
+Markup formatting exported as literal source text|Formatação de marcação exportada como texto-fonte literal
+Math written as LaTeX text because other draw.io labels contain math delimiters|Fórmulas escritas como texto LaTeX porque outros rótulos do draw.io contêm delimitadores matemáticos
 Card text and list structure may be flattened|A estrutura do texto e das listas dos cartões pode ser simplificada
 Mind-map topics and links flattened to shapes|Tópicos e conexões do mapa mental convertidos em formas
 Connector-to-connector attachments detached|Conexões entre conectores desfeitas
@@ -501,6 +503,7 @@ Choose a different destination to preserve the imported source.|Escolha outro de
 This import may omit unsupported content. The source file is preserved.|Esta importação pode omitir conteúdo não suportado. O arquivo de origem é preservado.
 Converted outline preview|Pré-visualização da estrutura convertida
 Converted drawing labels (up to 8)|Rótulos do desenho convertido (até 8)
+draw.io math labels (up to 8)|Rótulos matemáticos do draw.io (até 8)
 Conversion warnings|Avisos de conversão
 showing the first 8 topics|exibindo os 8 primeiros tópicos
 MindManager export cannot preserve all content. Use Export with confirmation, or save as .thinoda.|A exportação para MindManager não pode preservar todo o conteúdo. Use Exportar com confirmação ou salve como .thinoda.
@@ -1172,3 +1175,5 @@ Repeated failure|Falha repetida
 Recovery request|Pedido de recuperação
 Alert|Alerta
 draw.io cards, frames or extra layers were placed on the base layer; their layer assignment is not preserved|Os cartões, molduras ou camadas adicionais do draw.io foram colocados na camada base; sua atribuição de camada não é preservada
+draw.io LaTeX math labels were imported as Markdown math; Thinoda draws its equation subset|Os rótulos matemáticos LaTeX do draw.io foram importados como fórmulas Markdown; o Thinoda desenha seu subconjunto de equações
+Some draw.io math stayed literal text: AsciiMath, unsupported LaTeX commands, formatted labels or additional connector labels|Algumas fórmulas do draw.io ficaram como texto literal: AsciiMath, comandos LaTeX não suportados, rótulos formatados ou rótulos adicionais de conectores

@@ -6063,7 +6063,7 @@ fn endpoint_description(
             .filter(|_| !sheet.is_anchor(id))
             .map_or_else(
                 || view.board_labels.free_point.clone(),
-                |topic| topic.title.clone(),
+                |topic| topic.display_title().into_owned(),
             ),
         Endpoint::Object(id) => index.objects.get(&id).map_or_else(
             || view.board_labels.free_point.clone(),
@@ -6071,7 +6071,7 @@ fn endpoint_description(
                 if !object.alt_text.is_empty() {
                     object.alt_text.clone()
                 } else if !object.label().is_empty() {
-                    object.label().to_owned()
+                    object.display_label().into_owned()
                 } else {
                     object_kind_name(view, &object.kind).to_owned()
                 }
@@ -6115,7 +6115,7 @@ fn item_label(
                 None => String::new(),
             };
             (
-                format!("{kind}{}", topic.title),
+                format!("{kind}{}", topic.display_title()),
                 selected_topics.contains(&id),
                 !index.topic_is_unlocked(sheet, id),
             )
@@ -6128,9 +6128,9 @@ fn item_label(
                 object_kind_name(view, &object.kind)
             };
             let description = if !object.alt_text.is_empty() {
-                object.alt_text.as_str()
+                std::borrow::Cow::Borrowed(object.alt_text.as_str())
             } else {
-                object.label()
+                object.display_label()
             };
             let mut label = if description.is_empty() {
                 kind.to_owned()

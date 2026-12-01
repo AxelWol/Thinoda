@@ -523,6 +523,15 @@ those system-owned controls. WinGet publishing remains paused.
   conservatively, even when malformed or mentioned in prose; remove it from the
   note source when it is not intended as an equation. Pasted LF, CRLF and CR
   fence line endings are accepted without rewriting surrounding note text.
+- **Markdown text (preview)** for topic titles, board cards/shapes/connector
+  labels, table cells and relationship labels: turn on **Markdown** in the Styles
+  context menu (or the relationship panel). Bold, italic, strikethrough, code,
+  link text and `$...$` math (the notes equation subset) render on the canvas
+  and in SVG/PNG/JPEG/WebP/GIF/PDF/print and PowerPoint; other LaTeX stays
+  literal. The exact source is saved (native format 58, board clipboard 47),
+  searched and replaced. XMind keeps source plus Thinoda's private snapshot;
+  text and office formats export the source after loss consent; draw.io refuses
+  markup for now. See [the markup concept](docs/MARKUP-ISSUE-183.md).
 - Sheet menu and sheet-tab context menu offer Copy/Paste of complete sheets through
   the OS clipboard (including across Thinoda instances), and Save Sheet As for a
   separate `.thinoda`/`.xmind` copy without changing the source save state.

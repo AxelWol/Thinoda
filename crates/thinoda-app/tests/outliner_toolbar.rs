@@ -115,6 +115,30 @@ fn assert_outline_controls(h: &Harness<'_, ThinodaApp>) {
 }
 
 #[test]
+fn outline_rows_show_and_name_the_markup_projection() {
+    let mut app = ThinodaApp::headless();
+    app.mode = CenterMode::Outliner;
+    app.settings.show_format_panel = false;
+    let doc = app.doc_mut().unwrap();
+    doc.doc
+        .edit_sheet("Markup fixture", |sheet| {
+            let child = sheet.add_child(sheet.root, None, "Plan **bold** step");
+            sheet.topic_mut(child).unwrap().title_syntax =
+                Some(thinoda_core::markup::MarkupSyntax::gfm(
+                    thinoda_core::markup::MarkupProfile::Inline,
+                ));
+            Ok(())
+        })
+        .unwrap();
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1000.0, 800.0))
+        .build_ui_state(|ui, app: &mut ThinodaApp| app.draw(ui), app);
+    h.run_steps(4);
+    assert!(h.query_by_label("Plan bold step").is_some());
+    assert!(h.query_by_label("Plan **bold** step").is_none());
+}
+
+#[test]
 fn outline_navigation_skips_hidden_rows_and_declared_redo_restores_edits() {
     let mut app = ThinodaApp::headless();
     app.mode = CenterMode::Outliner;

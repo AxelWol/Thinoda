@@ -1168,7 +1168,8 @@ pub(crate) fn editable_slide(
             1.0,
             true,
         );
-        if let Some(title) = &source.title {
+        if let Some(title) = source.display_title() {
+            let title = title.as_ref();
             draw.label(
                 Rect::from_min_size(
                     boundary.rect.min + Vec2::new(6.0, 2.0),
@@ -1244,11 +1245,12 @@ pub(crate) fn editable_slide(
             true,
             true,
         );
-        if !source.title.is_empty() {
-            let size = Vec2::new((source.title.chars().count() as f32 * 7.0).max(10.0), 18.0);
+        let title = source.display_title();
+        if !title.is_empty() {
+            let size = Vec2::new((title.chars().count() as f32 * 7.0).max(10.0), 18.0);
             draw.label(
                 Rect::from_center_size(relationship.mid, size),
-                &source.title,
+                &title,
                 12.0,
                 grey,
             );
@@ -1376,7 +1378,24 @@ pub(crate) fn editable_slide(
                 draw.transform(rect)));
         }
         let family = s.font_family.as_deref().unwrap_or("Segoe UI");
-        if !topic.inline_text.is_empty() {
+        let markup = topic
+            .title_syntax
+            .as_ref()
+            .filter(|syntax| syntax.validate().is_ok() && topic.inline_text.is_empty())
+            .map(|syntax| {
+                thinoda_core::markup::parse(&topic.title, syntax.profile).styled_projection()
+            });
+        if let Some((visible, inline)) = markup {
+            // Markup titles become editable runs; math keeps linear source.
+            let style = thinoda_core::label_style::card_title_style(s);
+            let rich = thinoda_core::label_style::layout_rich_in_frame(
+                &style,
+                tl.title_rect,
+                &visible,
+                &inline,
+            );
+            draw.rich_card_title(&visible, &inline, &rich, &style, text_color)?;
+        } else if !topic.inline_text.is_empty() {
             let style = thinoda_core::label_style::card_title_style(s);
             let rich = thinoda_core::label_style::layout_rich_in_frame(
                 &style,

@@ -95,8 +95,16 @@ fn styled_label(object: &CanvasObject, base: Rect, label: &str, color: Color) ->
         .label_style
         .clone()
         .unwrap_or_else(|| Arc::new(LabelStyle::default()));
+    // Markup labels export their visible projection with equivalent run
+    // styles; math keeps its linear source (frozen fallback).
+    let layout = match object.markup_label_projection() {
+        Some((text, rich)) => {
+            label_style::layout_rich(&style, object.rect, object.rotation, base, &text, &rich)
+        }
+        None => label_style::layout(object, base, label)?,
+    };
     Some(Prim::StyledLabel {
-        layout: label_style::layout(object, base, label)?,
+        layout,
         style,
         color,
         opacity: object.style.opacity,
@@ -810,12 +818,17 @@ pub(crate) fn object_prims(
             } else if (!connector.label.trim().is_empty() || object.has_label_list())
                 && let Some(anchor) = connector.primary_label_anchor(points)
             {
+                let projection = object.markup_label_projection();
+                let (label, rich) = match &projection {
+                    Some((text, rich)) => (text.as_str(), Some(rich)),
+                    None => (connector.label.as_str(), object.label_rich_text.as_deref()),
+                };
                 push_connector_label(
                     &mut out,
                     object,
-                    object.label_rich_text.as_deref(),
+                    rich,
                     anchor,
-                    &connector.label,
+                    label,
                     false,
                     text_color,
                     backdrop,

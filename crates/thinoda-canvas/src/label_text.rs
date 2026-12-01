@@ -16,6 +16,17 @@ use thinoda_core::{
 
 use crate::render::{Xf, color32, opacity_color};
 
+pub(crate) struct MarkupPaintStyle<'a> {
+    pub font_family: Option<&'a str>,
+    pub align: TextAlign,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strike: bool,
+    pub rotation_degrees: f32,
+    pub pivot: Pos2,
+}
+
 /// Screen-space corners of a text-space rectangle.
 fn corners(layout: &LabelLayout, rect: thinoda_core::Rect, xf: Xf) -> Vec<Pos2> {
     let max = rect.max();
@@ -184,6 +195,129 @@ pub(crate) fn paint(
     }
 }
 
+/// Paints a retained core markup layout without asking egui to wrap it again.
+pub(crate) fn paint_markup_layout(
+    painter: &Painter,
+    layout: &thinoda_core::MarkupLayout,
+    origin: Pos2,
+    font_size: f32,
+    color: Color32,
+    zoom: f32,
+    style: &MarkupPaintStyle<'_>,
+) {
+    let angle = style.rotation_degrees.to_radians();
+    let rotation = Rot2::from_angle(angle);
+    for line in &layout.lines {
+        let line_offset = match style.align {
+            TextAlign::Left => 0.0,
+            TextAlign::Center => -line.width / 2.0,
+            TextAlign::Right => -line.width,
+        };
+        for run in &line.runs {
+            let font_family = if run.style.code {
+                egui::FontFamily::Monospace
+            } else {
+                crate::measure::font_family(painter.ctx(), style.font_family)
+            };
+            let run_color = color;
+            if run.style.math {
+                let display_size = (font_size * zoom).max(0.01);
+                let equation_size = display_size.clamp(8.0, 32.0);
+                if let Ok(equation) = thinoda_core::equations::layout_markup(
+                    &run.text,
+                    equation_size,
+                    |character, size| {
+                        let galley = painter.layout_no_wrap(
+                            character.to_string(),
+                            FontId::new(
+                                crate::measure::render_font_size(size),
+                                font_family.clone(),
+                            ),
+                            run_color,
+                        );
+                        (galley.size().x, galley.size().y)
+                    },
+                ) {
+                    let scale = display_size / equation_size;
+                    let baseline = origin.y + run.baseline * zoom;
+                    let left = origin.x + (run.x + line_offset) * zoom;
+                    let top = baseline - equation.baseline * scale;
+                    let to_screen = |x: f32, y: f32| {
+                        let point = Pos2::new(left + x * scale, top + y * scale);
+                        style.pivot + rotation * (point - style.pivot)
+                    };
+                    for primitive in equation.primitives {
+                        match primitive {
+                            thinoda_core::equations::Primitive::Glyph {
+                                character,
+                                x,
+                                y,
+                                size,
+                            } => {
+                                let galley = painter.layout_no_wrap(
+                                    character.to_string(),
+                                    FontId::new(
+                                        crate::measure::render_font_size(size * scale),
+                                        font_family.clone(),
+                                    ),
+                                    run_color,
+                                );
+                                painter.add(
+                                    TextShape::new(to_screen(x, y), galley, run_color)
+                                        .with_angle(angle),
+                                );
+                            }
+                            thinoda_core::equations::Primitive::Rule { x, y, width } => {
+                                painter.line_segment(
+                                    [to_screen(x, y), to_screen(x + width, y)],
+                                    Stroke::new((1.2 * scale).max(0.6), run_color),
+                                );
+                            }
+                        }
+                    }
+                    continue;
+                }
+            }
+            let decoration = Stroke::new((font_size * zoom / 14.0).max(0.6), run_color);
+            let mut job = LayoutJob::default();
+            job.append(
+                &run.text,
+                0.0,
+                TextFormat {
+                    font_id: FontId::new(
+                        crate::measure::render_font_size(font_size * zoom),
+                        font_family.clone(),
+                    ),
+                    color: run_color,
+                    italics: run.style.emphasis || style.italic,
+                    underline: if run.link.is_some() || style.underline {
+                        decoration
+                    } else {
+                        Stroke::NONE
+                    },
+                    strikethrough: if run.style.strike || style.strike {
+                        decoration
+                    } else {
+                        Stroke::NONE
+                    },
+                    ..Default::default()
+                },
+            );
+            let galley = painter.layout_job(job);
+            let unrotated =
+                origin + vec2(run.x + line_offset, run.baseline - galley.size().y * 0.8) * zoom;
+            let position = style.pivot + rotation * (unrotated - style.pivot);
+            if run.style.strong || style.bold {
+                painter.add(
+                    TextShape::new(position + vec2(0.45 * zoom, 0.0), galley.clone(), run_color)
+                        .with_angle(angle),
+                );
+            }
+            painter.add(TextShape::new(position, galley, run_color).with_angle(angle));
+        }
+    }
+}
+
 pub(crate) fn paint_connector(
     painter: &Painter,
     layout: &LabelLayout,
@@ -306,6 +440,44 @@ mod tests {
             };
             assert!((expected.0 - expected.1).abs() < 0.01, "{align:?}");
         }
+    }
+
+    #[test]
+    fn markup_painter_consumes_positioned_runs_without_rewrapping() {
+        let doc = thinoda_core::markup::parse(
+            "**A** [link](https://example.test)",
+            thinoda_core::MarkupProfile::Inline,
+        );
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            let measure = crate::measure::EguiMeasure::new(ctx);
+            let layout = doc.shape(&measure, 14.0, 300.0);
+            paint_markup_layout(
+                &ctx.layer_painter(egui::LayerId::background()),
+                &layout,
+                Pos2::ZERO,
+                14.0,
+                Color32::BLACK,
+                1.0,
+                &MarkupPaintStyle {
+                    font_family: None,
+                    align: TextAlign::Left,
+                    bold: false,
+                    italic: false,
+                    underline: false,
+                    strike: false,
+                    rotation_degrees: 0.0,
+                    pivot: Pos2::ZERO,
+                },
+            );
+        });
+        assert!(
+            output
+                .shapes
+                .iter()
+                .any(|shape| { matches!(shape.shape, egui::Shape::Text(_)) })
+        );
+        output.textures_delta.clear();
     }
 
     #[test]

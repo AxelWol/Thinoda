@@ -206,6 +206,12 @@ pub(crate) fn import_warning_label(warning: thinoda_io::ImportWarning) -> &'stat
         ImportWarning::DrawioLayerContentFlattened => {
             "draw.io cards, frames or extra layers were placed on the base layer; their layer assignment is not preserved"
         }
+        ImportWarning::DrawioMathConverted => {
+            "draw.io LaTeX math labels were imported as Markdown math; Thinoda draws its equation subset"
+        }
+        ImportWarning::DrawioMathKeptLiteral => {
+            "Some draw.io math stayed literal text: AsciiMath, unsupported LaTeX commands, formatted labels or additional connector labels"
+        }
         ImportWarning::Other => "Other unsupported map data",
     }
 }
@@ -593,6 +599,14 @@ const DE: &[(&str, &str)] = &[
     (
         "Card text and list structure may be flattened",
         "Text- und Listenstruktur von Karten kann vereinfacht werden",
+    ),
+    (
+        "Markup formatting exported as literal source text",
+        "Markup-Formatierung als wörtlicher Quelltext exportiert",
+    ),
+    (
+        "Math written as LaTeX text because other draw.io labels contain math delimiters",
+        "Formeln als LaTeX-Text geschrieben, weil andere draw.io-Beschriftungen Formeltrennzeichen enthalten",
     ),
     (
         "Mind-map topics and links flattened to shapes",
@@ -1845,6 +1859,10 @@ const DE: &[(&str, &str)] = &[
         "Converted drawing labels (up to 8)",
         "Beschriftungen der konvertierten Zeichnung (bis zu 8)",
     ),
+    (
+        "draw.io math labels (up to 8)",
+        "draw.io-Formelbeschriftungen (bis zu 8)",
+    ),
     ("Conversion warnings", "Konvertierungswarnungen"),
     (
         "showing the first 8 topics",
@@ -1901,6 +1919,14 @@ const DE: &[(&str, &str)] = &[
     (
         "draw.io cards, frames or extra layers were placed on the base layer; their layer assignment is not preserved",
         "draw.io-Karten, Rahmen oder zusätzliche Ebenen wurden auf die Basisebene gelegt; ihre Ebenenzuordnung bleibt nicht erhalten",
+    ),
+    (
+        "draw.io LaTeX math labels were imported as Markdown math; Thinoda draws its equation subset",
+        "LaTeX-Formeln aus draw.io wurden als Markdown-Formeln importiert; Thinoda zeichnet seinen Formel-Teilumfang",
+    ),
+    (
+        "Some draw.io math stayed literal text: AsciiMath, unsupported LaTeX commands, formatted labels or additional connector labels",
+        "Manche draw.io-Formeln bleiben wörtlicher Text: AsciiMath, nicht unterstützte LaTeX-Befehle, formatierte Beschriftungen oder zusätzliche Verbinderbeschriftungen",
     ),
     (
         "Other unsupported map data",
@@ -2974,6 +3000,36 @@ const DE: &[(&str, &str)] = &[
     (
         "Formatting is stored as Markdown text; other views and exports may show markup.",
         "Formatierung wird als Markdown-Text gespeichert; andere Ansichten und Exporte können die Auszeichnung anzeigen.",
+    ),
+    (
+        "Convert formatting to Markdown",
+        "Formatierung in Markdown umwandeln",
+    ),
+    (
+        "Rewrites bold, italic and strikethrough as Markdown source and turns on Markdown for this text.",
+        "Schreibt Fett, Kursiv und Durchgestrichen als Markdown-Quelltext und schaltet Markdown für diesen Text ein.",
+    ),
+    (
+        "Some formatting has no Markdown equivalent and was removed. Undo restores it.",
+        "Einige Formatierungen haben keine Markdown-Entsprechung und wurden entfernt. Rückgängig stellt sie wieder her.",
+    ),
+    (
+        "Markdown text (preview): turn on Markdown in the Styles context menu. While editing, Ctrl+B, Ctrl+I, Ctrl+D, Ctrl+E and Ctrl+M wrap the selection in bold, italic, strikethrough, code or $math$ markers.",
+        "Markdown-Text (Vorschau): Schalten Sie Markdown im Kontextmenü „Stile“ ein. Beim Bearbeiten umschließen Strg+B, Strg+I, Strg+D, Strg+E und Strg+M die Auswahl mit Markierungen für Fett, Kursiv, Durchgestrichen, Code oder $Formel$.",
+    ),
+    (
+        "Markdown text supports emphasis, strikethrough, code, link text and $...$ math with the notes equation syntax. Other LaTeX commands stay literal. Search and Replace work on the source text.",
+        "Markdown-Text unterstützt Hervorhebung, Durchstreichen, Code, Linktext und $...$-Formeln mit der Syntax der Notizformeln. Andere LaTeX-Befehle bleiben wörtlich erhalten. Suchen und Ersetzen arbeiten auf dem Quelltext.",
+    ),
+    ("Enable $math$ in note", "$Formeln$ in Notiz aktivieren"),
+    (
+        "Treats $...$ in this Markdown note as math. Older Thinoda versions cannot open the file afterwards.",
+        "Behandelt $...$ in dieser Markdown-Notiz als Formel. Ältere Thinoda-Versionen können die Datei danach nicht öffnen.",
+    ),
+    ("Disable $math$ in note", "$Formeln$ in Notiz deaktivieren"),
+    (
+        "Shows $...$ in this Markdown note as ordinary text again.",
+        "Zeigt $...$ in dieser Markdown-Notiz wieder als normalen Text.",
     ),
     (
         "Preview does not open links or load images.",
@@ -6572,6 +6628,8 @@ mod tests {
             "Boundary and relationship styling or routing omitted",
             "Other sheets omitted",
             "Presentation slides omitted",
+            "Markup formatting exported as literal source text",
+            "Math written as LaTeX text because other draw.io labels contain math delimiters",
         ];
         for key in outline_export_losses {
             assert!(

@@ -3711,6 +3711,7 @@ fn parse_topic(
                     .and_then(|x| x.get("svg:fill").or_else(|| x.get("fill")))
                     .and_then(Value::as_str)
                     .and_then(color),
+                title_syntax: None,
             });
         }
     }
@@ -3934,6 +3935,7 @@ fn place_linked_floating(s: &mut Sheet, links: &[(TopicId, TopicId, Option<Vec2>
             control_points: None,
             title: String::new(),
             color: None,
+            title_syntax: None,
         });
     }
 }
@@ -4111,6 +4113,7 @@ pub(crate) fn import_with_report(bytes: &[u8]) -> Result<(Workbook, Vec<ImportWa
                                     .and_then(|props| props.get("line-color"))
                                     .and_then(Value::as_str)
                                     .and_then(color),
+                                title_syntax: None,
                             });
                         } else {
                             context.warn(ImportWarning::Other);
@@ -4931,6 +4934,7 @@ fn legacy_import_topic(
                     .map(LegacyXmlNode::text)
                     .filter(|title| !title.is_empty()),
                 color: boundary_color,
+                title_syntax: None,
             });
         }
     }
@@ -5103,6 +5107,7 @@ fn import_legacy_xml_with_resources(
                             .unwrap_or_default(),
                         color: relation_color,
                         control_points: None,
+                        title_syntax: None,
                     });
                 } else {
                     context.warnings.insert(ImportWarning::Other);
@@ -5142,6 +5147,29 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use zip::write::SimpleFileOptions;
+
+    #[test]
+    fn markup_titles_export_as_source_with_loss_and_private_snapshot_round_trip() {
+        let mut book = Workbook::default();
+        let root = book.sheets[0].root;
+        book.sheets[0].topics.get_mut(&root).unwrap().title = "**source**".into();
+        book.sheets[0].topics.get_mut(&root).unwrap().title_syntax = Some(
+            thinoda_core::markup::MarkupSyntax::gfm(thinoda_core::markup::MarkupProfile::Inline),
+        );
+
+        assert_eq!(
+            crate::export_losses(
+                &book,
+                crate::Format::XMind,
+                &crate::ExportOptions::default()
+            ),
+            vec![crate::ExportLoss::MarkupExportedAsSource(1)]
+        );
+        let bytes = export(&book).unwrap();
+        let (reopened, warnings) = import_with_report(&bytes).unwrap();
+        assert!(warnings.is_empty());
+        assert_eq!(reopened, book);
+    }
 
     fn png(color: [u8; 3], width: u32, height: u32) -> Vec<u8> {
         let mut bytes = Cursor::new(Vec::new());
@@ -9213,6 +9241,7 @@ mod tests {
             range: Some(ChildRange { start: 1, end: 2 }),
             title: Some("Group".into()),
             color: Color::from_hex("#336699"),
+            title_syntax: None,
         });
         let relationship_id = sheet.alloc_relationship_id();
         sheet.relationships.push(thinoda_core::Relationship {
@@ -9222,6 +9251,7 @@ mod tests {
             title: "relates".into(),
             color: Color::from_hex("#AA0000"),
             control_points: Some([Vec2::new(40.0, -30.0), Vec2::new(-20.0, 15.5)]),
+            title_syntax: None,
         });
         let reference = sheet
             .resources

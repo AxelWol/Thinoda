@@ -331,6 +331,9 @@ pub enum BranchSide {
 pub struct Topic {
     pub id: TopicId,
     pub title: String,
+    /// Optional syntax metadata; `title` remains the single persisted source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_syntax: Option<crate::markup::MarkupSyntax>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<TopicId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -393,10 +396,17 @@ pub struct Topic {
 }
 
 impl Topic {
+    /// Visible title text: the markup projection when `title_syntax` is valid,
+    /// the stored title otherwise. Used for accessible names.
+    pub fn display_title(&self) -> std::borrow::Cow<'_, str> {
+        label_display_text(&self.title, self.title_syntax.as_ref())
+    }
+
     pub fn new(id: TopicId, title: impl Into<String>) -> Self {
         Self {
             id,
             title: title.into(),
+            title_syntax: None,
             parent: None,
             children: Vec::new(),
             collapsed: false,
@@ -446,9 +456,31 @@ pub struct Relationship {
     /// Cubic controls relative to the from/to topic centers; None uses automatic routing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control_points: Option<[Vec2; 2]>,
+    /// Markup syntax of `title` (inline profile); requires native format 58.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_syntax: Option<crate::markup::MarkupSyntax>,
+}
+
+/// Visible text of a relationship or boundary label: the parsed projection for
+/// markup labels, the stored text otherwise.
+pub fn label_display_text<'a>(
+    title: &'a str,
+    syntax: Option<&crate::markup::MarkupSyntax>,
+) -> std::borrow::Cow<'a, str> {
+    match syntax.filter(|syntax| syntax.validate().is_ok()) {
+        Some(syntax) => {
+            std::borrow::Cow::Owned(crate::markup::parse(title, syntax.profile).visible_text())
+        }
+        None => std::borrow::Cow::Borrowed(title),
+    }
 }
 
 impl Relationship {
+    /// Visible label text (markup projection when syntax is set).
+    pub fn display_title(&self) -> std::borrow::Cow<'_, str> {
+        label_display_text(&self.title, self.title_syntax.as_ref())
+    }
+
     /// Bounds each finite offset to one million map units to keep curve arithmetic usable.
     pub fn valid_control_points(points: Option<[Vec2; 2]>) -> bool {
         points.is_none_or(|points| {
@@ -486,6 +518,18 @@ pub struct Boundary {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<Color>,
+    /// Markup syntax of `title` (inline profile); requires native format 58.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_syntax: Option<crate::markup::MarkupSyntax>,
+}
+
+impl Boundary {
+    /// Visible label text (markup projection when syntax is set).
+    pub fn display_title(&self) -> Option<std::borrow::Cow<'_, str>> {
+        self.title
+            .as_deref()
+            .map(|title| label_display_text(title, self.title_syntax.as_ref()))
+    }
 }
 
 /// A named frame containing independent floating topic trees and explicit canvas objects.
@@ -876,6 +920,27 @@ impl Sheet {
     /// Whether any object needs inline-label-aware persistence.
     pub fn has_rich_labels(&self) -> bool {
         self.canvas.has_rich_labels()
+    }
+
+    /// Whether a topic title or canvas label carries syntax metadata.
+    pub fn has_text_markup(&self) -> bool {
+        self.topics
+            .values()
+            .any(|topic| topic.title_syntax.is_some())
+            || self
+                .canvas
+                .objects
+                .iter()
+                .any(|object| object.label_syntax.is_some())
+            || crate::notes::sheet_has_markdown_v2_notes(self)
+            || self
+                .relationships
+                .iter()
+                .any(|relationship| relationship.title_syntax.is_some())
+            || self
+                .boundaries
+                .iter()
+                .any(|boundary| boundary.title_syntax.is_some())
     }
 
     /// Whether any connector needs rich-connector-label-aware persistence.
@@ -1835,7 +1900,56 @@ impl Sheet {
         if self.root_topic().parent.is_some() {
             return Err("root has a parent".into());
         }
+        let label_syntaxes = self
+            .relationships
+            .iter()
+            .map(|relationship| {
+                (
+                    relationship.id.to_string(),
+                    relationship.title_syntax.as_ref(),
+                )
+            })
+            .chain(
+                self.boundaries
+                    .iter()
+                    .map(|boundary| (boundary.id.to_string(), boundary.title_syntax.as_ref())),
+            );
+        for (id, syntax) in label_syntaxes {
+            if let Some(syntax) = syntax {
+                syntax
+                    .validate()
+                    .map_err(|error| format!("label {id}: {error}"))?;
+                if syntax.profile != crate::markup::MarkupProfile::Inline {
+                    return Err(format!("label {id} markup must use the Inline profile"));
+                }
+            }
+        }
         for (id, t) in &self.topics {
+            if let Some(syntax) = &t.title_syntax {
+                syntax
+                    .validate()
+                    .map_err(|error| format!("topic {id}: {error}"))?;
+                let expected_profile = if t.card.is_some_and(|card| {
+                    matches!(
+                        card.kind,
+                        crate::board::CardKind::Sticky | crate::board::CardKind::Text
+                    )
+                }) {
+                    crate::markup::MarkupProfile::Label
+                } else {
+                    crate::markup::MarkupProfile::Inline
+                };
+                if syntax.profile != expected_profile {
+                    return Err(format!(
+                        "topic {id} title markup must use the {expected_profile:?} profile"
+                    ));
+                }
+                if !t.inline_text.is_empty() {
+                    return Err(format!(
+                        "topic {id} cannot combine markup syntax with inline text formatting"
+                    ));
+                }
+            }
             if let Some(source) = &t.drawio_source_id {
                 crate::drawio_passthrough::valid_id(source, "draw.io topic id")?;
                 if matches!(source.as_str(), "0" | "1") {
@@ -2844,6 +2958,18 @@ impl Workbook {
         self.sheets.iter().any(Sheet::has_inline_text)
     }
 
+    /// Whether a sheet contains syntax metadata for source-first markup.
+    pub fn has_text_markup(&self) -> bool {
+        self.sheets.iter().any(Sheet::has_text_markup)
+    }
+
+    /// Whether an imported draw.io page remembers `math="1"`.
+    pub fn has_drawio_page_math(&self) -> bool {
+        self.sheets
+            .iter()
+            .any(|sheet| sheet.drawio.as_ref().is_some_and(|page| page.math))
+    }
+
     /// Whether any sheet uses card baseline overrides.
     pub fn has_card_baseline_overrides(&self) -> bool {
         self.sheets.iter().any(Sheet::has_card_baseline_overrides)
@@ -3291,6 +3417,88 @@ mod tests {
     use super::*;
 
     #[test]
+    fn relationship_and_boundary_labels_carry_inline_markup() {
+        let mut sheet = Sheet::new("S", "Root");
+        let a = sheet.insert_child(sheet.root, "A").unwrap();
+        let b = sheet.insert_child(sheet.root, "B").unwrap();
+        let rel = sheet.add_relationship(a, b).unwrap();
+        let boundary = sheet.add_boundary(&[a, b]).unwrap();
+        sheet
+            .set_relationship_title(rel, "**links** to `B`")
+            .unwrap();
+        sheet
+            .set_boundary_title(boundary, Some("_Group_ & co".into()))
+            .unwrap();
+        assert!(!sheet.has_text_markup());
+        assert_eq!(sheet.relationships[0].display_title(), "**links** to `B`");
+
+        let inline = crate::MarkupSyntax::gfm(crate::MarkupProfile::Inline);
+        sheet
+            .set_relationship_title_syntax(rel, Some(inline.clone()))
+            .unwrap();
+        sheet
+            .set_boundary_title_syntax(boundary, Some(inline))
+            .unwrap();
+        assert!(sheet.has_text_markup());
+        sheet.validate().unwrap();
+        assert_eq!(sheet.relationships[0].display_title(), "links to B");
+        assert_eq!(
+            sheet.boundaries[0].display_title().as_deref(),
+            Some("Group & co")
+        );
+        assert!(
+            sheet
+                .set_relationship_title_syntax(
+                    rel,
+                    Some(crate::MarkupSyntax::gfm(crate::MarkupProfile::Label)),
+                )
+                .is_err()
+        );
+        sheet.relationships[0].title_syntax =
+            Some(crate::MarkupSyntax::gfm(crate::MarkupProfile::Label));
+        assert!(sheet.validate().unwrap_err().contains("Inline profile"));
+    }
+
+    #[test]
+    fn markup_metadata_cannot_coexist_with_inline_formatting() {
+        let mut sheet = Sheet::new("S", "Root");
+        let mut rich_title = crate::InlineText::default();
+        rich_title
+            .update_range("Root", 0..4, |style| style.bold = Some(true))
+            .unwrap();
+        let topic = sheet.topic_mut(sheet.root).unwrap();
+        topic.title_syntax = Some(crate::MarkupSyntax::gfm(crate::MarkupProfile::Inline));
+        topic.inline_text = rich_title;
+        assert!(
+            sheet
+                .validate()
+                .unwrap_err()
+                .contains("cannot combine markup syntax with inline text formatting")
+        );
+
+        let mut sheet = Sheet::new("Board", "");
+        let mut shape = crate::CanvasObject::shape(
+            crate::ShapeKind::Rectangle,
+            crate::Rect::from_min_size(crate::Vec2::ZERO, crate::Vec2::new(80.0, 60.0)),
+        );
+        shape.set_label("Label").unwrap();
+        let mut rich_label = crate::InlineText::default();
+        rich_label
+            .update_range("Label", 0..5, |style| style.italic = Some(true))
+            .unwrap();
+        let id = sheet.add_canvas_object(shape).unwrap();
+        let shape = sheet.canvas.object_mut(id).unwrap();
+        shape.label_rich_text = Some(std::sync::Arc::new(rich_label));
+        shape.label_syntax = Some(crate::MarkupSyntax::gfm(crate::MarkupProfile::Label));
+        assert!(
+            sheet
+                .validate()
+                .unwrap_err()
+                .contains("cannot combine markup syntax with inline label formatting")
+        );
+    }
+
+    #[test]
     fn update_semantic_relation_validates_before_replacing_the_record() {
         use crate::semantic::{
             Participant, ParticipantKind, PerformerRef, Role, SemanticEntity, SemanticEntityId,
@@ -3576,6 +3784,7 @@ mod tests {
             title: String::new(),
             color: None,
             control_points: None,
+            title_syntax: None,
         });
         let bid = s.alloc_boundary_id();
         s.boundaries.push(Boundary {
@@ -3584,6 +3793,7 @@ mod tests {
             range: None,
             title: None,
             color: None,
+            title_syntax: None,
         });
         s.detach_subtree(a).unwrap();
         assert!(s.relationships.is_empty());
@@ -3604,6 +3814,7 @@ mod tests {
             range: Some(ChildRange { start: 1, end: 2 }),
             title: None,
             color: None,
+            title_syntax: None,
         });
         s.add_child(s.root, Some(0), "new first");
         assert_eq!(s.boundaries[0].range, Some(ChildRange { start: 2, end: 3 }));

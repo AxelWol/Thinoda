@@ -178,11 +178,19 @@ pub struct DrawioPagePassthrough {
     /// these after deletion. Sankey IDs are remapped in their semantic extension.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cell_ids: Vec<String>,
+    /// The source page enabled draw.io math typesetting (`math="1"`). Its
+    /// LaTeX labels were imported as markup math; export restores the flag.
+    /// Requires native format 58.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub math: bool,
 }
 
 impl DrawioPagePassthrough {
     pub fn is_empty(&self) -> bool {
-        self.diagram_id.is_none() && self.model_attributes.is_empty() && self.cell_ids.is_empty()
+        self.diagram_id.is_none()
+            && self.model_attributes.is_empty()
+            && self.cell_ids.is_empty()
+            && !self.math
     }
 
     pub fn byte_len(&self) -> usize {
@@ -354,6 +362,7 @@ mod tests {
             diagram_id: Some("page-1".into()),
             model_attributes: vec![("future".into(), "1".into())],
             cell_ids: vec!["0".into(), "1".into()],
+            math: false,
         };
         page.validate().unwrap();
         let mut bad = page.clone();

@@ -366,6 +366,7 @@ fn template_recents_are_bounded_deduplicated_validated_and_independent_of_files(
     assert_eq!(Settings::load(&paths).unwrap(), settings);
     let legacy: Settings = toml::from_str("language = \"english\"").unwrap();
     assert!(legacy.recent_templates.is_empty());
+    assert!(!legacy.markup_preview);
 }
 
 #[test]
@@ -410,6 +411,7 @@ fn settings_roundtrip_every_field() {
         show_format_panel: false,
         show_topic_toolbar: false,
         show_topic_add_buttons: false,
+        markup_preview: true,
         layers_panel_position: Some([220.0, 100.0]),
         default_cjk_font: Some("Noto Sans CJK JP".into()),
         show_alignment_guides: true,

@@ -4,6 +4,9 @@
 pub const MAX_SOURCE_BYTES: usize = 512;
 pub const MAX_NODES: usize = 128;
 pub const MAX_DEPTH: usize = 8;
+pub const MAX_MARKUP_SOURCE_BYTES: usize = 2048;
+pub const MAX_MARKUP_NODES: usize = 1024;
+pub const MAX_MARKUP_DEPTH: usize = 16;
 pub const MAX_WIDTH: f32 = 4096.0;
 pub const MAX_HEIGHT: f32 = 2048.0;
 pub const FENCE: &str = "```thinoda-math-v1\n";
@@ -19,6 +22,7 @@ pub enum Expr {
     Glyph(char),
     Row(Vec<Expr>),
     Fraction(Box<Expr>, Box<Expr>),
+    Radical(Box<Expr>),
     Scripts {
         base: Box<Expr>,
         upper: Option<Box<Expr>>,
@@ -27,17 +31,43 @@ pub enum Expr {
 }
 
 pub fn parse(source: &str) -> Result<Expr, &'static str> {
-    if source.len() > MAX_SOURCE_BYTES {
+    parse_with_limits(source, MAX_SOURCE_BYTES, MAX_NODES, MAX_DEPTH, false)
+}
+
+/// Restricted markup-math grammar. It keeps the legacy notes parser's accepted
+/// language and limits intact while allowing a larger, separately bounded
+/// source and a simple square-root primitive.
+pub fn parse_markup(source: &str) -> Result<Expr, &'static str> {
+    parse_with_limits(
+        source,
+        MAX_MARKUP_SOURCE_BYTES,
+        MAX_MARKUP_NODES,
+        MAX_MARKUP_DEPTH,
+        true,
+    )
+}
+
+fn parse_with_limits(
+    source: &str,
+    max_source_bytes: usize,
+    max_nodes: usize,
+    max_depth: usize,
+    allow_radical: bool,
+) -> Result<Expr, &'static str> {
+    if source.len() > max_source_bytes {
         return Err(LIMIT_ERROR);
     }
     struct Parser<'a> {
         remaining: &'a str,
         nodes: usize,
+        max_nodes: usize,
+        max_depth: usize,
+        allow_radical: bool,
     }
     impl Parser<'_> {
         fn node(&mut self) -> Result<(), &'static str> {
             self.nodes += 1;
-            if self.nodes > MAX_NODES {
+            if self.nodes > self.max_nodes {
                 Err(LIMIT_ERROR)
             } else {
                 Ok(())
@@ -52,7 +82,7 @@ pub fn parse(source: &str) -> Result<Expr, &'static str> {
         }
 
         fn row(&mut self, depth: usize) -> Result<Expr, &'static str> {
-            if depth > MAX_DEPTH {
+            if depth > self.max_depth {
                 return Err(LIMIT_ERROR);
             }
             self.node()?;
@@ -69,6 +99,9 @@ pub fn parse(source: &str) -> Result<Expr, &'static str> {
                 let mut atom = if self.remaining.starts_with("\\frac") {
                     self.remaining = &self.remaining[5..];
                     Expr::Fraction(Box::new(self.group(depth)?), Box::new(self.group(depth)?))
+                } else if self.allow_radical && self.remaining.starts_with("\\sqrt") {
+                    self.remaining = &self.remaining[5..];
+                    Expr::Radical(Box::new(self.group(depth)?))
                 } else if c == '{' {
                     self.group(depth)?
                 } else if c.is_ascii_alphanumeric() || "+-=()[],./:|".contains(c) {
@@ -110,6 +143,9 @@ pub fn parse(source: &str) -> Result<Expr, &'static str> {
     let mut parser = Parser {
         remaining: source,
         nodes: 0,
+        max_nodes,
+        max_depth,
+        allow_radical,
     };
     let expression = parser.row(0)?;
     if !parser.remaining.is_empty() {
@@ -155,123 +191,151 @@ impl Layout {
     }
 }
 
-/// Parse before laying out; callers cannot supply an unbounded recursive tree.
-/// `measure` returns glyph width/height in the same units as `size`.
-pub fn layout(
-    source: &str,
-    size: f32,
-    measure: impl Fn(char, f32) -> (f32, f32),
-) -> Result<Layout, &'static str> {
-    fn render(expr: &Expr, size: f32, measure: &impl Fn(char, f32) -> (f32, f32)) -> Layout {
-        match expr {
-            Expr::Glyph(character) => {
-                let (width, height) = measure(*character, size);
-                Layout {
-                    width,
-                    height,
-                    baseline: height * 0.75,
-                    primitives: vec![Primitive::Glyph {
-                        character: *character,
-                        x: 0.0,
-                        y: 0.0,
-                        size,
-                    }],
-                }
-            }
-            Expr::Row(items) => {
-                let items: Vec<_> = items
-                    .iter()
-                    .map(|item| render(item, size, measure))
-                    .collect();
-                let baseline = items.iter().map(|item| item.baseline).fold(0.0, f32::max);
-                let descent = items
-                    .iter()
-                    .map(|item| item.height - item.baseline)
-                    .fold(0.0, f32::max);
-                let mut result = Layout {
-                    baseline,
-                    height: baseline + descent,
-                    ..Default::default()
-                };
-                for item in items {
-                    let x = result.width;
-                    let y = baseline - item.baseline;
-                    result.width += item.width;
-                    result.append(item, x, y);
-                }
-                result
-            }
-            Expr::Fraction(top, bottom) => {
-                let top = render(top, size * 0.85, measure);
-                let bottom = render(bottom, size * 0.85, measure);
-                let width = top.width.max(bottom.width) + size * 0.4;
-                let gap = size * 0.16;
-                let rule_y = top.height + gap;
-                let bottom_y = rule_y + gap;
-                let mut result = Layout {
-                    width,
-                    height: bottom_y + bottom.height,
-                    baseline: rule_y + size * 0.25,
-                    ..Default::default()
-                };
-                let top_x = (width - top.width) / 2.0;
-                let bottom_x = (width - bottom.width) / 2.0;
-                result.append(top, top_x, 0.0);
-                result.append(bottom, bottom_x, bottom_y);
-                result.primitives.push(Primitive::Rule {
+/// Layout a validated expression with the existing glyph/rule representation.
+fn render_expr(expr: &Expr, size: f32, measure: &impl Fn(char, f32) -> (f32, f32)) -> Layout {
+    match expr {
+        Expr::Glyph(character) => {
+            let (width, height) = measure(*character, size);
+            Layout {
+                width,
+                height,
+                baseline: height * 0.75,
+                primitives: vec![Primitive::Glyph {
+                    character: *character,
                     x: 0.0,
-                    y: rule_y,
-                    width,
-                });
-                result
-            }
-            Expr::Scripts { base, upper, lower } => {
-                let base = render(base, size, measure);
-                let upper = upper
-                    .as_ref()
-                    .map(|item| render(item, size * 0.65, measure));
-                let lower = lower
-                    .as_ref()
-                    .map(|item| render(item, size * 0.65, measure));
-                let top = upper.as_ref().map_or(0.0, |item| item.height * 0.75);
-                let lower_y = top + base.height * 0.8;
-                let mut result = Layout {
-                    width: base.width
-                        + upper
-                            .as_ref()
-                            .map_or(0.0, |item| item.width)
-                            .max(lower.as_ref().map_or(0.0, |item| item.width)),
-                    height: (top + base.height)
-                        .max(lower_y + lower.as_ref().map_or(0.0, |item| item.height)),
-                    baseline: top + base.baseline,
-                    ..Default::default()
-                };
-                let x = base.width;
-                result.append(base, 0.0, top);
-                if let Some(upper) = upper {
-                    result.append(upper, x, 0.0);
-                }
-                if let Some(lower) = lower {
-                    result.append(lower, x, lower_y);
-                }
-                result
+                    y: 0.0,
+                    size,
+                }],
             }
         }
+        Expr::Row(items) => {
+            let items: Vec<_> = items
+                .iter()
+                .map(|item| render_expr(item, size, measure))
+                .collect();
+            let baseline = items.iter().map(|item| item.baseline).fold(0.0, f32::max);
+            let descent = items
+                .iter()
+                .map(|item| item.height - item.baseline)
+                .fold(0.0, f32::max);
+            let mut result = Layout {
+                baseline,
+                height: baseline + descent,
+                ..Default::default()
+            };
+            for item in items {
+                let x = result.width;
+                let y = baseline - item.baseline;
+                result.width += item.width;
+                result.append(item, x, y);
+            }
+            result
+        }
+        Expr::Fraction(top, bottom) => {
+            let top = render_expr(top, size * 0.85, measure);
+            let bottom = render_expr(bottom, size * 0.85, measure);
+            let width = top.width.max(bottom.width) + size * 0.4;
+            let gap = size * 0.16;
+            let rule_y = top.height + gap;
+            let bottom_y = rule_y + gap;
+            let mut result = Layout {
+                width,
+                height: bottom_y + bottom.height,
+                baseline: rule_y + size * 0.25,
+                ..Default::default()
+            };
+            let top_x = (width - top.width) / 2.0;
+            let bottom_x = (width - bottom.width) / 2.0;
+            result.append(top, top_x, 0.0);
+            result.append(bottom, bottom_x, bottom_y);
+            result.primitives.push(Primitive::Rule {
+                x: 0.0,
+                y: rule_y,
+                width,
+            });
+            result
+        }
+        Expr::Radical(radicand) => {
+            let radicand = render_expr(radicand, size, measure);
+            let (glyph_width, glyph_height) = measure('√', size);
+            let glyph_baseline = glyph_height * 0.75;
+            let baseline = radicand.baseline.max(glyph_baseline);
+            let radicand_y = baseline - radicand.baseline;
+            let glyph_y = baseline - glyph_baseline;
+            let radicand_x = glyph_width * 0.82;
+            let mut result = Layout {
+                width: radicand_x + radicand.width,
+                height: (radicand_y + radicand.height).max(glyph_y + glyph_height),
+                baseline,
+                ..Default::default()
+            };
+            result.primitives.push(Primitive::Glyph {
+                character: '√',
+                x: 0.0,
+                y: glyph_y,
+                size,
+            });
+            result.append(radicand, radicand_x, radicand_y);
+            result.primitives.push(Primitive::Rule {
+                x: radicand_x,
+                y: radicand_y,
+                width: result.width - radicand_x,
+            });
+            result
+        }
+        Expr::Scripts { base, upper, lower } => {
+            let base = render_expr(base, size, measure);
+            let upper = upper
+                .as_ref()
+                .map(|item| render_expr(item, size * 0.65, measure));
+            let lower = lower
+                .as_ref()
+                .map(|item| render_expr(item, size * 0.65, measure));
+            let top = upper.as_ref().map_or(0.0, |item| item.height * 0.75);
+            let lower_y = top + base.height * 0.8;
+            let mut result = Layout {
+                width: base.width
+                    + upper
+                        .as_ref()
+                        .map_or(0.0, |item| item.width)
+                        .max(lower.as_ref().map_or(0.0, |item| item.width)),
+                height: (top + base.height)
+                    .max(lower_y + lower.as_ref().map_or(0.0, |item| item.height)),
+                baseline: top + base.baseline,
+                ..Default::default()
+            };
+            let x = base.width;
+            result.append(base, 0.0, top);
+            if let Some(upper) = upper {
+                result.append(upper, x, 0.0);
+            }
+            if let Some(lower) = lower {
+                result.append(lower, x, lower_y);
+            }
+            result
+        }
     }
+}
+
+fn layout_expr(
+    expr: &Expr,
+    size: f32,
+    measure: &impl Fn(char, f32) -> (f32, f32),
+) -> Result<Layout, &'static str> {
     if !size.is_finite() || !(8.0..=32.0).contains(&size) {
         return Err(LIMIT_ERROR);
     }
     // Validate measurements before recursion: non-finite/negative metrics must
     // never reach a painter, even when supplied by another frontend.
-    let checked = |c, size| {
-        let (w, h) = measure(c, size);
-        if w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0 {
-            (w, h)
+    let checked = |character, font_size| {
+        let (width, height) = measure(character, font_size);
+        if width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0 {
+            (width, height)
         } else {
             (f32::INFINITY, f32::INFINITY)
         }
     };
-    let result = render(&parse(source)?, size, &checked);
+    let result = render_expr(expr, size, &checked);
     if !result.width.is_finite()
         || !result.height.is_finite()
         || result.width > MAX_WIDTH
@@ -280,6 +344,28 @@ pub fn layout(
         return Err(LIMIT_ERROR);
     }
     Ok(result)
+}
+
+/// Parse before laying out; callers cannot supply an unbounded recursive tree.
+/// `measure` returns glyph width/height in the same units as `size`.
+pub fn layout(
+    source: &str,
+    size: f32,
+    measure: impl Fn(char, f32) -> (f32, f32),
+) -> Result<Layout, &'static str> {
+    if !size.is_finite() || !(8.0..=32.0).contains(&size) {
+        return Err(LIMIT_ERROR);
+    }
+    layout_expr(&parse(source)?, size, &measure)
+}
+
+/// Parse and lay out the issue #183 subset without changing legacy-note bounds.
+pub fn layout_markup(
+    source: &str,
+    size: f32,
+    measure: impl Fn(char, f32) -> (f32, f32),
+) -> Result<Layout, &'static str> {
+    layout_expr(&parse_markup(source)?, size, &measure)
 }
 
 /// Conservative export detection also catches malformed/unfinished source blocks.
@@ -425,6 +511,39 @@ mod tests {
         ] {
             assert!(super::layout("x", 20.0, |_, _| metrics).is_err());
         }
+    }
+
+    #[test]
+    fn markup_equation_subset_has_separate_limits_and_simple_radical_layout() {
+        assert!(parse_markup("\\frac{a}{b}+x_{i}^{2}").is_ok());
+        assert!(matches!(
+            parse_markup("\\sqrt{x}"),
+            Ok(Expr::Row(items)) if matches!(items.first(), Some(Expr::Radical(_)))
+        ));
+        assert!(parse_markup("\\alpha").is_err());
+        assert!(parse(&"a".repeat(MAX_SOURCE_BYTES + 1)).is_err());
+        assert!(parse_markup(&"a".repeat(MAX_SOURCE_BYTES + 1)).is_ok());
+        assert!(parse_markup(&"a".repeat(MAX_MARKUP_SOURCE_BYTES + 1)).is_err());
+
+        let layout = layout_markup("\\sqrt{x}", 20.0, |character, size| {
+            if character == '√' {
+                (size * 0.8, size)
+            } else {
+                (size * 0.6, size)
+            }
+        })
+        .unwrap();
+        assert!(layout.primitives.iter().any(|primitive| {
+            matches!(
+                primitive,
+                Primitive::Glyph {
+                    character: '√', ..
+                }
+            )
+        }));
+        assert!(layout.primitives.iter().any(|primitive| {
+            matches!(primitive, Primitive::Rule { width, .. } if *width > 0.0)
+        }));
     }
 
     #[test]
