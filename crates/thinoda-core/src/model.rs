@@ -903,6 +903,38 @@ impl Sheet {
         !self.data_tables.is_empty()
     }
 
+    /// Applies a bounded table edit atomically while retaining unresolved stable-ID bindings.
+    pub fn edit_data_table(
+        &mut self,
+        id: crate::data_table::DataTableId,
+        edit: impl FnOnce(&mut crate::data_table::DataTable) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut candidate = self.clone();
+        let record = candidate
+            .data_tables
+            .get_mut(&id)
+            .ok_or_else(|| format!("data table {id} not found"))?;
+        let crate::data_table::DataTableRecord::Typed(table) = record else {
+            return Err(format!(
+                "data table {id} uses an unsupported schema and is read-only"
+            ));
+        };
+        let before = table.clone();
+        edit(table)?;
+        if *table != before && table.revision == before.revision {
+            table.revision = before
+                .revision
+                .checked_add(1)
+                .ok_or("data table revision is exhausted")?;
+        }
+        if table.revision < before.revision {
+            return Err("data table revision cannot decrease".into());
+        }
+        candidate.validate_data_tables()?;
+        *self = candidate;
+        Ok(())
+    }
+
     /// Whether the sheet needs draw.io segment-route-aware persistence.
     pub fn has_drawio_segment_routes(&self) -> bool {
         self.canvas.has_drawio_segment_routes()

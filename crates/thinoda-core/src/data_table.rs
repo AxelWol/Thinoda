@@ -60,6 +60,162 @@ impl DataTable {
     pub fn try_add_row(&mut self, row: Row) -> Result<(), String> {
         let mut candidate = self.clone();
         candidate.rows.push(row);
+        self.commit_edit(candidate)
+    }
+
+    pub fn insert_row(&mut self, index: usize, row: Row) -> Result<(), String> {
+        if index > self.rows.len() {
+            return Err("row insertion index is out of range".into());
+        }
+        let mut candidate = self.clone();
+        candidate.rows.insert(index, row);
+        self.commit_edit(candidate)
+    }
+
+    pub fn delete_row(&mut self, id: RowId) -> Result<(), String> {
+        let index = self
+            .rows
+            .iter()
+            .position(|row| row.id == id)
+            .ok_or_else(|| format!("row {id} not found"))?;
+        let mut candidate = self.clone();
+        candidate.rows.remove(index);
+        self.commit_edit(candidate)
+    }
+
+    pub fn move_row(&mut self, id: RowId, index: usize) -> Result<(), String> {
+        let current = self
+            .rows
+            .iter()
+            .position(|row| row.id == id)
+            .ok_or_else(|| format!("row {id} not found"))?;
+        if index >= self.rows.len() {
+            return Err("row destination index is out of range".into());
+        }
+        if current == index {
+            return Ok(());
+        }
+        let mut candidate = self.clone();
+        let row = candidate.rows.remove(current);
+        candidate.rows.insert(index, row);
+        self.commit_edit(candidate)
+    }
+
+    pub fn set_cell(
+        &mut self,
+        row_id: RowId,
+        column_id: ColumnId,
+        value: Cell,
+    ) -> Result<(), String> {
+        let column_index = self
+            .columns
+            .iter()
+            .position(|column| column.id == column_id)
+            .ok_or_else(|| format!("column {column_id} not found"))?;
+        let mut candidate = self.clone();
+        let row = candidate
+            .rows
+            .iter_mut()
+            .find(|row| row.id == row_id)
+            .ok_or_else(|| format!("row {row_id} not found"))?;
+        row.cells[column_index] = value;
+        self.commit_edit(candidate)
+    }
+
+    pub fn insert_column(
+        &mut self,
+        index: usize,
+        column: Column,
+        default: Cell,
+    ) -> Result<(), String> {
+        if index > self.columns.len() {
+            return Err("column insertion index is out of range".into());
+        }
+        let mut candidate = self.clone();
+        candidate.columns.insert(index, column);
+        for row in &mut candidate.rows {
+            row.cells.insert(index, default.clone());
+        }
+        self.commit_edit(candidate)
+    }
+
+    pub fn delete_column(&mut self, id: ColumnId) -> Result<(), String> {
+        let index = self
+            .columns
+            .iter()
+            .position(|column| column.id == id)
+            .ok_or_else(|| format!("column {id} not found"))?;
+        let mut candidate = self.clone();
+        candidate.columns.remove(index);
+        for row in &mut candidate.rows {
+            row.cells.remove(index);
+        }
+        self.commit_edit(candidate)
+    }
+
+    pub fn move_column(&mut self, id: ColumnId, index: usize) -> Result<(), String> {
+        let current = self
+            .columns
+            .iter()
+            .position(|column| column.id == id)
+            .ok_or_else(|| format!("column {id} not found"))?;
+        if index >= self.columns.len() {
+            return Err("column destination index is out of range".into());
+        }
+        if current == index {
+            return Ok(());
+        }
+        let mut candidate = self.clone();
+        let column = candidate.columns.remove(current);
+        candidate.columns.insert(index, column);
+        for row in &mut candidate.rows {
+            let cell = row.cells.remove(current);
+            row.cells.insert(index, cell);
+        }
+        self.commit_edit(candidate)
+    }
+
+    pub fn change_column_kind(&mut self, id: ColumnId, kind: ColumnKind) -> Result<(), String> {
+        let index = self
+            .columns
+            .iter()
+            .position(|column| column.id == id)
+            .ok_or_else(|| format!("column {id} not found"))?;
+        if self.columns[index].kind == kind {
+            return Ok(());
+        }
+        let mut candidate = self.clone();
+        candidate.columns[index].kind = kind;
+        for row in &mut candidate.rows {
+            let cell = &mut row.cells[index];
+            if matches!(cell, Cell::Invalid { .. }) || cell_matches_kind(cell, kind) {
+                continue;
+            }
+            let raw = cell_raw_value(cell);
+            let reason = match (&*cell, kind) {
+                (Cell::DateTime(value), ColumnKind::DateTime { zone_mode })
+                    if value.offset_minutes.is_some()
+                        != matches!(zone_mode, DateTimeZoneMode::Offset) =>
+                {
+                    InvalidReason::MixedZoneMode
+                }
+                (Cell::Link(value), ColumnKind::Link)
+                    if crate::link_policy::parse_link(value).is_err() =>
+                {
+                    InvalidReason::InvalidLink
+                }
+                _ => InvalidReason::TypeMismatch,
+            };
+            *cell = Cell::Invalid { raw, reason };
+        }
+        self.commit_edit(candidate)
+    }
+
+    fn commit_edit(&mut self, mut candidate: Self) -> Result<(), String> {
+        candidate.revision = self
+            .revision
+            .checked_add(1)
+            .ok_or("data table revision is exhausted")?;
         candidate.validate()?;
         *self = candidate;
         Ok(())
@@ -157,6 +313,50 @@ impl DataTable {
             ));
         }
         serialized.map_err(|_| "data table could not be serialized".to_owned())
+    }
+}
+
+fn cell_matches_kind(cell: &Cell, kind: ColumnKind) -> bool {
+    match (cell, kind) {
+        (Cell::Empty | Cell::Invalid { .. }, _) => true,
+        (Cell::Text(_), ColumnKind::Text) => true,
+        (Cell::Number(_), ColumnKind::Number) => true,
+        (Cell::Date(_), ColumnKind::Date) => true,
+        (Cell::DateTime(value), ColumnKind::DateTime { zone_mode }) => {
+            value.offset_minutes.is_some() == matches!(zone_mode, DateTimeZoneMode::Offset)
+        }
+        (Cell::Boolean(_), ColumnKind::Boolean) => true,
+        (Cell::Link(_), ColumnKind::Link) => true,
+        _ => false,
+    }
+}
+
+fn cell_raw_value(cell: &Cell) -> String {
+    match cell {
+        Cell::Empty => String::new(),
+        Cell::Text(value) | Cell::Link(value) => value.clone(),
+        Cell::Number(value) => value.to_string(),
+        Cell::Date(value) => value.to_string(),
+        Cell::DateTime(value) => {
+            let mut raw = format!(
+                "{}T{:02}:{:02}:{:02}",
+                value.date, value.hour, value.minute, value.second
+            );
+            if let Some(offset) = value.offset_minutes {
+                if value.unknown_offset {
+                    raw.push_str("-00:00");
+                } else if offset == 0 {
+                    raw.push('Z');
+                } else {
+                    let sign = if offset < 0 { '-' } else { '+' };
+                    let minutes = i32::from(offset).abs();
+                    raw.push_str(&format!("{sign}{:02}:{:02}", minutes / 60, minutes % 60));
+                }
+            }
+            raw
+        }
+        Cell::Boolean(value) => value.to_string(),
+        Cell::Invalid { raw, .. } => raw.clone(),
     }
 }
 
@@ -405,6 +605,97 @@ pub fn parse_number_text(
         (Some(value), _) | (_, Some(value)) => Ok(NumberParse::Value(value)),
         (None, None) => Err("invalid number".into()),
     }
+}
+
+pub fn parse_date_time_text(
+    raw: &str,
+    zone_mode: DateTimeZoneMode,
+) -> Result<DateTimeValue, InvalidReason> {
+    if raw.len() > MAX_DATA_TABLE_TEXT_CHARS || raw.contains('[') || raw.contains(']') {
+        return Err(InvalidReason::Unsupported);
+    }
+    let (date_text, time_and_zone) = raw.split_once(['T', ' ']).ok_or(InvalidReason::Parse)?;
+    let date = date_text
+        .parse::<LocalDate>()
+        .map_err(|_| InvalidReason::Parse)?;
+
+    let (time_text, offset_minutes, unknown_offset) =
+        if let Some(time) = time_and_zone.strip_suffix('Z') {
+            (time, Some(0), false)
+        } else if let Some(index) = time_and_zone
+            .get(1..)
+            .and_then(|tail| tail.find(['+', '-']).map(|index| index + 1))
+        {
+            let time = &time_and_zone[..index];
+            let offset = &time_and_zone[index..];
+            let bytes = offset.as_bytes();
+            if bytes.len() != 6
+                || bytes[3] != b':'
+                || !bytes[1..3]
+                    .iter()
+                    .chain(bytes[4..].iter())
+                    .all(u8::is_ascii_digit)
+            {
+                return Err(InvalidReason::Parse);
+            }
+            let hours = offset[1..3]
+                .parse::<i16>()
+                .map_err(|_| InvalidReason::Parse)?;
+            let minutes = offset[4..6]
+                .parse::<i16>()
+                .map_err(|_| InvalidReason::Parse)?;
+            if hours > 23 || minutes > 59 {
+                return Err(InvalidReason::OutOfRange);
+            }
+            let sign = if bytes[0] == b'-' { -1 } else { 1 };
+            let offset = sign * (hours * 60 + minutes);
+            (time, Some(offset), offset == 0 && bytes[0] == b'-')
+        } else {
+            (time_and_zone, None, false)
+        };
+
+    if time_text.contains('.') {
+        return Err(InvalidReason::Unsupported);
+    }
+    match (zone_mode, offset_minutes) {
+        (DateTimeZoneMode::Floating, Some(_)) | (DateTimeZoneMode::Offset, None) => {
+            return Err(InvalidReason::MixedZoneMode);
+        }
+        _ => {}
+    }
+
+    let parts: Vec<_> = time_text.split(':').collect();
+    if !(parts.len() == 2 || parts.len() == 3)
+        || parts
+            .iter()
+            .any(|part| part.len() != 2 || !part.bytes().all(|byte| byte.is_ascii_digit()))
+    {
+        return Err(InvalidReason::Parse);
+    }
+    let hour = parts[0].parse::<u8>().map_err(|_| InvalidReason::Parse)?;
+    let minute = parts[1].parse::<u8>().map_err(|_| InvalidReason::Parse)?;
+    let second = parts.get(2).map_or(Ok(0), |part| {
+        part.parse::<u8>().map_err(|_| InvalidReason::Parse)
+    })?;
+    if second == 60 {
+        return Err(InvalidReason::Unsupported);
+    }
+    let value = DateTimeValue {
+        date,
+        hour,
+        minute,
+        second,
+        offset_minutes,
+        unknown_offset,
+    };
+    value.validate(zone_mode).map_err(|error| {
+        if error.contains("outside years") {
+            InvalidReason::OutOfRange
+        } else {
+            InvalidReason::Parse
+        }
+    })?;
+    Ok(value)
 }
 
 fn parse_canonical_number(raw: &str) -> Option<f64> {
@@ -807,6 +1098,74 @@ mod tests {
         );
         assert!(parse_number_text("12,34,567", '.', Some(',')).is_err());
         assert!(parse_number_text("1e9999", '.', Some(',')).is_err());
+    }
+
+    #[test]
+    fn date_time_parser_preserves_zone_mode_unknown_offset_and_invalid_precision() {
+        let floating =
+            parse_date_time_text("2025-01-02 09:15", DateTimeZoneMode::Floating).unwrap();
+        assert_eq!(floating.hour, 9);
+        assert_eq!(floating.second, 0);
+        assert!(
+            parse_date_time_text("2025-01-02T09:15:30-00:00", DateTimeZoneMode::Offset)
+                .unwrap()
+                .unknown_offset
+        );
+        assert_eq!(
+            parse_date_time_text("2025-01-02T09:15Z", DateTimeZoneMode::Floating),
+            Err(InvalidReason::MixedZoneMode)
+        );
+        assert_eq!(
+            parse_date_time_text("2025-01-02T09:15:30.5Z", DateTimeZoneMode::Offset),
+            Err(InvalidReason::Unsupported)
+        );
+        assert_eq!(
+            parse_date_time_text("2025-01-02T09:15:60Z", DateTimeZoneMode::Offset),
+            Err(InvalidReason::Unsupported)
+        );
+        assert_eq!(
+            parse_date_time_text("0001-01-01T00:30+01:00", DateTimeZoneMode::Offset),
+            Err(InvalidReason::OutOfRange)
+        );
+        assert!(
+            std::panic::catch_unwind(|| {
+                parse_date_time_text("2025-01-02T", DateTimeZoneMode::Floating)
+            })
+            .unwrap()
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn table_commands_preserve_cell_identity_and_increment_revision_atomically() {
+        let mut table = sample_table();
+        table.move_column(ColumnId(12), 0).unwrap();
+        assert_eq!(table.columns[0].id, ColumnId(12));
+        assert_eq!(
+            table.rows[0].cells,
+            vec![Cell::Number(3.5), Cell::Text("sample".into())]
+        );
+        assert_eq!(table.revision, 1);
+
+        table
+            .change_column_kind(ColumnId(11), ColumnKind::Number)
+            .unwrap();
+        assert_eq!(
+            table.rows[0].cells[1],
+            Cell::Invalid {
+                raw: "sample".into(),
+                reason: InvalidReason::TypeMismatch,
+            }
+        );
+        assert_eq!(table.revision, 2);
+
+        let before = table.clone();
+        assert!(
+            table
+                .insert_row(0, Row::new(RowId(21), vec![Cell::Empty, Cell::Empty]))
+                .is_err()
+        );
+        assert_eq!(table, before);
     }
 
     #[test]

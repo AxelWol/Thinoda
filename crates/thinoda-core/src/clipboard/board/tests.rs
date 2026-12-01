@@ -46,8 +46,22 @@ fn smart_object_clipboard_copies_table_and_remaps_all_stable_ids() {
         series_orientation: Default::default(),
     });
     let object_id = source.add_smart_object(object, table).unwrap();
+    let unchanged = source.clone();
+    assert!(
+        source
+            .edit_data_table(table_id, |table| {
+                table.set_cell(row_id, column_id, Cell::Text("not a number".into()))
+            })
+            .is_err()
+    );
+    assert_eq!(source, unchanged);
+    source
+        .edit_data_table(table_id, |table| {
+            table.set_cell(row_id, column_id, Cell::Number(13.5))
+        })
+        .unwrap();
     let payload = copy(&source, &[], &[object_id]);
-    assert_eq!(payload.text, "Revenue\n12.5");
+    assert_eq!(payload.text, "Revenue\n13.5");
     let encoded = encode_board_payload(&payload).unwrap();
     assert!(encoded.starts_with(SMART_OBJECT_BOARD_PREFIX));
     let decoded = decode_board_payload(&encoded).unwrap();
@@ -66,7 +80,7 @@ fn smart_object_clipboard_copies_table_and_remaps_all_stable_ids() {
     assert_ne!(pasted_table.columns[0].id, column_id);
     assert_ne!(pasted_table.rows[0].id, row_id);
     assert_eq!(smart.bindings["values"], vec![pasted_table.columns[0].id]);
-    assert_eq!(pasted_table.rows[0].cells, vec![Cell::Number(12.5)]);
+    assert_eq!(pasted_table.rows[0].cells, vec![Cell::Number(13.5)]);
     destination.validate().unwrap();
 }
 
