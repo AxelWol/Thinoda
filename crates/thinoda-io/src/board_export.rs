@@ -314,6 +314,9 @@ pub enum ExportLoss {
     JpegTransparencyDropped,
     /// Formatted card titles are not supported by this export target.
     InlineTextDropped(usize),
+    /// XMind's public projection contains markup source as plain title text;
+    /// Thinoda metadata remains in the private workbook snapshot.
+    MarkupExportedAsSource(usize),
     /// Mind-map topics, branches and annotations are written as unlinked drawn
     /// shapes and lines: they no longer reflow or form a hierarchy.
     MapElementsFlattened(usize),
@@ -467,6 +470,21 @@ pub fn export_losses(book: &Workbook, format: Format, opts: &ExportOptions) -> V
         push(
             ExportLoss::OtherSheetsDropped,
             book.sheets.len().saturating_sub(1),
+        );
+    }
+    if format == Format::XMind {
+        push(
+            ExportLoss::MarkupExportedAsSource,
+            sheets
+                .iter()
+                .map(|(_, sheet)| {
+                    sheet
+                        .topics
+                        .values()
+                        .filter(|topic| topic.title_syntax.is_some())
+                        .count()
+                })
+                .sum(),
         );
     }
     push(

@@ -5096,6 +5096,29 @@ mod tests {
     use std::io::{Read, Write};
     use zip::write::SimpleFileOptions;
 
+    #[test]
+    fn markup_titles_export_as_source_with_loss_and_private_snapshot_round_trip() {
+        let mut book = Workbook::default();
+        let root = book.sheets[0].root;
+        book.sheets[0].topics.get_mut(&root).unwrap().title = "**source**".into();
+        book.sheets[0].topics.get_mut(&root).unwrap().title_syntax = Some(
+            thinoda_core::markup::MarkupSyntax::gfm(thinoda_core::markup::MarkupProfile::Inline),
+        );
+
+        assert_eq!(
+            crate::export_losses(
+                &book,
+                crate::Format::XMind,
+                &crate::ExportOptions::default()
+            ),
+            vec![crate::ExportLoss::MarkupExportedAsSource(1)]
+        );
+        let bytes = export(&book).unwrap();
+        let (reopened, warnings) = import_with_report(&bytes).unwrap();
+        assert!(warnings.is_empty());
+        assert_eq!(reopened, book);
+    }
+
     fn png(color: [u8; 3], width: u32, height: u32) -> Vec<u8> {
         let mut bytes = Cursor::new(Vec::new());
         image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(

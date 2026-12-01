@@ -839,7 +839,7 @@ pub fn export_bytes_with_consent_and_visual_context(
     if !format.can_export() {
         return Err(IoError::UnsupportedFormat(format.label().into()));
     }
-    if book.has_text_markup() && format != Format::Thinoda {
+    if book.has_text_markup() && !matches!(format, Format::Thinoda | Format::XMind) {
         return Err(IoError::Invalid(
             "this export path cannot yet preserve source-owned markup; save as .thinoda to retain syntax metadata"
                 .into(),

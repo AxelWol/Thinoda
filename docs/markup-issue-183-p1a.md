@@ -105,9 +105,15 @@ assigned version 47; sheet and topic clipboard paths refuse markup rather than
 silently dropping metadata. Non-native IO exports are also refused until their
 renderers can consume retained markup runs.
 
+Recovery round-trips the optional metadata through the existing legacy and
+feature-selected workbook envelopes, both with and without pending ink; no
+recovery version is changed. XMind retains the exact workbook in its existing
+private snapshot, exports the unrendered title source publicly, and reports that
+projection as a format loss. Topic and sheet clipboards continue to refuse
+markup because no new versions were assigned. Other non-native exporters refuse
+until their renderers support the retained markup layout.
+
 P4 remains partial. Additional connector labels and notes are not modeled;
-there is no UI enable/edit workflow or rendered map integration. Recovery,
-XMind-private snapshots, and any clipboard envelope needing a new version are
-not changed because no version numbers were assigned for them. The application
-must not expose markup editing until those persistence/version paths are
-resolved and the remaining format-specific behavior is implemented.
+there is no UI enable/edit workflow or rendered map integration. The app must
+not expose markup editing until those paths are implemented and covered by the
+remaining P4 tests.

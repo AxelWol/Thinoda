@@ -186,6 +186,9 @@ pub(crate) fn loss_lines(report: &LossReport, format: Format) -> Vec<String> {
                 ExportLoss::InlineTextDropped(count) => {
                     (*count, "Inline card text and list formatting omitted")
                 }
+                ExportLoss::MarkupExportedAsSource(count) => {
+                    (*count, "Markup formatting exported as literal source text")
+                }
                 ExportLoss::MapElementsFlattened(count) => {
                     (*count, "Mind-map topics and links flattened to shapes")
                 }
