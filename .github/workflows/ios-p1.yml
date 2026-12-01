@@ -33,7 +33,7 @@ jobs:
       - name: Build Xcode host for simulator
         run: |
           cargo build --locked -p thinoda-ios --target aarch64-apple-ios-sim
-          xcodebuild -project apple/ThinodaP1.xcodeproj -scheme ThinodaP1 -destination 'generic/platform=iOS Simulator' CARGO_TARGET_SUBDIR=aarch64-apple-ios-sim/debug CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -project apple/ThinodaP1.xcodeproj -scheme ThinodaP1 -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CARGO_TARGET_SUBDIR=aarch64-apple-ios-sim/debug CODE_SIGNING_ALLOWED=NO build
       - name: Build Xcode host for device
         run: |
           cargo build --locked -p thinoda-ios --target aarch64-apple-ios
