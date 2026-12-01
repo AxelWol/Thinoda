@@ -12,6 +12,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 thinoda-io = { path = "../crates/thinoda-io", features = ["fuzzing"] }
+thinoda-core = { path = "../crates/thinoda-core" }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [[bin]]
@@ -45,6 +46,13 @@ bench = false
 [[bin]]
 name = "drawio_bundle"
 path = "fuzz_targets/drawio_bundle.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "markup"
+path = "fuzz_targets/markup.rs"
 test = false
 doc = false
 bench = false
