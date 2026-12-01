@@ -15,7 +15,7 @@ concurrency:
 jobs:
   ios-check:
     name: iOS and simulator compile
-    runs-on: xcode-27-arm64
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7

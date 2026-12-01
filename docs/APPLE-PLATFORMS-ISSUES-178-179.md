@@ -332,7 +332,7 @@ matrix, office, web, pages, fuzz-smoke) and `release.yml`/`package-target.yml`
 separately named jobs, added in this order:
 
 1. **P1 `ios-check`** (CI, every PR): implemented as the separate workflow
-   `.github/workflows/ios-p1.yml`, on `xcode-27-arm64`. It installs stable Rust
+   `.github/workflows/ios-p1.yml`, on `xcode-27` (arm64). It installs stable Rust
    with `aarch64-apple-ios` and `aarch64-apple-ios-sim`, runs `cargo check` and
    clippy (`-D warnings`) for both, then links the minimal Xcode host for the
    simulator and device with signing disabled. `cargo check` alone does not
