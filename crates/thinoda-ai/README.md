@@ -101,6 +101,37 @@ are truncated to 300 characters; absent/unrecognized messages use a useful gener
 endpoint rejection message. A response exceeding the byte bound is a size error
 even if its HTTP status is unsuccessful.
 
+## Typed edit proposals (issue #180)
+
+`AiTask::Propose { action: ProposeAction, context, instruction, schema }` asks for
+one JSON envelope `{"version":1,"summary":…,"ops":[…]}`. `context` is caller-bounded
+JSON reference data with request-local handles (internal ids are never sent);
+`schema` is `RequestPolicy::schema_prompt()`. The app parses the completed reply with
+`proposal::parse_proposal(reply, &policy)` against the same immutable
+`RequestPolicy` it froze before sending. `AiTask::Describe { summarize, context }`
+returns display-only text that is never applied.
+
+`Op` is an allow-list: `set_text`, `set_cell`, `set_alt_text`, `add_topics`,
+`set_todo`, `append_note`, `add_card`, `add_shape`, `add_connector`,
+`add_relationship`. There are no delete, move, style or geometry operations, and
+unknown fields are rejected. Every operation must be authorized by the policy
+(allowed op kinds, writable `(handle, field)` pairs, anchors, containers,
+endpoints, shape and stencil names, creation budget); new items use sequential
+`n1`, `n2`, … handles. Any violation (`ProposalError`) rejects the whole proposal;
+nothing in this crate mutates a document.
+
+| Constant | Limit |
+|---|---|
+| `PROPOSAL_VERSION` | 1 |
+| `MAX_REPLY_BYTES` | 64 KiB after reasoning stripping |
+| `MAX_OPS` | 200 operations |
+| `MAX_NEW_OBJECTS` / `MAX_NEW_CONNECTORS` | 100 each |
+| `MAX_TITLE_BYTES` / `MAX_LABEL_BYTES` / `MAX_NOTE_BYTES` | 1 KiB / 4 KiB / 16 KiB |
+| `MAX_TOPIC_DEPTH` | 6 nested topic levels |
+
+No provider-specific `response_format` is sent in v1; the schema is part of the
+prompt and validation does not depend on provider compliance.
+
 ## Local verification
 
 Tests use only ephemeral loopback listeners, with no model downloads or external

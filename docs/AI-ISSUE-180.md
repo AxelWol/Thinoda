@@ -2,8 +2,8 @@ _Last updated: 2026-12-01 00:00:00 UTC (non-binding repository metadata)._ <!-- 
 
 # AI across maps, boards and object types (issue #180): concept and plan
 
-Status: **decisions D1–D5 approved (§12); implementation in progress in phase
-slices P1a–P8.** §1 "Current capability" describes the baseline before this
+Status: **decisions D1–D5 approved (§12); implemented in phase slices
+P1a–P8 with the deviations recorded in §15.** §1 "Current capability" describes the baseline before this
 work. §15 records what each slice delivered.
 
 ## 0. Scope (clarified)
@@ -481,5 +481,29 @@ rather than claimed here; per-structure safety is a P6 gate, not an assertion.
 
 | Slice | Status |
 |---|---|
-| P0 | Done: concept, review, decisions approved |
-| P1a–P8 | In progress; updated as each slice lands |
+| P0 | Done: concept, review, decisions approved (`eb6a477`, plan update `9bb11ed6`) |
+| P1a | Done (`7e16afc0`): `thinoda_ai::proposal` envelope v1, `Op` allow-list, `RequestPolicy`, bounds, `parse_proposal`; serde/bounds/policy tests |
+| P1b | Done differently (see deviations): no separate core preview; placement and apply live in the app and run inside `edit_sheet`, whose rollback is the dry run |
+| P2 | Done (`7e16afc0`): `AiTask::Propose`/`Describe`, prompts, strict parsing; no `response_format` (D5) |
+| P3–P5 | Done (`2934c16b`): board context builder with handles and policy, typed applier, list-based review with partial accept and stale detection, command routing (§2.1), *AI: Generate Diagram…*, Chat board context, offline tests |
+| P6 | Done (`be408a84`): Brainstorm/Breakdown apply and lay out in all 17 structures with XMind round trip; Sankey accepts labels but no new flows; FIM read-only |
+| P7 | Done: help paragraph (de + 7 locales + pt-BR), README and `crates/thinoda-ai/README.md` sections, this status |
+| P8 | Automated checks recorded on issue #180; manual and provider gates listed there as not yet run |
+
+No native-format or clipboard version changed. Deviations from the plan above:
+
+* Placement lives in the app (`ai/board.rs`), not in core; there is no separate
+  preview pass. The `edit_sheet` transaction with rollback is the validation gate.
+* Stencil creation through `add_shape` is disabled in v1; only built-in shape
+  names are offered.
+* A reply that fails parsing or authorization is discarded with a localized
+  message; nothing is applied.
+* Display-only answers use the new `AiTask::Describe` and are never applied.
+  On a FIM sheet, Brainstorm/Breakdown/Rewrite on board objects are refused
+  rather than shown display-only.
+* The review is a list with per-change checkboxes and dependency cascade; canvas
+  ghost previews (P4b) are not implemented.
+* No browser end-to-end test was added; coverage is offline unit/harness tests.
+* Smart Objects (#184/#185) extension point: object kinds unknown to
+  `ai/board.rs` get no handles, so they are neither sent nor editable until
+  that module learns them.

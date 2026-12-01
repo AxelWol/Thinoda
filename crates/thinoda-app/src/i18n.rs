@@ -2486,6 +2486,10 @@ const DE: &[(&str, &str)] = &[
         "KI-Befehle benötigen einen konfigurierten Anbieter und können ausgewählte Themeninhalte an ihn senden. Anbietereinstellungen prüfen und vertrauliche Inhalte nicht ohne Erlaubnis übermitteln.",
     ),
     (
+        "AI on boards works on selected cards, shapes, connectors, containers and table cells. Only visible text, shape kinds and structure are sent; notes and attachments stay local. Every change is listed for review and applied only when you confirm; one Undo reverts it. FIM sheets are read-only for AI: Explain and Summarize show an answer without changing the document. Generate Diagram adds a new board sheet from your description, laid out by Thinoda.",
+        "KI auf Boards arbeitet mit ausgewählten Karten, Formen, Verbindern, Containern und Tabellenzellen. Nur sichtbarer Text, Formarten und Struktur werden gesendet; Notizen und Anhänge bleiben lokal. Jede Änderung wird zur Prüfung aufgelistet und erst nach Bestätigung angewendet; ein Rückgängig macht sie ungeschehen. FIM-Blätter sind für KI schreibgeschützt: Erklären und Zusammenfassen zeigen eine Antwort, ohne das Dokument zu ändern. Diagramm generieren fügt aus Ihrer Beschreibung ein neues Board-Blatt hinzu, das Thinoda anordnet.",
+    ),
+    (
         "Send Feedback opens the public GitHub issue chooser in your browser. It does not upload maps, settings or logs. Review anything you include before submitting an issue.",
         "Feedback senden öffnet die öffentliche GitHub-Issue-Auswahl im Browser. Maps, Einstellungen und Protokolle werden nicht hochgeladen. Alle Angaben vor dem Absenden prüfen.",
     ),

@@ -961,6 +961,12 @@ those system-owned controls. WinGet publishing remains paused.
   generate a whole map — with any OpenAI-compatible server
   Replies use the selected UI language (Auto follows the OS locale) and fall back to
   English when the model cannot write it; *Translate* keeps the target language you ask for.
+- AI on boards and objects (#180): the same commands work on selected cards, shapes,
+  connectors, containers and table cells; *AI: Generate Diagram…* creates a new board
+  sheet laid out by Thinoda. Models return a bounded, typed proposal that is listed for
+  review; only the changes you accept are applied, as one undo step. Notes and
+  attachments are never sent, positions are never taken from the model, and FIM sheets
+  are read-only (answers are shown, not applied). See [AI issue #180 plan](docs/AI-ISSUE-180.md).
 
 ## AI setup (LM Studio)
 
