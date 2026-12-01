@@ -2,9 +2,9 @@ _Last updated: 2026-12-01 00:00:00 UTC (non-binding repository metadata)._ <!-- 
 
 # AI across maps, boards and object types (issue #180): concept and plan
 
-Status: **concept and plan only. Nothing in this document is implemented** unless
-it is explicitly listed under "Current capability". It is the contract for later
-implementation phases, not a release note.
+Status: **decisions D1–D5 approved (§12); implementation in progress in phase
+slices P1a–P8.** §1 "Current capability" describes the baseline before this
+work. §15 records what each slice delivered.
 
 ## 0. Scope (clarified)
 
@@ -392,7 +392,7 @@ shipped languages, project `README.md` feature list, `crates/thinoda-ai/README.m
 
 | Phase | Deliverable | Depends on | Acceptance gate |
 |---|---|---|---|
-| P0 | This concept, rubber-duck findings, issue comment | – | Owner reviews decisions D1–D5 |
+| P0 | This concept, rubber-duck findings, issue comment | – | Owner approved D1–D5 (2026-12-01) |
 | P1a | Contract: versioned shared types for request policy, typed targets/handles, ops, envelope and bounds validator (in `thinoda-ai`, no I/O) | P0 | Serde/bounds/policy unit tests; wasm check |
 | P1b | Core: workbook-level preview sharing the `edit_sheet` pipeline; pure placement function | P0 | §9 core tests; existing suites green; no format version change |
 | P2 | `thinoda-ai`: `AiTask::Propose`, prompt, strict reply parser, optional schema hint | P1a | §9 thinoda-ai tests; wasm check; existing tasks unchanged |
@@ -405,15 +405,27 @@ shipped languages, project `README.md` feature list, `crates/thinoda-ai/README.m
 
 P1a must land first; P1b can run in parallel with P1a. P2 and P3 can run in parallel after P1a/P1b. P5 and P6 can run in parallel after P4.
 
-## 12. Decisions needed
+## 12. Decisions (approved 2026-12-01)
 
-* **D1** Delete/move/style ops: proposed **no** for v1 (lower blast radius).
-* **D2** Model-supplied geometry: proposed **no**; app placement only.
-* **D3** FIM sheets: proposed read-only, new non-FIM sheet outputs only.
-* **D4** Notes in context: proposed excluded; separate opt-in later.
-* **D5** Structured-output request parameter: proposed opt-in per provider after
-  a capability probe, with prompt-only fallback.
+The repository owner approved the proposed defaults on 2026-12-01. They are
+binding for v1:
 
+* **D1** No delete, move, resize, regroup or style operations in v1.
+* **D2** The model never supplies geometry; the app places new objects.
+* **D3** FIM sheets are read-only: display-only answers, or a new non-FIM sheet
+  as today.
+* **D4** Notes, attachments, hyperlinks and custom properties are not sent to
+  the model.
+* **D5** Provider structured-output request parameters are optional per
+  provider and only after a capability probe. v1 ships prompt-embedded schemas
+  with mandatory local validation, and sends no `response_format`/`format`
+  parameter. Because there is no probe or setting, there is no
+  provider-settings schema change.
+
+Extension point: Smart Objects (#184/#185) and markup (#183) object kinds are
+not AI targets in v1. The context builder skips unknown kinds, and new kinds
+opt in by adding a typed target and context entry (§3.1) together with their
+own invariant tests.
 ## 13. Rubber-duck critique (retained)
 
 A full rubber-duck review of the first draft (concept and plan) checked its
@@ -465,3 +477,9 @@ rather than claimed here; per-structure safety is a P6 gate, not an assertion.
 * Ollama structured outputs: <https://docs.ollama.com/capabilities/structured-outputs>
 * Ollama OpenAI compatibility: <https://docs.ollama.com/api/openai-compatibility>
 * OWASP Top 10 for LLM Applications 2025, LLM01 Prompt Injection (also LLM05, LLM06): <https://genai.owasp.org/llmrisk/llm01-prompt-injection/>
+## 15. Implementation status
+
+| Slice | Status |
+|---|---|
+| P0 | Done: concept, review, decisions approved |
+| P1a–P8 | In progress; updated as each slice lands |
