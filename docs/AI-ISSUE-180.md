@@ -488,7 +488,7 @@ rather than claimed here; per-structure safety is a P6 gate, not an assertion.
 | P3–P5 | Done (`2934c16b`): board context builder with handles and policy, typed applier, list-based review with partial accept and stale detection, command routing (§2.1), *AI: Generate Diagram…*, Chat board context, offline tests |
 | P6 | Done (`be408a84`): Brainstorm/Breakdown apply and lay out in all 17 structures with XMind round trip; Sankey accepts labels but no new flows; FIM read-only |
 | P7 | Done: help paragraph (de + 7 locales + pt-BR), README and `crates/thinoda-ai/README.md` sections, this status |
-| P8 | Automated checks recorded on issue #180; manual and provider gates listed there as not yet run |
+| P8 | Automated checks recorded on issue #180; live local-provider run done (see below); other manual and provider gates listed there as not yet run |
 
 No native-format or clipboard version changed. Deviations from the plan above:
 
@@ -507,3 +507,23 @@ No native-format or clipboard version changed. Deviations from the plan above:
 * Smart Objects (#184/#185) extension point: object kinds unknown to
   `ai/board.rs` get no handles, so they are neither sent nor editable until
   that module learns them.
+
+### Live local-provider run
+
+An opt-in harness, `ai::board::tests::live_board_proposals_parse_and_apply`, sends
+Brainstorm, Breakdown, Rewrite, Translate and Generate Diagram to a real
+OpenAI-compatible endpoint, then parses, applies, rejects and undoes each reply.
+It does nothing unless `THINODA_AI_LIVE_URL` (and `THINODA_AI_LIVE_MODEL`) is set.
+Against a local llama.cpp server running the reasoning model `gemma4`:
+
+* Found and fixed: with the generic 1500-token budget, the model spent the whole
+  budget on reasoning and returned no content, so Brainstorm, Breakdown and
+  Generate Diagram failed. Proposal requests now ask for at least
+  `PROPOSAL_MIN_TOKENS` (8192) on both the blocking and the streaming path.
+* Found and fixed: the model named connectors `c1`, which the strict handle rule
+  rejected. The prompt now says connectors also take `n1`, `n2`, … handles.
+* After the fixes, all five commands applied valid proposals that undo cleanly
+  across repeated runs. Occasionally the model invented an op (`connect`); that
+  proposal was rejected as a whole and nothing changed, as designed.
+* Not covered: other providers, cloud endpoints, browser CORS, and accessibility
+  review of the dialog.

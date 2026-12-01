@@ -28,6 +28,10 @@ pub const MAX_TITLE_BYTES: usize = 1024;
 pub const MAX_LABEL_BYTES: usize = 4096;
 pub const MAX_NOTE_BYTES: usize = 16_384;
 pub const MAX_TOPIC_DEPTH: usize = 6;
+/// Minimum completion budget for proposal requests. A bounded reply can hold
+/// [`MAX_OPS`] operations, and reasoning models spend part of the budget thinking
+/// before they answer; the generic default would cut the JSON off.
+pub const PROPOSAL_MIN_TOKENS: u32 = 8192;
 
 /// One validated proposal.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -380,7 +384,7 @@ impl RequestPolicy {
             "Reply ONLY with one JSON object, no prose: \
              {\"version\":1,\"summary\":\"one short sentence\",\"ops\":[…]}. \
              H is a handle from the supplied context; S is plain text (no Markdown, HTML or links). \
-             Never invent handles of existing items. Name each new item \"n1\", \"n2\", … in order; \
+             Never invent handles of existing items. Name each new item, connectors included, \"n1\", \"n2\", … in order; \
              a later op may refer to an earlier new item. Never give positions or sizes. \
              Allowed ops:\n",
         );

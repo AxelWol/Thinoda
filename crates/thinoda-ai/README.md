@@ -129,7 +129,9 @@ nothing in this crate mutates a document.
 | `MAX_TITLE_BYTES` / `MAX_LABEL_BYTES` / `MAX_NOTE_BYTES` | 1 KiB / 4 KiB / 16 KiB |
 | `MAX_TOPIC_DEPTH` | 6 nested topic levels |
 
-No provider-specific `response_format` is sent in v1; the schema is part of the
+Proposal requests ask for at least `PROPOSAL_MIN_TOKENS` (8192) completion tokens,
+whatever `AiConfig::max_tokens` says, because reasoning models spend part of the
+budget before answering. No provider-specific `response_format` is sent in v1; the schema is part of the
 prompt and validation does not depend on provider compliance.
 
 ## Local verification
