@@ -382,6 +382,12 @@ those system-owned controls. WinGet publishing remains paused.
   titles and toolbars. If they cannot fit, use the main menu or the topic's
   context menu instead. **Board** is a first-level main-menu category. Board
   commands provide grid, snapping, grouping, locking, arrangement and a minimap.
+- Selecting a table cell on a board or map shows on-canvas table handles: **+**
+  inserts a row below or a column to the right, row/column handles resize by
+  dragging or arrow keys, and **×** deletes the cell's row or column. Tab moves
+  between handles and Enter/Space activates them. Deletion keeps at least one
+  row and one column, shrinks merged cells that span the deleted track, selects
+  the neighbouring cell and is one undo step; locked tables show no handles.
 - Open **Layers** from the View or Board menu or the board toolbar. Drag the
   panel's title or empty background to move it; its last position is remembered.
   At least six layer rows fit when the window has room, with scrolling in
