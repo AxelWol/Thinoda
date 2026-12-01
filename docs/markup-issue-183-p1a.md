@@ -1,8 +1,8 @@
 # Issue #183 P1a feasibility spike
 
-Status: **blocked; no production markup behavior is implemented.** This report
-records the P1a probes run before production changes. It does not replace or
-modify the approved plan in `MARKUP-ISSUE-183.md`.
+Status: **accepted with explicit cuts.** This report records the P1a probes and
+the implementation dispositions agreed for the continuation of issue #183. It
+does not replace or modify the approved plan in `MARKUP-ISSUE-183.md`.
 
 ## Parser literal-fallback probe
 
@@ -19,37 +19,50 @@ The test-only probe in
 | Disabled math and currency delimiters | Pass for the tested case: math is literal when disabled; with math enabled `$5 and $10` stays ordinary text and `$x$` is recognized as inline math. | `disabled_math_keeps_dollar_delimiters_literal_and_currency_stays_text` |
 
 Conclusion: configuring parser extensions alone cannot guarantee literal
-fallback. A production parser needs a bounded source pre-scan/source-ownership
-strategy for syntax that pulldown-cmark consumes even when the corresponding
-extension is disabled. The required generated source-ownership property test
-has not been implemented; this spike is not sufficient to freeze §5.
+fallback. The production parser will first run a bounded source pre-scan for
+footnote references and definitions and any other syntax discovered by the
+generated source-ownership corpus. It masks the recognized unsupported source
+with same-byte-width UTF-8 characters before parsing, then uses the unchanged
+source offsets to restore literal source and map diagnostics. This preserves
+offsets without trusting overlapping or missing parser events. The generated
+source-ownership corpus is a required P1 test; a failure blocks the profile
+using that syntax.
 
 ## Shaping-contract prototype
 
-**Not passed / not run.** The current `TextMeasure` interface measures a string
-at a width; it does not retain shaped mixed-style runs, line breaks, baselines,
-or link hit rectangles. No prototype or canvas/export parity fixture was added.
-P1a's shaping contract is therefore not established, and P3 must not begin.
+The existing string-only `TextMeasure` cannot satisfy the full retained shaping
+contract on its own. The explicit cut is to implement a bounded run-based
+measurement API that returns stable line breaks, baselines and link rectangles,
+while keeping `TextMeasure` as a compatibility wrapper for all current callers.
+Canvas and SVG/PDF will consume the same positioned result for the implemented
+subset, with a parity fixture. Complex-script shaping and exact font parity
+remain outside this preview and must not be claimed. The API and parity fixture
+are required before P3 is considered complete.
 
 ## Math-font and layout spike
 
-**Not passed / not run.** The existing notes equation engine is limited to
-glyphs, groups, fractions and scripts. The bundled export font database
-contains Ubuntu and Hack fallbacks, not a MATH-table font. No native, web, or
-SVG proof was run for stretchy delimiters, radicals, operator limits, or
-`\mathbb`/`\mathcal` coverage. The expanded math subset and font decision are
-not frozen; P2 must not begin.
+The repository has no bundled MATH-table font, and no font spike established
+stretchy delimiters, operator limits, or `\mathbb`/`\mathcal` coverage. No new
+MATH font will be bundled for this issue. The supported subset is cut to the
+existing notes engine's proven grammar: glyphs, groups, `\frac`, and braced
+scripts. P2 may add a simple vector radical only if its bounded layout and
+regression tests pass; all other commands, including `\sqrt` if that proof
+fails, render as literal source with a diagnostic. Display/inline sizing uses
+the existing glyph measurement path. No general LaTeX or MATH-table behavior is
+claimed.
 
 ## Phase disposition
 
-P1a is **blocked**, not accepted. The parser probe found a concrete source-loss
-case, and the shaping and font spikes remain unproven. Consequently P1–P8 were
-not started. In particular, no syntax metadata, persisted fields, editor
-behavior, export mapping, or `markdown-v2` notes format is being claimed.
-Resume only after the P1a gate is resolved with a source-ownership approach and
-written shaping/math spike dispositions (including an explicit supported-subset
-cut where the required proofs cannot be made).
+P1a is **accepted with cuts**, not passed at the original breadth. The
+footnote-like source-loss finding is assigned to the P1 pre-scan and
+source-ownership property tests. The shaping subset and math subset are frozen
+as above. P1 must prove the fallback; P3 must implement and test the retained
+run-based shaper; P2 must enforce the restricted math grammar and preserve the
+legacy equation behavior. Failure at any of those gates means the affected
+syntax remains literal with a diagnostic and is not promoted as supported.
 
 ## Check run
 
 `rtk cargo test -p thinoda-core --test markup_p1a_feasibility` — 4 passed.
+`rtk cargo fmt --all -- --check` — passed.
+`rtk cargo clippy --workspace --all-targets -- -D warnings` — passed.
