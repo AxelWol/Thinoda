@@ -4,7 +4,7 @@ use thinoda_core::{
     Rect, Sheet, TextAlign, TopicId, Workbook,
     equations::{self as math, Layout as EquationLayout, Primitive as EquationPrimitive},
     geometry::{Color, Vec2},
-    layout::{ConnectorKind, Dir, layout_sheet},
+    layout::{ConnectorKind, Dir, TextMeasure, layout_sheet},
     model::TopicShape,
     theme::Theme,
 };
@@ -118,6 +118,57 @@ fn append_markup_title_svg(
             TextAlign::Right => -line.width,
         };
         for (run_index, run) in line.runs.iter().enumerate() {
+            if run.style.math {
+                let equation_size = style.size.clamp(8.0, 32.0);
+                if let Ok(equation) =
+                    math::layout_markup(&run.text, equation_size, |character, size| {
+                        let glyph = thinoda_core::ApproxMeasure.measure(
+                            &character.to_string(),
+                            size,
+                            false,
+                            4096.0,
+                        );
+                        (glyph.x, glyph.y)
+                    })
+                {
+                    let scale = style.size / equation_size;
+                    let x = rect.min.x + run.x + line_offset;
+                    let top = rect.min.y + run.baseline - equation.baseline * scale;
+                    for primitive in equation.primitives {
+                        match primitive {
+                            EquationPrimitive::Glyph {
+                                character,
+                                x: glyph_x,
+                                y: glyph_y,
+                                size,
+                            } => out.push_str(&format!(
+                                "<text id=\"topic-{topic}-markup-{line_index}-{run_index}-math\" x=\"{:.2}\" y=\"{:.2}\" font-family=\"{}\" font-size=\"{:.2}\" textLength=\"{:.2}\" lengthAdjust=\"spacingAndGlyphs\" fill=\"{}\">{}</text>",
+                                x + glyph_x * scale,
+                                top + (glyph_y + size * 0.8) * scale,
+                                esc(style.font),
+                                size * scale,
+                                size * 0.62 * scale,
+                                col(style.color),
+                                esc(&character.to_string()),
+                            )),
+                            EquationPrimitive::Rule {
+                                x: rule_x,
+                                y: rule_y,
+                                width,
+                            } => out.push_str(&format!(
+                                "<path id=\"topic-{topic}-markup-{line_index}-{run_index}-rule\" d=\"M {:.2},{:.2} L {:.2},{:.2}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{:.2}\"/>",
+                                x + rule_x * scale,
+                                top + rule_y * scale,
+                                x + (rule_x + width) * scale,
+                                top + rule_y * scale,
+                                col(style.color),
+                                (1.2 * scale).max(0.6),
+                            )),
+                        }
+                    }
+                    continue;
+                }
+            }
             let weight = if run.style.strong || style.bold {
                 "bold"
             } else {
@@ -1070,10 +1121,12 @@ fn svg_layout_with_fonts(
                     .title_syntax
                     .as_ref()
                     .filter(|syntax| syntax.validate().is_ok())
-                    .and_then(|syntax| {
-                        let parsed = thinoda_core::markup::parse(&topic.title, syntax.profile);
-                        (!parsed.runs.iter().any(|run| run.style.math))
-                            .then(|| parsed.shape(&text, style.font_size, tl.title_rect.size.x))
+                    .map(|syntax| {
+                        thinoda_core::markup::parse(&topic.title, syntax.profile).shape(
+                            &text,
+                            style.font_size,
+                            tl.title_rect.size.x,
+                        )
                     })
             });
             if let Some(markup_layout) = markup_layout {
@@ -2474,7 +2527,7 @@ mod tests {
     }
 
     #[test]
-    fn svg_renders_safe_topic_markup_runs_and_keeps_unsupported_math_refused() {
+    fn svg_renders_supported_math_and_preserves_unsupported_commands_literally() {
         let mut sheet = Sheet::new("Markup", "A **bold** label");
         sheet.topic_mut(sheet.root).unwrap().title_syntax = Some(thinoda_core::MarkupSyntax::gfm(
             thinoda_core::MarkupProfile::Inline,
@@ -2490,20 +2543,40 @@ mod tests {
         assert!(svg.contains("font-weight=\"bold\""));
         assert!(!svg.contains("**"));
 
-        let mut math = Sheet::new("Math", "$x$");
+        let mut math = Sheet::new("Math", "$\\frac{a}{b}$");
         math.topic_mut(math.root).unwrap().title_syntax = Some(thinoda_core::MarkupSyntax::gfm(
             thinoda_core::MarkupProfile::Inline,
         ));
+        let bytes = crate::export_bytes(
+            &Workbook::new(math),
+            crate::Format::Svg,
+            &ExportOptions::default(),
+        );
+        let svg = String::from_utf8(bytes.unwrap()).unwrap();
         assert!(
+            svg.contains("-math\""),
+            "SVG did not contain math glyphs: {svg}"
+        );
+        assert!(!svg.contains("$\\frac"));
+
+        let unsupported = "$\\sum{x}$";
+        let parsed = thinoda_core::markup::parse(unsupported, thinoda_core::MarkupProfile::Inline);
+        assert!(parsed.literal_fallback);
+        assert!(!parsed.diagnostics.is_empty());
+        let mut sheet = Sheet::new("Literal math", unsupported);
+        sheet.topic_mut(sheet.root).unwrap().title_syntax = Some(thinoda_core::MarkupSyntax::gfm(
+            thinoda_core::MarkupProfile::Inline,
+        ));
+        let svg = String::from_utf8(
             crate::export_bytes(
-                &Workbook::new(math),
+                &Workbook::new(sheet),
                 crate::Format::Svg,
                 &ExportOptions::default(),
             )
-            .unwrap_err()
-            .to_string()
-            .contains("cannot yet preserve source-owned markup")
-        );
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(svg.contains("$\\sum{x}$"));
     }
 
     #[test]

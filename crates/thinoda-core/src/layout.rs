@@ -83,6 +83,18 @@ pub trait TextMeasure {
         style: crate::markup::MarkupTextStyle,
         max_width: f32,
     ) -> Vec2 {
+        if style.math {
+            let equation_size = font_size.clamp(8.0, 32.0);
+            if let Ok(layout) =
+                crate::equations::layout_markup(text, equation_size, |character, size| {
+                    let glyph = self.measure(&character.to_string(), size, false, max_width);
+                    (glyph.x, glyph.y)
+                })
+            {
+                let scale = font_size / equation_size;
+                return Vec2::new(layout.width * scale, layout.height * scale);
+            }
+        }
         self.measure_with_family(
             text,
             font_size,
@@ -165,7 +177,22 @@ pub fn shape_markup_runs(
     }
 
     for run in runs {
-        for token in markup_tokens(&run.text) {
+        if run.style.display_math && !line_runs.is_empty() {
+            finish_line(
+                &mut result,
+                &mut line_runs,
+                &mut line_width,
+                &mut line_height,
+                &mut y,
+                font_size,
+            );
+        }
+        let tokens = if run.style.math {
+            vec![run.text.as_str()]
+        } else {
+            markup_tokens(&run.text)
+        };
+        for token in tokens {
             if token == "\n" {
                 finish_line(
                     &mut result,
@@ -239,6 +266,16 @@ pub fn shape_markup_runs(
             });
             line_width += size.x;
             line_height = line_height.max(size.y);
+        }
+        if run.style.display_math && !line_runs.is_empty() {
+            finish_line(
+                &mut result,
+                &mut line_runs,
+                &mut line_width,
+                &mut line_height,
+                &mut y,
+                font_size,
+            );
         }
     }
     if !line_runs.is_empty() || result.lines.is_empty() {
@@ -1097,18 +1134,9 @@ impl Engine<'_> {
         let mut ts = if let Some(syntax) = t.title_syntax.as_ref()
             && syntax.validate().is_ok()
         {
-            let parsed = crate::markup::parse(title, syntax.profile);
-            if parsed.runs.iter().any(|run| run.style.math) {
-                self.measure.measure_with_family(
-                    title,
-                    fs,
-                    style.bold,
-                    max_w,
-                    style.font_family.as_deref(),
-                )
-            } else {
-                parsed.shape(self.measure, fs, max_w).size
-            }
+            crate::markup::parse(title, syntax.profile)
+                .shape(self.measure, fs, max_w)
+                .size
         } else {
             self.measure.measure_with_family(
                 title,
@@ -1837,6 +1865,20 @@ mod tests {
                 .iter()
                 .all(|link| link.destination == "https://example.test" && link.width > 0.0)
         );
+    }
+
+    #[test]
+    fn markup_math_uses_a_bounded_equation_box_in_shared_layout() {
+        let doc = crate::markup::parse("$\\frac{a}{b}$", crate::MarkupProfile::Inline);
+        assert!(!doc.literal_fallback);
+        let layout = doc.shape(&ApproxMeasure, 14.0, 200.0);
+        assert_eq!(layout.lines.len(), 1);
+        assert_eq!(layout.lines[0].runs.len(), 1);
+        let run = &layout.lines[0].runs[0];
+        assert!(run.style.math);
+        assert!(!run.text.contains('$'));
+        assert!(run.width > 0.0);
+        assert!(layout.lines[0].height > 14.0 * ApproxMeasure::LINE_HEIGHT);
     }
 
     #[test]

@@ -159,6 +159,21 @@ impl TextMeasure for ExportText {
         style: thinoda_core::MarkupTextStyle,
         width: f32,
     ) -> Vec2 {
+        if style.math {
+            let equation_size = size.clamp(8.0, 32.0);
+            if let Ok(layout) = thinoda_core::equations::layout_markup(
+                text,
+                equation_size,
+                |character, glyph_size| {
+                    let glyph =
+                        ApproxMeasure.measure(&character.to_string(), glyph_size, false, width);
+                    (glyph.x, glyph.y)
+                },
+            ) {
+                let scale = size / equation_size;
+                return Vec2::new(layout.width * scale, layout.height * scale);
+            }
+        }
         let family = if style.code {
             "monospace"
         } else {

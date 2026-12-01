@@ -220,6 +220,64 @@ pub(crate) fn paint_markup_layout(
                 crate::measure::font_family(painter.ctx(), style.font_family)
             };
             let run_color = color;
+            if run.style.math {
+                let display_size = (font_size * zoom).max(0.01);
+                let equation_size = display_size.clamp(8.0, 32.0);
+                if let Ok(equation) = thinoda_core::equations::layout_markup(
+                    &run.text,
+                    equation_size,
+                    |character, size| {
+                        let galley = painter.layout_no_wrap(
+                            character.to_string(),
+                            FontId::new(
+                                crate::measure::render_font_size(size),
+                                font_family.clone(),
+                            ),
+                            run_color,
+                        );
+                        (galley.size().x, galley.size().y)
+                    },
+                ) {
+                    let scale = display_size / equation_size;
+                    let baseline = origin.y + run.baseline * zoom;
+                    let left = origin.x + (run.x + line_offset) * zoom;
+                    let top = baseline - equation.baseline * scale;
+                    let to_screen = |x: f32, y: f32| {
+                        let point = Pos2::new(left + x * scale, top + y * scale);
+                        style.pivot + rotation * (point - style.pivot)
+                    };
+                    for primitive in equation.primitives {
+                        match primitive {
+                            thinoda_core::equations::Primitive::Glyph {
+                                character,
+                                x,
+                                y,
+                                size,
+                            } => {
+                                let galley = painter.layout_no_wrap(
+                                    character.to_string(),
+                                    FontId::new(
+                                        crate::measure::render_font_size(size * scale),
+                                        font_family.clone(),
+                                    ),
+                                    run_color,
+                                );
+                                painter.add(
+                                    TextShape::new(to_screen(x, y), galley, run_color)
+                                        .with_angle(angle),
+                                );
+                            }
+                            thinoda_core::equations::Primitive::Rule { x, y, width } => {
+                                painter.line_segment(
+                                    [to_screen(x, y), to_screen(x + width, y)],
+                                    Stroke::new((1.2 * scale).max(0.6), run_color),
+                                );
+                            }
+                        }
+                    }
+                    continue;
+                }
+            }
             let decoration = Stroke::new((font_size * zoom / 14.0).max(0.6), run_color);
             let mut job = LayoutJob::default();
             job.append(

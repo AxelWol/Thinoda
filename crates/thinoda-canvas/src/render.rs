@@ -1642,7 +1642,7 @@ fn paint_stencil_object(
 }
 
 /// Paints a bounded markup projection in the existing shape-label frame.
-/// Math is left literal until its vector equation painter is available.
+/// Supported math is painted as vector glyphs and rules by the retained-run painter.
 fn paint_markup_board_label(
     painter: &Painter,
     object: &CanvasObject,
@@ -1662,9 +1662,6 @@ fn paint_markup_board_label(
         return false;
     }
     let parsed = thinoda_core::markup::parse(label, syntax.profile);
-    if parsed.runs.iter().any(|run| run.style.math) {
-        return false;
-    }
     let default = thinoda_core::label_style::LabelStyle::default();
     let style = object.label_style.as_deref().unwrap_or(&default);
     if style.vertical {
@@ -1733,43 +1730,41 @@ fn paint_connector_label(
     let z = xf.zoom;
     if let Some(syntax) = syntax.filter(|syntax| syntax.validate().is_ok()) {
         let parsed = thinoda_core::markup::parse(label, syntax.profile);
-        if !parsed.runs.iter().any(|run| run.style.math) {
-            let font_size = if flow {
-                12.0 * z
-            } else {
-                opts.label_font(z).size
-            };
-            let max_width = if flow { 200.0 * z } else { 16_384.0 };
-            let layout = parsed.shape(
-                &crate::measure::EguiMeasure::new(painter.ctx()),
-                font_size,
-                max_width,
-            );
-            let rect = Rect::from_center_size(
-                xf.pos(anchor),
-                egui::vec2(layout.size.x + 8.0 * z, layout.size.y + 4.0 * z),
-            );
-            painter.rect_filled(rect, CornerRadius::same((4.0 * z) as u8), backdrop);
-            crate::label_text::paint_markup_layout(
-                painter,
-                &layout,
-                rect.min + vec2(4.0, 2.0) * z,
-                font_size,
-                text_color,
-                1.0,
-                &crate::label_text::MarkupPaintStyle {
-                    font_family: None,
-                    align: TextAlign::Center,
-                    bold: false,
-                    italic: false,
-                    underline: false,
-                    strike: false,
-                    rotation_degrees: 0.0,
-                    pivot: rect.center(),
-                },
-            );
-            return;
-        }
+        let font_size = if flow {
+            12.0 * z
+        } else {
+            opts.label_font(z).size
+        };
+        let max_width = if flow { 200.0 * z } else { 16_384.0 };
+        let layout = parsed.shape(
+            &crate::measure::EguiMeasure::new(painter.ctx()),
+            font_size,
+            max_width,
+        );
+        let rect = Rect::from_center_size(
+            xf.pos(anchor),
+            egui::vec2(layout.size.x + 8.0 * z, layout.size.y + 4.0 * z),
+        );
+        painter.rect_filled(rect, CornerRadius::same((4.0 * z) as u8), backdrop);
+        crate::label_text::paint_markup_layout(
+            painter,
+            &layout,
+            rect.min + vec2(4.0, 2.0) * z,
+            font_size,
+            text_color,
+            1.0,
+            &crate::label_text::MarkupPaintStyle {
+                font_family: None,
+                align: TextAlign::Center,
+                bold: false,
+                italic: false,
+                underline: false,
+                strike: false,
+                rotation_degrees: 0.0,
+                pivot: rect.center(),
+            },
+        );
+        return;
     }
     let galley = if flow {
         painter.layout(
@@ -2730,9 +2725,6 @@ fn paint_topic(
                 .filter(|syntax| syntax.validate().is_ok())
                 .map(|syntax| {
                     let parsed = thinoda_core::markup::parse(&topic.title, syntax.profile);
-                    if parsed.runs.iter().any(|run| run.style.math) {
-                        return false;
-                    }
                     let markup_layout = parsed.shape(
                         &crate::measure::EguiMeasure::new(painter.ctx()),
                         st.font_size * z,
@@ -3242,6 +3234,59 @@ mod tests {
         assert!(painted.contains(&"bold"));
         assert!(!painted.iter().any(|text| text.contains("**")));
         assert_eq!(sheet.canvas.object(id).unwrap().label(), "A **bold** label");
+    }
+
+    #[test]
+    fn markup_shape_label_paints_supported_math_as_equation_glyphs() {
+        let source = "$\\frac{a}{b}$";
+        let mut sheet = Sheet::new("Markup math", "");
+        sheet.root_mode = thinoda_core::SheetRootMode::Hidden;
+        let mut object = CanvasObject::shape(
+            ShapeKind::Rectangle,
+            thinoda_core::Rect::from_min_size(Vec2::ZERO, Vec2::new(220.0, 100.0)),
+        );
+        object.set_label(source).unwrap();
+        object.label_syntax = Some(thinoda_core::MarkupSyntax::gfm(
+            thinoda_core::MarkupProfile::Label,
+        ));
+        let id = sheet.add_canvas_object(object).unwrap();
+        let layout = thinoda_core::layout_sheet(&sheet, &thinoda_core::ApproxMeasure, false);
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_pass(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
+                ..Default::default()
+            },
+            |ctx| {
+                paint_map(
+                    &ctx.layer_painter(egui::LayerId::background()),
+                    &sheet,
+                    &layout,
+                    Xf {
+                        origin: pos2(100.0, 100.0),
+                        zoom: 1.0,
+                    },
+                    &PaintOptions::default(),
+                );
+            },
+        );
+        output.textures_delta.clear();
+        let painted: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                Shape::Text(text) => Some(text.galley.job.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(painted.contains(&"a"), "painted runs: {painted:?}");
+        assert!(painted.contains(&"b"), "painted runs: {painted:?}");
+        assert!(
+            !painted
+                .iter()
+                .any(|text| text.contains('$') || text.contains("\\frac"))
+        );
+        assert_eq!(sheet.canvas.object(id).unwrap().label(), source);
     }
 
     #[test]

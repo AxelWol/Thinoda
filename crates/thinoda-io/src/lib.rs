@@ -1072,17 +1072,14 @@ fn visual_markup_is_supported(book: &Workbook, format: Format, opts: &ExportOpti
         {
             return false;
         }
+        // The parser preserves unsupported syntax as literal source, so a
+        // validated profile is safe to export even when a command falls
+        // outside the bounded math renderer.
         sheet.topics.values().all(|topic| {
-            let Some(syntax) = topic.title_syntax.as_ref() else {
-                return true;
-            };
-            if syntax.validate().is_err() {
-                return false;
-            }
-            !thinoda_core::markup::parse(&topic.title, syntax.profile)
-                .runs
-                .iter()
-                .any(|run| run.style.math)
+            topic
+                .title_syntax
+                .as_ref()
+                .is_none_or(|syntax| syntax.validate().is_ok())
         })
     })
 }
