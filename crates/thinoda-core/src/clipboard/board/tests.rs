@@ -15,6 +15,60 @@ fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
     Rect::from_min_size(Vec2::new(x, y), Vec2::new(width, height))
 }
 
+#[test]
+fn smart_object_clipboard_copies_table_and_remaps_all_stable_ids() {
+    use crate::data_table::{
+        Cell, Column, ColumnId, ColumnKind, DataTable, DataTableId, Row, RowId,
+    };
+    use crate::smart_object::{SmartObjectRef, SmartViewRef};
+
+    let mut source = hidden_sheet("Source", "Hidden anchor");
+    let table_id = DataTableId(100);
+    let column_id = ColumnId(101);
+    let row_id = RowId(102);
+    let mut table = DataTable::new(table_id);
+    table
+        .columns
+        .push(Column::new(column_id, "Revenue", ColumnKind::Number));
+    table.rows.push(Row::new(row_id, vec![Cell::Number(12.5)]));
+    let mut object = CanvasObject::shape(ShapeKind::Rectangle, rect(10.0, 20.0, 80.0, 40.0));
+    object.smart = Some(SmartObjectRef {
+        table: table_id,
+        view: SmartViewRef {
+            package: "thinoda.smart".into(),
+            definition: "chart.column".into(),
+            definition_hash: "a".repeat(64),
+            package_resource: None,
+        },
+        bindings: BTreeMap::from([("values".into(), vec![column_id])]),
+        elements: BTreeMap::new(),
+        options: BTreeMap::new(),
+        series_orientation: Default::default(),
+    });
+    let object_id = source.add_smart_object(object, table).unwrap();
+    let payload = copy(&source, &[], &[object_id]);
+    let encoded = encode_board_payload(&payload).unwrap();
+    assert!(encoded.starts_with(SMART_OBJECT_BOARD_PREFIX));
+    let decoded = decode_board_payload(&encoded).unwrap();
+    let mut destination = hidden_sheet("Destination", "Another hidden anchor");
+
+    let result = paste_board_selection(&mut destination, &decoded, Vec2::ZERO).unwrap();
+    let pasted = destination.canvas.object(result.objects[0]).unwrap();
+    let smart = pasted.smart.as_ref().unwrap();
+    let pasted_table_id = smart.table;
+    let pasted_table = match destination.data_tables.get(&pasted_table_id).unwrap() {
+        crate::data_table::DataTableRecord::Typed(table) => table,
+        crate::data_table::DataTableRecord::Opaque(_) => panic!("table should remain typed"),
+    };
+
+    assert_ne!(pasted_table_id, table_id);
+    assert_ne!(pasted_table.columns[0].id, column_id);
+    assert_ne!(pasted_table.rows[0].id, row_id);
+    assert_eq!(smart.bindings["values"], vec![pasted_table.columns[0].id]);
+    assert_eq!(pasted_table.rows[0].cells, vec![Cell::Number(12.5)]);
+    destination.validate().unwrap();
+}
+
 fn hidden_sheet(title: &str, anchor_title: &str) -> Sheet {
     let mut sheet = Sheet::new(title, anchor_title);
     sheet.root_mode = SheetRootMode::Hidden;

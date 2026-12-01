@@ -7,9 +7,11 @@ use thinoda_core::{
     ConnectorPort, DrawioRectangleStencil, Endpoint, InkStroke, InkTool, PresentationSource,
     ShapeKind, ShapeRounding, ShapeRoundingMode, Sheet, SheetRootMode, TopicShape, Workbook,
     board::{CanvasObjectKind, RootProjection},
+    data_table::{Cell, Column, ColumnId, ColumnKind, DataTable, DataTableId, Row, RowId},
     geometry::{Color, Rect, Vec2},
     outline::{project_to_outline, to_outline},
     resources::Resource,
+    smart_object::{SmartObjectRef, SmartViewRef},
 };
 use thinoda_io::{
     ExportLoss, ExportOptions, Format, IoError, export_bytes, export_bytes_with_consent,
@@ -2720,6 +2722,58 @@ fn board_data_under_older_manifests_is_rejected() {
         import_bytes(Format::Thinoda, &bytes),
         Err(IoError::NewerVersion(version)) if version == newer.to_string()
     ));
+}
+
+#[test]
+fn smart_objects_require_native_v57_and_round_trip_with_their_tables() {
+    let mut sheet = Sheet::new("Smart Objects", "Root");
+    let table_id = DataTableId(100);
+    let column_id = ColumnId(101);
+    let row_id = RowId(102);
+    let mut table = DataTable::new(table_id);
+    table
+        .columns
+        .push(Column::new(column_id, "Value", ColumnKind::Number));
+    table.rows.push(Row::new(row_id, vec![Cell::Number(12.5)]));
+    let mut object = CanvasObject::shape(
+        ShapeKind::Rectangle,
+        Rect::from_min_size(Vec2::ZERO, Vec2::new(120.0, 80.0)),
+    );
+    object.smart = Some(SmartObjectRef {
+        table: table_id,
+        view: SmartViewRef {
+            package: "thinoda.smart".into(),
+            definition: "chart.column".into(),
+            definition_hash: "a".repeat(64),
+            package_resource: None,
+        },
+        bindings: std::collections::BTreeMap::from([("values".into(), vec![column_id])]),
+        elements: Default::default(),
+        options: Default::default(),
+        series_orientation: Default::default(),
+    });
+    sheet.add_smart_object(object, table).unwrap();
+    let book = Workbook::new(sheet);
+    book.validate().unwrap();
+
+    assert_eq!(required_native_version(&book), 57);
+    let native = export(&book, Format::Thinoda);
+    assert_eq!(manifest_version(&native), 57);
+    assert_eq!(import_bytes(Format::Thinoda, &native).unwrap(), book);
+
+    let content = serde_json::to_vec(&book).unwrap();
+    let manifest = br#"{"format":"thinoda","version":56,"resources":[]}"#;
+    let downgraded = zip_with(&[
+        ("manifest.json", manifest.as_slice()),
+        ("content.json", &content),
+    ]);
+    let error = import_bytes(Format::Thinoda, &downgraded).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("Smart Objects and data tables require native format version 57"),
+        "{error}"
+    );
 }
 
 #[test]

@@ -255,6 +255,11 @@ pub fn approx_sheet_bytes(sheet: &Sheet) -> usize {
                 }
         })
         .sum();
+    let data_tables_bytes: usize = sheet
+        .data_tables
+        .values()
+        .map(|table| serde_json::to_vec(table).map_or(0, |bytes| bytes.len()))
+        .sum();
     let resource_metadata: usize = sheet
         .resources
         .entries
@@ -273,6 +278,7 @@ pub fn approx_sheet_bytes(sheet: &Sheet) -> usize {
         + sheet.theme.font_family.as_ref().map_or(0, String::len)
         + topics
         + objects
+        + data_tables_bytes
         + resource_metadata
         + sheet.floating.len() * size_of::<crate::model::TopicId>()
         + sheet.canvas.groups.len() * size_of::<crate::board::CanvasGroup>()
@@ -1086,6 +1092,18 @@ impl Document {
         };
         self.edit_sheet(label, |sheet| {
             sheet.add_canvas_object(object).map_err(EditError::Invalid)
+        })
+    }
+
+    pub fn add_smart_object(
+        &mut self,
+        object: CanvasObject,
+        table: crate::data_table::DataTable,
+    ) -> EditResult<CanvasObjectId> {
+        self.edit_sheet("Add Smart Object", |sheet| {
+            sheet
+                .add_smart_object(object, table)
+                .map_err(EditError::Invalid)
         })
     }
 

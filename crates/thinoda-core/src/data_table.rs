@@ -1,0 +1,818 @@
+//! Bounded, UI-independent typed data tables for Smart Objects and timelines.
+//!
+//! IDs are opaque and stable: callers allocate them and must never reuse them
+//! within a document session. This module validates uniqueness within a table;
+//! document-wide allocation and validation belong to the owning document.
+
+use crate::model::id_type;
+use crate::schedule::{LocalDate, MAX_SCHEDULED_TASKS};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
+use std::collections::BTreeSet;
+use std::fmt;
+use std::io::{self, Write};
+
+id_type!(DataTableId);
+id_type!(ColumnId);
+id_type!(RowId);
+
+pub const DATA_TABLE_SCHEMA: u16 = 1;
+pub const MAX_DATA_TABLE_COLUMNS: usize = 64;
+pub const MAX_DATA_TABLE_ROWS: usize = MAX_SCHEDULED_TASKS;
+pub const MAX_DATA_TABLE_CELLS: usize = 100_000;
+pub const MAX_DATA_TABLE_TEXT_CHARS: usize = 4_096;
+pub const MAX_DATA_TABLE_LINK_BYTES: usize = 8 * 1024;
+pub const MAX_DATA_TABLE_COLUMN_NAME_CHARS: usize = 256;
+pub const MAX_DATA_TABLE_SERIALIZED_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_DATA_TABLE_LOCALE_HINT_CHARS: usize = 128;
+const MAX_COLUMN_METADATA_CHARS: usize = 4_096;
+const SECONDS_PER_DAY: i64 = 86_400;
+
+/// A v1 table. Unknown fields or values should be retained in a
+/// [`RawJsonEnvelope`] rather than deserialized into this model.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DataTable {
+    pub id: DataTableId,
+    pub schema: u16,
+    /// Monotonic revision maintained by table-editing commands.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub revision: u64,
+    pub columns: Vec<Column>,
+    pub rows: Vec<Row>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locale_hint: Option<String>,
+}
+
+impl DataTable {
+    /// Construct an empty table with the current schema.
+    pub fn new(id: DataTableId) -> Self {
+        Self {
+            id,
+            schema: DATA_TABLE_SCHEMA,
+            revision: 0,
+            columns: Vec::new(),
+            rows: Vec::new(),
+            locale_hint: None,
+        }
+    }
+
+    /// Atomically append a row if the complete candidate table is valid.
+    pub fn try_add_row(&mut self, row: Row) -> Result<(), String> {
+        let mut candidate = self.clone();
+        candidate.rows.push(row);
+        candidate.validate()?;
+        *self = candidate;
+        Ok(())
+    }
+
+    /// Check schema, dimensions, cell types, IDs and bounded serialized size.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.id.0 == 0 {
+            return Err("data table ID must be nonzero".into());
+        }
+        if self.schema != DATA_TABLE_SCHEMA {
+            return Err(format!("unsupported data table schema {}", self.schema));
+        }
+        if self.columns.len() > MAX_DATA_TABLE_COLUMNS {
+            return Err(format!(
+                "data table exceeds the {MAX_DATA_TABLE_COLUMNS}-column limit"
+            ));
+        }
+        if self.rows.len() > MAX_DATA_TABLE_ROWS {
+            return Err(format!(
+                "data table exceeds the {MAX_DATA_TABLE_ROWS}-row limit"
+            ));
+        }
+        let cell_count = self
+            .columns
+            .len()
+            .checked_mul(self.rows.len())
+            .ok_or_else(|| "data table cell count overflow".to_owned())?;
+        if cell_count > MAX_DATA_TABLE_CELLS {
+            return Err(format!(
+                "data table exceeds the {MAX_DATA_TABLE_CELLS}-cell limit"
+            ));
+        }
+        if self
+            .locale_hint
+            .as_ref()
+            .is_some_and(|locale| locale.chars().count() > MAX_DATA_TABLE_LOCALE_HINT_CHARS)
+        {
+            return Err(format!(
+                "locale hint exceeds {MAX_DATA_TABLE_LOCALE_HINT_CHARS} characters"
+            ));
+        }
+
+        let mut column_ids = BTreeSet::new();
+        for column in &self.columns {
+            if column.id.0 == 0 {
+                return Err("column ID must be nonzero".into());
+            }
+            if !column_ids.insert(column.id) {
+                return Err(format!("duplicate column ID {}", column.id));
+            }
+            validate_bounded_text(
+                &column.name,
+                MAX_DATA_TABLE_COLUMN_NAME_CHARS,
+                "column name",
+                true,
+            )?;
+            if column.name.chars().any(char::is_control) {
+                return Err("column name contains control characters".into());
+            }
+            if let Some(format) = &column.format {
+                validate_bounded_text(format, MAX_COLUMN_METADATA_CHARS, "column format", false)?;
+            }
+            if let Some(unit) = &column.unit {
+                validate_bounded_text(unit, MAX_COLUMN_METADATA_CHARS, "column unit", false)?;
+            }
+        }
+
+        let mut row_ids = BTreeSet::new();
+        for row in &self.rows {
+            if row.id.0 == 0 {
+                return Err("row ID must be nonzero".into());
+            }
+            if !row_ids.insert(row.id) {
+                return Err(format!("duplicate row ID {}", row.id));
+            }
+            if row.cells.len() != self.columns.len() {
+                return Err(format!(
+                    "row {} has {} cells for {} columns",
+                    row.id,
+                    row.cells.len(),
+                    self.columns.len()
+                ));
+            }
+            for (column, cell) in self.columns.iter().zip(&row.cells) {
+                cell.validate_for(&column.kind)?;
+            }
+        }
+
+        let mut writer = BoundedSizeWriter::new(MAX_DATA_TABLE_SERIALIZED_BYTES);
+        let serialized = serde_json::to_writer(&mut writer, self);
+        if writer.exceeded {
+            return Err(format!(
+                "serialized data table exceeds the {MAX_DATA_TABLE_SERIALIZED_BYTES}-byte limit"
+            ));
+        }
+        serialized.map_err(|_| "data table could not be serialized".to_owned())
+    }
+}
+
+/// A typed column and its stable table-local identity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Column {
+    pub id: ColumnId,
+    pub name: String,
+    pub kind: ColumnKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+}
+
+impl Column {
+    pub fn new(id: ColumnId, name: impl Into<String>, kind: ColumnKind) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            kind,
+            format: None,
+            unit: None,
+        }
+    }
+}
+
+/// Supported v1 column kinds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ColumnKind {
+    Text,
+    Number,
+    Date,
+    DateTime { zone_mode: DateTimeZoneMode },
+    Boolean,
+    Link,
+}
+
+/// Whether date-time cells are floating civil values or fixed-offset instants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DateTimeZoneMode {
+    Floating,
+    Offset,
+}
+
+/// Row whose cells are ordered exactly as the table's columns.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Row {
+    pub id: RowId,
+    pub cells: Vec<Cell>,
+}
+
+impl Row {
+    pub fn new(id: RowId, cells: Vec<Cell>) -> Self {
+        Self { id, cells }
+    }
+}
+
+/// Civil date and second-precision time, with an optional fixed UTC offset.
+///
+/// In `Offset` mode, `offset_minutes` is required. `unknown_offset` represents
+/// RFC 3339 `-00:00`: it orders as UTC but remains distinguishable from `Z`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DateTimeValue {
+    pub date: LocalDate,
+    pub hour: u8,
+    pub minute: u8,
+    pub second: u8,
+    pub offset_minutes: Option<i16>,
+    pub unknown_offset: bool,
+}
+
+impl DateTimeValue {
+    pub fn floating(date: LocalDate, hour: u8, minute: u8, second: u8) -> Self {
+        Self {
+            date,
+            hour,
+            minute,
+            second,
+            offset_minutes: None,
+            unknown_offset: false,
+        }
+    }
+
+    pub fn offset(
+        date: LocalDate,
+        hour: u8,
+        minute: u8,
+        second: u8,
+        offset_minutes: i16,
+        unknown_offset: bool,
+    ) -> Self {
+        Self {
+            date,
+            hour,
+            minute,
+            second,
+            offset_minutes: Some(offset_minutes),
+            unknown_offset,
+        }
+    }
+
+    /// Seconds since 0001-01-01T00:00Z in offset mode.
+    pub fn utc_seconds(self) -> Option<i64> {
+        let offset = i64::from(self.offset_minutes?);
+        let local = i64::from(self.date.ordinal()) * SECONDS_PER_DAY
+            + i64::from(self.hour) * 3_600
+            + i64::from(self.minute) * 60
+            + i64::from(self.second);
+        Some(local - offset * 60)
+    }
+
+    fn validate(self, mode: DateTimeZoneMode) -> Result<(), String> {
+        if self.hour > 23 || self.minute > 59 || self.second > 59 {
+            return Err("date-time has an out-of-range civil time".into());
+        }
+        match mode {
+            DateTimeZoneMode::Floating => {
+                if self.offset_minutes.is_some() || self.unknown_offset {
+                    return Err("floating date-time cannot carry an offset".into());
+                }
+            }
+            DateTimeZoneMode::Offset => {
+                let offset = self
+                    .offset_minutes
+                    .ok_or_else(|| "offset date-time requires an offset".to_owned())?;
+                if !(-1_439..=1_439).contains(&offset) {
+                    return Err("date-time offset must be within ±23:59".into());
+                }
+                if self.unknown_offset && offset != 0 {
+                    return Err("unknown date-time offset must be zero".into());
+                }
+                let seconds = self.utc_seconds().unwrap_or_default();
+                let max_seconds =
+                    i64::from(LocalDate::MAX.ordinal()) * SECONDS_PER_DAY + (SECONDS_PER_DAY - 1);
+                if !(0..=max_seconds).contains(&seconds) {
+                    return Err("date-time UTC instant is outside years 1 through 9999".into());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Supported cell values. `Invalid` retains the exact user-entered raw text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Cell {
+    Empty,
+    Text(String),
+    Number(f64),
+    Date(LocalDate),
+    DateTime(DateTimeValue),
+    Boolean(bool),
+    Link(String),
+    Invalid { raw: String, reason: InvalidReason },
+}
+
+impl Cell {
+    fn validate_for(&self, kind: &ColumnKind) -> Result<(), String> {
+        match self {
+            Self::Empty => Ok(()),
+            Self::Invalid { raw, .. } => validate_bounded_text(
+                raw,
+                MAX_DATA_TABLE_TEXT_CHARS,
+                "invalid cell raw value",
+                false,
+            ),
+            Self::Text(text) if matches!(kind, ColumnKind::Text) => {
+                validate_bounded_text(text, MAX_DATA_TABLE_TEXT_CHARS, "cell text", false)
+            }
+            Self::Number(value) if matches!(kind, ColumnKind::Number) => {
+                if value.is_finite() {
+                    Ok(())
+                } else {
+                    Err("number cell must be finite".into())
+                }
+            }
+            Self::Date(_) if matches!(kind, ColumnKind::Date) => Ok(()),
+            Self::DateTime(value) if let ColumnKind::DateTime { zone_mode } = kind => {
+                value.validate(*zone_mode)
+            }
+            Self::Boolean(_) if matches!(kind, ColumnKind::Boolean) => Ok(()),
+            Self::Link(link) if matches!(kind, ColumnKind::Link) => {
+                if link.len() > MAX_DATA_TABLE_LINK_BYTES {
+                    return Err(format!(
+                        "link cell exceeds {MAX_DATA_TABLE_LINK_BYTES} bytes"
+                    ));
+                }
+                crate::link_policy::parse_link(link).map(|_| ())
+            }
+            _ => Err("cell value does not match its column kind".into()),
+        }
+    }
+}
+
+/// Stable reason codes suitable for diagnostics and later user correction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum InvalidReason {
+    Parse,
+    TypeMismatch,
+    MixedZoneMode,
+    Ambiguous,
+    OutOfRange,
+    InvalidLink,
+    Unsupported,
+}
+
+/// Lossless UTF-8 source for one JSON value, stored as a JSON string so serde
+/// round trips do not normalize unknown keys, number lexemes, or whitespace.
+///
+/// It validates JSON syntax but deliberately does not convert the value to a
+/// typed model. Call [`RawJsonEnvelope::new`] or [`RawJson::from_bytes`] to
+/// enforce the byte cap before this value is retained.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawJson(String);
+
+impl RawJson {
+    pub fn from_bytes(raw: &[u8]) -> Result<Self, String> {
+        if raw.len() > MAX_DATA_TABLE_SERIALIZED_BYTES {
+            return Err(format!(
+                "opaque JSON exceeds the {MAX_DATA_TABLE_SERIALIZED_BYTES}-byte limit"
+            ));
+        }
+        let text =
+            std::str::from_utf8(raw).map_err(|_| "opaque JSON must be valid UTF-8".to_owned())?;
+        serde_json::from_slice::<de::IgnoredAny>(raw)
+            .map_err(|error| format!("opaque payload is not valid JSON: {error}"))?;
+        Ok(Self(text.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        self.0.as_bytes()
+    }
+}
+
+impl Serialize for RawJson {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for RawJson {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        RawJson::from_bytes(raw.as_bytes()).map_err(de::Error::custom)
+    }
+}
+
+/// Two-step wrapper for unsupported schemas, kinds and option payloads.
+/// `payload` contains the exact UTF-8 JSON text, encoded as a string.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawJsonEnvelope {
+    pub schema: u16,
+    pub payload: RawJson,
+}
+
+impl RawJsonEnvelope {
+    pub fn new(schema: u16, payload: &[u8]) -> Result<Self, String> {
+        Ok(Self {
+            schema,
+            payload: RawJson::from_bytes(payload)?,
+        })
+    }
+
+    /// Parse only a fully known v1 payload; all unsupported content stays raw.
+    pub fn decode(self) -> DecodedDataTable {
+        if self.schema != DATA_TABLE_SCHEMA {
+            return DecodedDataTable::Opaque(OpaqueDataTable {
+                schema: self.schema,
+                raw: self.payload,
+            });
+        }
+        match serde_json::from_str::<DataTable>(self.payload.as_str()) {
+            Ok(table) if table.validate().is_ok() => DecodedDataTable::Typed(table),
+            _ => DecodedDataTable::Opaque(OpaqueDataTable {
+                schema: self.schema,
+                raw: self.payload,
+            }),
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        let mut writer = BoundedSizeWriter::new(MAX_DATA_TABLE_SERIALIZED_BYTES);
+        let serialized = serde_json::to_writer(&mut writer, self);
+        if writer.exceeded {
+            return Err(format!(
+                "serialized data table envelope exceeds the {MAX_DATA_TABLE_SERIALIZED_BYTES}-byte limit"
+            ));
+        }
+        serialized.map_err(|_| "data table envelope could not be serialized".to_owned())
+    }
+}
+
+/// Result of decoding an envelope without discarding unsupported content.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DecodedDataTable {
+    Typed(DataTable),
+    Opaque(OpaqueDataTable),
+}
+
+/// Sheet-owned table record that serializes through the bounded opaque envelope.
+///
+/// The payload string lets older readers preserve future schemas and fields
+/// without decoding and re-encoding their contents.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DataTableRecord {
+    Typed(DataTable),
+    Opaque(OpaqueDataTable),
+}
+
+impl DataTableRecord {
+    pub fn from_table(table: DataTable) -> Result<Self, String> {
+        table.validate()?;
+        Ok(Self::Typed(table))
+    }
+
+    pub fn id(&self) -> Option<DataTableId> {
+        match self {
+            Self::Typed(table) => Some(table.id),
+            Self::Opaque(_) => None,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        match self {
+            Self::Typed(table) => table.validate(),
+            Self::Opaque(table) => table.validate(),
+        }
+    }
+
+    fn envelope(&self) -> Result<RawJsonEnvelope, String> {
+        match self {
+            Self::Typed(table) => {
+                let raw = serde_json::to_vec(table)
+                    .map_err(|error| format!("data table could not be serialized: {error}"))?;
+                RawJsonEnvelope::new(table.schema, &raw)
+            }
+            Self::Opaque(table) => Ok(RawJsonEnvelope {
+                schema: table.schema,
+                payload: table.raw.clone(),
+            }),
+        }
+    }
+}
+
+impl Serialize for DataTableRecord {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        self.envelope()
+            .map_err(serde::ser::Error::custom)?
+            .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for DataTableRecord {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let envelope = RawJsonEnvelope::deserialize(deserializer)?;
+        Ok(match envelope.decode() {
+            DecodedDataTable::Typed(table) => Self::Typed(table),
+            DecodedDataTable::Opaque(table) => Self::Opaque(table),
+        })
+    }
+}
+
+/// Fully retained payload that cannot safely be interpreted by this version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpaqueDataTable {
+    pub schema: u16,
+    pub raw: RawJson,
+}
+
+impl OpaqueDataTable {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.raw.as_bytes().len() > MAX_DATA_TABLE_SERIALIZED_BYTES {
+            return Err(format!(
+                "opaque data table exceeds the {MAX_DATA_TABLE_SERIALIZED_BYTES}-byte limit"
+            ));
+        }
+        let mut writer = BoundedSizeWriter::new(MAX_DATA_TABLE_SERIALIZED_BYTES);
+        let serialized = serde_json::to_writer(&mut writer, self);
+        if writer.exceeded {
+            return Err(format!(
+                "serialized opaque data table exceeds the {MAX_DATA_TABLE_SERIALIZED_BYTES}-byte limit"
+            ));
+        }
+        serialized.map_err(|_| "opaque data table could not be serialized".to_owned())
+    }
+}
+
+fn validate_bounded_text(
+    text: &str,
+    max_chars: usize,
+    description: &str,
+    nonempty: bool,
+) -> Result<(), String> {
+    if nonempty && text.trim().is_empty() {
+        return Err(format!("{description} must not be empty"));
+    }
+    if text.chars().count() > max_chars {
+        return Err(format!("{description} exceeds {max_chars} characters"));
+    }
+    Ok(())
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
+}
+
+struct BoundedSizeWriter {
+    limit: usize,
+    bytes: usize,
+    exceeded: bool,
+}
+
+impl BoundedSizeWriter {
+    fn new(limit: usize) -> Self {
+        Self {
+            limit,
+            bytes: 0,
+            exceeded: false,
+        }
+    }
+}
+
+impl Write for BoundedSizeWriter {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        let Some(next) = self.bytes.checked_add(buffer.len()) else {
+            self.exceeded = true;
+            return Err(io::Error::other("serialized size overflow"));
+        };
+        if next > self.limit {
+            self.exceeded = true;
+            return Err(io::Error::other("serialized size limit exceeded"));
+        }
+        self.bytes = next;
+        Ok(buffer.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_table() -> DataTable {
+        let mut table = DataTable::new(DataTableId(1));
+        table.columns = vec![
+            Column::new(ColumnId(11), "name", ColumnKind::Text),
+            Column::new(ColumnId(12), "value", ColumnKind::Number),
+        ];
+        table.rows = vec![Row::new(
+            RowId(21),
+            vec![Cell::Text("sample".into()), Cell::Number(3.5)],
+        )];
+        table
+    }
+
+    #[test]
+    fn validates_limits_alignment_and_atomic_row_rejection() {
+        let mut table = DataTable::new(DataTableId(1));
+        table.columns = (1..=MAX_DATA_TABLE_COLUMNS as u64 + 1)
+            .map(|id| Column::new(ColumnId(id), format!("c{id}"), ColumnKind::Text))
+            .collect();
+        assert!(table.validate().unwrap_err().contains("column"));
+
+        let mut table = sample_table();
+        table.validate().unwrap();
+        let before = table.clone();
+        assert!(
+            table
+                .try_add_row(Row::new(RowId(22), vec![Cell::Text("short".into())]))
+                .is_err()
+        );
+        assert_eq!(table, before);
+
+        let mut maximum = DataTable::new(DataTableId(2));
+        maximum.columns = (1..=20)
+            .map(|id| Column::new(ColumnId(id), format!("c{id}"), ColumnKind::Text))
+            .collect();
+        maximum.rows = (1..=MAX_DATA_TABLE_ROWS as u64)
+            .map(|id| Row::new(RowId(id), vec![Cell::Empty; 20]))
+            .collect();
+        maximum.validate().unwrap();
+        let before = maximum.clone();
+        assert!(
+            maximum
+                .try_add_row(Row::new(RowId(5_001), vec![Cell::Empty; 20]))
+                .unwrap_err()
+                .contains("row")
+        );
+        assert_eq!(maximum, before);
+    }
+
+    #[test]
+    fn preserves_invalid_raw_text_and_checks_text_bounds() {
+        let mut table = DataTable::new(DataTableId(1));
+        table.columns = vec![Column::new(ColumnId(1), "number", ColumnKind::Number)];
+        table.rows = vec![Row::new(
+            RowId(1),
+            vec![Cell::Invalid {
+                raw: "1,23?".into(),
+                reason: InvalidReason::Ambiguous,
+            }],
+        )];
+        table.validate().unwrap();
+        let encoded = serde_json::to_string(&table).unwrap();
+        let decoded: DataTable = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, table);
+        assert!(matches!(
+            &decoded.rows[0].cells[0],
+            Cell::Invalid { raw, .. } if raw == "1,23?"
+        ));
+
+        table.rows[0].cells[0] = Cell::Invalid {
+            raw: "x".repeat(MAX_DATA_TABLE_TEXT_CHARS + 1),
+            reason: InvalidReason::Parse,
+        };
+        assert!(table.validate().unwrap_err().contains("raw value"));
+    }
+
+    #[test]
+    fn validates_stable_id_uniqueness_and_finite_numbers() {
+        let mut table = sample_table();
+        table.columns[1].id = table.columns[0].id;
+        assert!(
+            table
+                .validate()
+                .unwrap_err()
+                .contains("duplicate column ID")
+        );
+
+        let mut table = sample_table();
+        table.rows[0].cells[1] = Cell::Number(f64::NAN);
+        assert!(table.validate().unwrap_err().contains("finite"));
+        table.rows[0].cells[1] = Cell::Number(f64::INFINITY);
+        assert!(table.validate().unwrap_err().contains("finite"));
+
+        let mut table = sample_table();
+        table.rows.push(table.rows[0].clone());
+        assert!(table.validate().unwrap_err().contains("duplicate row ID"));
+    }
+
+    #[test]
+    fn opaque_json_envelope_round_trips_unknown_payload_exactly() {
+        let payload = br#" { "futureKind" : {"n": 1234567890123456789012345}, "extra":true } "#;
+        let envelope = RawJsonEnvelope::new(72, payload).unwrap();
+        envelope.validate().unwrap();
+        let encoded = serde_json::to_vec(&envelope).unwrap();
+        let decoded: RawJsonEnvelope = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(decoded.payload.as_bytes(), payload);
+        assert!(matches!(
+            decoded.decode(),
+            DecodedDataTable::Opaque(OpaqueDataTable { schema: 72, .. })
+        ));
+        assert!(RawJson::from_bytes(&vec![b' '; MAX_DATA_TABLE_SERIALIZED_BYTES + 1]).is_err());
+        assert!(RawJson::from_bytes(b"{broken").is_err());
+    }
+
+    #[test]
+    fn data_table_record_retains_unknown_schema_and_decodes_known_table() {
+        let table = sample_table();
+        let record = DataTableRecord::from_table(table.clone()).unwrap();
+        let encoded = serde_json::to_vec(&record).unwrap();
+        let decoded: DataTableRecord = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(decoded, DataTableRecord::Typed(table));
+
+        let future = DataTableRecord::Opaque(OpaqueDataTable {
+            schema: 99,
+            raw: RawJson::from_bytes(br#"{"future": [1, 2, 3]}"#).unwrap(),
+        });
+        let encoded = serde_json::to_vec(&future).unwrap();
+        let decoded: DataTableRecord = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(decoded, future);
+    }
+
+    #[test]
+    fn date_time_validates_zone_modes_offsets_and_supported_range() {
+        let date = LocalDate::new(2024, 2, 29).unwrap();
+        let floating = DateTimeValue::floating(date, 9, 15, 30);
+        floating.validate(DateTimeZoneMode::Floating).unwrap();
+        assert!(floating.validate(DateTimeZoneMode::Offset).is_err());
+
+        let unknown = DateTimeValue::offset(date, 9, 15, 30, 0, true);
+        unknown.validate(DateTimeZoneMode::Offset).unwrap();
+        assert_eq!(
+            unknown.utc_seconds(),
+            Some(i64::from(date.ordinal()) * SECONDS_PER_DAY + 9 * 3_600 + 15 * 60 + 30)
+        );
+        assert!(
+            DateTimeValue::offset(date, 9, 15, 30, 1_440, false)
+                .validate(DateTimeZoneMode::Offset)
+                .is_err()
+        );
+        assert!(
+            DateTimeValue::offset(date, 24, 0, 0, 0, false)
+                .validate(DateTimeZoneMode::Offset)
+                .is_err()
+        );
+        assert!(
+            DateTimeValue::offset(LocalDate::MIN, 0, 30, 0, 60, false)
+                .validate(DateTimeZoneMode::Offset)
+                .unwrap_err()
+                .contains("outside")
+        );
+        let max = DateTimeValue::offset(LocalDate::MAX, 23, 30, 0, -60, false);
+        assert!(max.validate(DateTimeZoneMode::Offset).is_err());
+    }
+
+    #[test]
+    fn enforces_serialized_table_size_and_unknown_kind_fallback() {
+        let mut table = DataTable::new(DataTableId(1));
+        table.columns = vec![Column::new(ColumnId(1), "text", ColumnKind::Text)];
+        table.rows = vec![Row::new(
+            RowId(1),
+            vec![Cell::Text("x".repeat(MAX_DATA_TABLE_TEXT_CHARS))],
+        )];
+        table.rows.extend((2..=MAX_DATA_TABLE_ROWS).map(|id| {
+            Row::new(
+                RowId(id as u64),
+                vec![Cell::Text("x".repeat(MAX_DATA_TABLE_TEXT_CHARS))],
+            )
+        }));
+        assert!(table.validate().unwrap_err().contains("serialized"));
+
+        let unknown = RawJsonEnvelope::new(
+            DATA_TABLE_SCHEMA,
+            br#"{"id":1,"columns":[{"id":1,"name":"x","kind":"future"}],"rows":[]}"#,
+        )
+        .unwrap();
+        assert!(matches!(unknown.decode(), DecodedDataTable::Opaque(_)));
+    }
+}

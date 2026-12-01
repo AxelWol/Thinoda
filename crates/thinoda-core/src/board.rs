@@ -416,6 +416,10 @@ impl CanvasLayer {
         self.objects.iter().any(|object| object.stencil.is_some())
     }
 
+    pub fn has_smart_objects(&self) -> bool {
+        self.objects.iter().any(|object| object.smart.is_some())
+    }
+
     pub fn has_drawio_passthrough(&self) -> bool {
         self.objects.iter().any(|object| object.drawio.is_some())
             || self
@@ -758,6 +762,9 @@ pub struct CanvasObject {
     /// Data-defined drawing of a shape; `kind`'s shape is the legacy fallback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stencil: Option<crate::stencil_object::StencilRef>,
+    /// Data-bound chart or timeline instance; `kind` remains the legacy fallback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smart: Option<crate::smart_object::SmartObjectRef>,
     /// Imported draw.io data without a Thinoda field, kept for round trips.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drawio: Option<std::sync::Arc<crate::drawio_passthrough::DrawioCellPassthrough>>,
@@ -796,6 +803,7 @@ impl CanvasObject {
             rectangle_sides: None,
             double_ellipse_margin: None,
             stencil: None,
+            smart: None,
             drawio: None,
             data: None,
             layer: None,
@@ -2609,6 +2617,21 @@ pub fn validate_object(object: &CanvasObject) -> Result<(), String> {
         return Err(format!("canvas object {id} has an invalid rotation"));
     }
     valid_text(&object.alt_text, "alt text")?;
+    if let Some(smart) = &object.smart {
+        if object.stencil.is_some() {
+            return Err(format!(
+                "canvas object {id} cannot carry both a stencil and a Smart Object"
+            ));
+        }
+        if !matches!(object.kind, CanvasObjectKind::Shape { .. }) {
+            return Err(format!(
+                "canvas object {id} has a Smart Object but is not a shape"
+            ));
+        }
+        smart
+            .validate()
+            .map_err(|error| format!("canvas object {id}: {error}"))?;
+    }
     if let Some(drawio) = &object.drawio {
         if drawio.is_empty() {
             return Err(format!("canvas object {id} has empty draw.io data"));
@@ -3718,6 +3741,33 @@ impl Sheet {
         Ok(id)
     }
 
+    /// Adds a Smart Object and its table as one sheet mutation.
+    pub fn add_smart_object(
+        &mut self,
+        object: CanvasObject,
+        table: crate::data_table::DataTable,
+    ) -> Result<CanvasObjectId, String> {
+        let smart = object
+            .smart
+            .as_ref()
+            .ok_or("Smart Object reference is required")?;
+        if smart.table != table.id {
+            return Err("Smart Object references a different data table".into());
+        }
+        let mut candidate = self.clone();
+        if candidate.data_tables.contains_key(&table.id) {
+            return Err(format!("data table {} already exists", table.id));
+        }
+        candidate.data_tables.insert(
+            table.id,
+            crate::data_table::DataTableRecord::from_table(table)?,
+        );
+        let id = candidate.add_canvas_object(object)?;
+        candidate.validate_data_tables()?;
+        *self = candidate;
+        Ok(id)
+    }
+
     fn check_endpoint(&self, end: Endpoint) -> Result<(), String> {
         match end {
             Endpoint::Topic(t) if !self.contains(t) || self.is_anchor(t) => {
@@ -3905,7 +3955,16 @@ impl Sheet {
                 }
             }
         }
+        let removed_tables: HashSet<_> = self
+            .canvas
+            .objects
+            .iter()
+            .filter(|object| removed.contains(&object.id))
+            .filter_map(|object| object.smart.as_ref().map(|smart| smart.table))
+            .collect();
         self.canvas.objects.retain(|o| !removed.contains(&o.id));
+        self.data_tables
+            .retain(|table_id, _| !removed_tables.contains(table_id));
         self.canvas
             .scene
             .containers
