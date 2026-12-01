@@ -595,9 +595,225 @@ fn is_thematic_break(line: &str) -> bool {
             || compact.chars().all(|character| character == '_'))
 }
 
+/// Source-editing affordances shared by the title editor shortcuts and the
+/// markup context commands. Every wrap is plain text inserted into the source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkupWrap {
+    Strong,
+    Emphasis,
+    Strike,
+    Code,
+    Math,
+}
+
+impl MarkupWrap {
+    pub fn marker(self) -> &'static str {
+        match self {
+            Self::Strong => "**",
+            Self::Emphasis => "*",
+            Self::Strike => "~~",
+            Self::Code => "`",
+            Self::Math => "$",
+        }
+    }
+}
+
+/// Wraps (or unwraps, when already wrapped) a Unicode-scalar selection in
+/// `text`. Returns the edited source and the new selection, also in scalars.
+/// An empty selection inserts a marker pair with the cursor between them.
+pub fn wrap_selection(
+    text: &str,
+    selection: Range<usize>,
+    wrap: MarkupWrap,
+) -> (String, Range<usize>) {
+    let chars: Vec<char> = text.chars().collect();
+    let start = selection.start.min(selection.end).min(chars.len());
+    let end = selection.start.max(selection.end).min(chars.len());
+    let marker: Vec<char> = wrap.marker().chars().collect();
+    let width = marker.len();
+    let selected = &chars[start..end];
+    // Selection includes the markers: strip them.
+    if selected.len() >= width * 2
+        && selected[..width] == marker[..]
+        && selected[selected.len() - width..] == marker[..]
+    {
+        let mut output: Vec<char> = chars[..start].to_vec();
+        output.extend_from_slice(&selected[width..selected.len() - width]);
+        output.extend_from_slice(&chars[end..]);
+        return (
+            output.into_iter().collect(),
+            start..end.saturating_sub(width * 2),
+        );
+    }
+    // Markers surround the selection: strip them.
+    if start >= width
+        && end + width <= chars.len()
+        && chars[start - width..start] == marker[..]
+        && chars[end..end + width] == marker[..]
+        && (wrap != MarkupWrap::Emphasis
+            || (start < 2 || chars[start - 2] != '*') && chars.get(end + 1) != Some(&'*'))
+    {
+        let mut output: Vec<char> = chars[..start - width].to_vec();
+        output.extend_from_slice(selected);
+        output.extend_from_slice(&chars[end + width..]);
+        return (output.into_iter().collect(), start - width..end - width);
+    }
+    let mut output: Vec<char> = chars[..start].to_vec();
+    output.extend_from_slice(&marker);
+    output.extend_from_slice(selected);
+    output.extend_from_slice(&marker);
+    output.extend_from_slice(&chars[end..]);
+    (output.into_iter().collect(), start + width..end + width)
+}
+
+/// Converts plain text plus [`crate::InlineText`] formatting into GFM source.
+///
+/// Bold, italic and strikethrough are mapped; underline, colors, fonts,
+/// sizes, baselines and list paragraphs have no GFM equivalent (D2) and are
+/// reported as loss. Markdown punctuation in the text is escaped so the
+/// visible projection equals the original text.
+pub fn convert_inline_text(text: &str, formatting: &crate::InlineText) -> (String, bool) {
+    let chars: Vec<char> = text.chars().collect();
+    let mut lossy = !formatting.paragraphs.is_empty();
+    let mut output = String::with_capacity(text.len() + 8);
+    let mut cursor = 0usize;
+    let mut line_start = true;
+    let push_plain = |output: &mut String, slice: &[char], line_start: &mut bool| {
+        for &character in slice {
+            if needs_escape(character, *line_start) {
+                output.push('\\');
+            }
+            output.push(character);
+            *line_start = character == '\n' || (*line_start && character == ' ');
+        }
+    };
+    for run in &formatting.runs {
+        let start = (run.start as usize).min(chars.len());
+        let end = (run.end as usize).min(chars.len());
+        if start < cursor || start >= end {
+            continue;
+        }
+        push_plain(&mut output, &chars[cursor..start], &mut line_start);
+        let style = &run.style;
+        lossy |= style.underline.is_some()
+            || style.font_family.is_some()
+            || style.font_size.is_some()
+            || style.color.is_some()
+            || style.baseline.is_some();
+        let mut open = String::new();
+        if style.bold == Some(true) {
+            open.push_str("**");
+        }
+        if style.italic == Some(true) {
+            open.push('*');
+        }
+        if style.strikethrough == Some(true) {
+            open.push_str("~~");
+        }
+        lossy |= style.bold == Some(false)
+            || style.italic == Some(false)
+            || style.strikethrough == Some(false);
+        let segment = &chars[start..end];
+        let lead = segment.iter().take_while(|c| c.is_whitespace()).count();
+        let trail = segment[lead..]
+            .iter()
+            .rev()
+            .take_while(|c| c.is_whitespace())
+            .count();
+        let core = &segment[lead..segment.len() - trail];
+        if open.is_empty() || core.is_empty() || core.contains(&'\n') {
+            lossy |= !open.is_empty() && !core.is_empty();
+            push_plain(&mut output, segment, &mut line_start);
+        } else {
+            push_plain(&mut output, &segment[..lead], &mut line_start);
+            output.push_str(&open);
+            line_start = false;
+            push_plain(&mut output, core, &mut line_start);
+            output.extend(open.chars().rev());
+            push_plain(
+                &mut output,
+                &segment[segment.len() - trail..],
+                &mut line_start,
+            );
+        }
+        cursor = end;
+    }
+    push_plain(
+        &mut output,
+        &chars[cursor.min(chars.len())..],
+        &mut line_start,
+    );
+    (output, lossy)
+}
+
+fn needs_escape(character: char, line_start: bool) -> bool {
+    matches!(
+        character,
+        '\\' | '*' | '_' | '~' | '`' | '$' | '[' | ']' | '<' | '>' | '!' | '|'
+    ) || (line_start && matches!(character, '#' | '-' | '+' | '=' | '0'..='9'))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wrap_selection_inserts_and_toggles_source_markers() {
+        let (text, selection) = wrap_selection("make bold", 5..9, MarkupWrap::Strong);
+        assert_eq!(text, "make **bold**");
+        assert_eq!(selection, 7..11);
+        let (text, selection) = wrap_selection(&text, selection, MarkupWrap::Strong);
+        assert_eq!(text, "make bold");
+        assert_eq!(selection, 5..9);
+        let (text, selection) = wrap_selection("x", 1..1, MarkupWrap::Math);
+        assert_eq!(text, "x$$");
+        assert_eq!(selection, 2..2);
+        let (text, _) = wrap_selection("a `b` c", 2..5, MarkupWrap::Code);
+        assert_eq!(text, "a b c");
+        let (text, _) = wrap_selection("née 😀", 4..5, MarkupWrap::Emphasis);
+        assert_eq!(text, "née *😀*");
+    }
+
+    #[test]
+    fn inline_text_conversion_maps_gfm_styles_and_reports_loss() {
+        let text = "Bold and *raw* $5 - italic";
+        let mut formatting = crate::InlineText::default();
+        formatting
+            .update_range(text, 0..4, |style| style.bold = Some(true))
+            .unwrap();
+        formatting
+            .update_range(text, 20..26, |style| style.italic = Some(true))
+            .unwrap();
+        let (source, lossy) = convert_inline_text(text, &formatting);
+        assert!(!lossy);
+        assert_eq!(source, "**Bold** and \\*raw\\* \\$5 - *italic*");
+        let doc = parse(&source, MarkupProfile::Inline);
+        assert!(!doc.literal_fallback, "{:?}", doc.diagnostics);
+        assert_eq!(doc.visible_text(), text);
+        assert!(
+            doc.runs
+                .iter()
+                .any(|run| run.style.strong && run.text == "Bold")
+        );
+        assert!(
+            doc.runs
+                .iter()
+                .any(|run| run.style.emphasis && run.text == "italic")
+        );
+
+        let mut underline = crate::InlineText::default();
+        underline
+            .update_range("under", 0..5, |style| style.underline = Some(true))
+            .unwrap();
+        assert_eq!(
+            convert_inline_text("under", &underline),
+            ("under".into(), true)
+        );
+        let (source, _) = convert_inline_text("- 1. # list", &crate::InlineText::default());
+        let doc = parse(&source, MarkupProfile::Inline);
+        assert!(!doc.literal_fallback);
+        assert_eq!(doc.visible_text(), "- 1. # list");
+    }
 
     #[test]
     fn basic_gfm_inline_formatting_and_safe_links_are_projected() {

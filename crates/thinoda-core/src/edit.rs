@@ -608,7 +608,11 @@ impl Sheet {
         rich.validate(title).map_err(EditError::Invalid)?;
         let topic = self.topic_mut(id).unwrap();
         topic.title = title.to_owned();
-        topic.title_syntax = None;
+        // Markup and inline formatting are mutually exclusive; an unformatted
+        // commit keeps the source syntax metadata.
+        if !rich.is_empty() {
+            topic.title_syntax = None;
+        }
         topic.inline_text = rich;
         Ok(())
     }
