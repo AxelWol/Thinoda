@@ -40,12 +40,14 @@ fn smart_object_clipboard_copies_table_and_remaps_all_stable_ids() {
             definition_hash: "a".repeat(64),
             package_resource: None,
         },
+        edit_revision: 0,
         bindings: BTreeMap::from([("values".into(), vec![column_id])]),
         elements: BTreeMap::new(),
         options: BTreeMap::new(),
         series_orientation: Default::default(),
     });
     let object_id = source.add_smart_object(object, table).unwrap();
+    let initial_revision = source.smart_object_revision(object_id).unwrap();
     let unchanged = source.clone();
     assert!(
         source
@@ -60,6 +62,44 @@ fn smart_object_clipboard_copies_table_and_remaps_all_stable_ids() {
             table.set_cell(row_id, column_id, Cell::Number(13.5))
         })
         .unwrap();
+    let table_edit_revision = source.smart_object_revision(object_id).unwrap();
+    assert_eq!(
+        table_edit_revision.object_edit_revision,
+        initial_revision.object_edit_revision
+    );
+    assert_ne!(
+        table_edit_revision.data_table_revision,
+        initial_revision.data_table_revision
+    );
+
+    let mut document = Document::new(Workbook::new(source.clone()));
+    let before_resize = document.sheet().smart_object_revision(object_id).unwrap();
+    document
+        .edit_sheet("Resize Smart Object", |sheet| {
+            let object = sheet
+                .canvas
+                .objects
+                .iter_mut()
+                .find(|object| object.id == object_id)
+                .unwrap();
+            object.rect = object.rect.translate(Vec2::new(2.0, 0.0));
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        document
+            .sheet()
+            .smart_object_revision(object_id)
+            .unwrap()
+            .object_edit_revision,
+        before_resize.object_edit_revision + 1
+    );
+    assert!(document.undo());
+    assert_eq!(
+        document.sheet().smart_object_revision(object_id).unwrap(),
+        before_resize
+    );
+
     let payload = copy(&source, &[], &[object_id]);
     assert_eq!(payload.text, "Revenue\n13.5");
     let encoded = encode_board_payload(&payload).unwrap();

@@ -935,6 +935,30 @@ impl Sheet {
         Ok(())
     }
 
+    pub fn smart_object_revision(
+        &self,
+        object_id: crate::board::CanvasObjectId,
+    ) -> Result<crate::smart_object::SmartObjectRevision, String> {
+        let object = self
+            .canvas
+            .object(object_id)
+            .ok_or_else(|| format!("canvas object {object_id} not found"))?;
+        let smart = object
+            .smart
+            .as_ref()
+            .ok_or_else(|| format!("canvas object {object_id} is not a Smart Object"))?;
+        let data_table_revision = match self.data_tables.get(&smart.table) {
+            Some(crate::data_table::DataTableRecord::Typed(table)) => Some(table.revision),
+            Some(crate::data_table::DataTableRecord::Opaque(_)) | None => None,
+        };
+        Ok(crate::smart_object::SmartObjectRevision {
+            object_edit_revision: smart.edit_revision,
+            data_table_revision,
+            definition_hash: smart.view.definition_hash.clone(),
+            options_hash: smart.options_hash()?,
+        })
+    }
+
     /// Whether the sheet needs draw.io segment-route-aware persistence.
     pub fn has_drawio_segment_routes(&self) -> bool {
         self.canvas.has_drawio_segment_routes()

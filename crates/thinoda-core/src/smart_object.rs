@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
+use sha2::Digest;
 
 use crate::data_table::{ColumnId, DataTableId};
 
@@ -60,6 +61,8 @@ pub enum SeriesOrientation {
 pub struct SmartObjectRef {
     pub table: DataTableId,
     pub view: SmartViewRef,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub edit_revision: u64,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bindings: BTreeMap<String, Vec<ColumnId>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -68,6 +71,18 @@ pub struct SmartObjectRef {
     pub options: BTreeMap<String, serde_json::Value>,
     #[serde(default, skip_serializing_if = "is_default_orientation")]
     pub series_orientation: SeriesOrientation,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SmartObjectRevision {
+    pub object_edit_revision: u64,
+    pub data_table_revision: Option<u64>,
+    pub definition_hash: String,
+    pub options_hash: String,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 fn is_default_orientation(value: &SeriesOrientation) -> bool {
@@ -90,7 +105,15 @@ impl SmartObjectRef {
                 .copied()
                 .ok_or("Smart Object binding column is not remapped")?;
         }
+        self.edit_revision = 0;
         Ok(())
+    }
+
+    pub fn options_hash(&self) -> Result<String, String> {
+        let bytes = serde_json::to_vec(&self.options)
+            .map_err(|error| format!("invalid smart object options: {error}"))?;
+        let digest = sha2::Sha256::digest(&bytes);
+        Ok(digest.iter().map(|byte| format!("{byte:02x}")).collect())
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -158,6 +181,7 @@ mod tests {
                 definition_hash: "a".repeat(64),
                 package_resource: None,
             },
+            edit_revision: 0,
             bindings: BTreeMap::from([("values".into(), vec![ColumnId(2)])]),
             elements: BTreeMap::new(),
             options: BTreeMap::new(),

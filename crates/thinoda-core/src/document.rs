@@ -162,6 +162,50 @@ fn approx_workbook_bytes(workbook: &Workbook) -> usize {
             .map_or(0, String::len)
 }
 
+fn update_smart_object_revisions(before: &Sheet, after: &mut Sheet) -> Result<(), String> {
+    for object in &mut after.canvas.objects {
+        if object.smart.is_none() {
+            continue;
+        }
+        let Some(previous) = before.canvas.object(object.id) else {
+            if let Some(smart) = &mut object.smart {
+                smart.edit_revision = 0;
+            }
+            continue;
+        };
+        let Some(previous_smart) = previous.smart.as_ref() else {
+            if let Some(smart) = &mut object.smart {
+                smart.edit_revision = 0;
+            }
+            continue;
+        };
+        let previous_revision = previous_smart.edit_revision;
+        let mut previous_state = previous.clone();
+        previous_state
+            .smart
+            .as_mut()
+            .expect("checked above")
+            .edit_revision = 0;
+        let mut current_state = object.clone();
+        current_state
+            .smart
+            .as_mut()
+            .expect("checked above")
+            .edit_revision = 0;
+        let revision = if current_state != previous_state {
+            previous_revision
+                .checked_add(1)
+                .ok_or("Smart Object edit revision is exhausted")?
+        } else {
+            previous_revision
+        };
+        if let Some(smart) = &mut object.smart {
+            smart.edit_revision = revision;
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Default)]
 struct HistoryAccounting {
     snapshot_bytes: usize,
@@ -533,6 +577,12 @@ impl Document {
         let before = self.workbook.sheets[index].clone();
         match f(&mut self.workbook.sheets[index]) {
             Ok(v) => {
+                if let Err(error) =
+                    update_smart_object_revisions(&before, &mut self.workbook.sheets[index])
+                {
+                    self.workbook.sheets[index] = before;
+                    return Err(EditError::Invalid(error));
+                }
                 if let Err(error) =
                     crate::scene_table::reconcile_content(&before, &mut self.workbook.sheets[index])
                 {

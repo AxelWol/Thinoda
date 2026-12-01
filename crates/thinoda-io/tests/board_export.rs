@@ -2747,6 +2747,7 @@ fn smart_objects_require_native_v57_and_round_trip_with_their_tables() {
             definition_hash: "a".repeat(64),
             package_resource: None,
         },
+        edit_revision: 0,
         bindings: std::collections::BTreeMap::from([("values".into(), vec![column_id])]),
         elements: Default::default(),
         options: Default::default(),
