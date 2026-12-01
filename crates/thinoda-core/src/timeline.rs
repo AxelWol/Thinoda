@@ -364,7 +364,7 @@ pub fn sort_rows_by_start(table: &mut DataTable, binding: &TimelineBinding) -> R
     table.reorder_rows(&ordered)
 }
 
-fn timeline_instant(cell: &Cell, kind: &ColumnKind) -> Option<i64> {
+pub(crate) fn timeline_instant(cell: &Cell, kind: &ColumnKind) -> Option<i64> {
     match (cell, kind) {
         (Cell::Date(date), ColumnKind::Date) => Some(i64::from(date.ordinal())),
         (Cell::DateTime(value), ColumnKind::DateTime { zone_mode }) => match zone_mode {

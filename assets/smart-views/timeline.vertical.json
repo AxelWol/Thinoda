@@ -1,0 +1,12 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 1,
+  "package": "thinoda.smart",
+  "id": "timeline.vertical",
+  "title": "Vertical timeline",
+  "revision": 1,
+  "requires": ["label-collision", "lane-layout", "mark.axis", "mark.path", "mark.point", "mark.rect", "mark.text", "scale.civil-time", "sequence-scale"],
+  "roles": ["event_id", "start", "end", "title", "description", "link", "lane", "marker"],
+  "mark": "timeline"
+}

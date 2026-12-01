@@ -31,10 +31,12 @@ pub const MAX_HIT_REGIONS: usize = 25_000;
 pub const MAX_LABEL_COLLISION_ITERATIONS: usize = 100_000;
 pub const MAX_PLOTTED_SERIES: usize = 32;
 pub const MAX_PLOTTED_POINTS: usize = 20_000;
+const MAX_TIMELINE_EVENTS: usize = 2_000;
+const MAX_TIMELINE_LANES: usize = 32;
 const MAX_DIAGNOSTICS: usize = 200;
 const MAX_LABEL_CHARS: usize = 256;
 
-const BUILTIN_DEFINITIONS: [&str; 7] = [
+const BUILTIN_DEFINITIONS: [&str; 9] = [
     include_str!("../../../assets/smart-views/chart.column.json"),
     include_str!("../../../assets/smart-views/chart.bar.json"),
     include_str!("../../../assets/smart-views/chart.line.json"),
@@ -42,6 +44,8 @@ const BUILTIN_DEFINITIONS: [&str; 7] = [
     include_str!("../../../assets/smart-views/chart.pie.json"),
     include_str!("../../../assets/smart-views/chart.doughnut.json"),
     include_str!("../../../assets/smart-views/chart.scatter.json"),
+    include_str!("../../../assets/smart-views/timeline.horizontal.json"),
+    include_str!("../../../assets/smart-views/timeline.vertical.json"),
 ];
 
 const INTERPRETER_CAPABILITIES: &[&str] = &[
@@ -56,6 +60,9 @@ const INTERPRETER_CAPABILITIES: &[&str] = &[
     "scale.band",
     "stack.signed",
     "scale.civil-time",
+    "sequence-scale",
+    "lane-layout",
+    "label-collision",
 ];
 
 /// One versioned JSON view definition. The hash is over its normalized,
@@ -86,6 +93,7 @@ pub enum SmartMarkFamily {
     Pie,
     Doughnut,
     Scatter,
+    Timeline,
 }
 
 impl SmartViewDefinition {
@@ -122,10 +130,10 @@ impl SmartViewDefinition {
         {
             return Err("invalid smart view roles".into());
         }
-        let required_roles: &[&str] = if self.mark == SmartMarkFamily::Scatter {
-            &["x", "values"]
-        } else {
-            &["category", "values"]
+        let required_roles: &[&str] = match self.mark {
+            SmartMarkFamily::Scatter => &["x", "values"],
+            SmartMarkFamily::Timeline => &["event_id", "start", "title"],
+            _ => &["category", "values"],
         };
         if required_roles
             .iter()
@@ -172,6 +180,17 @@ impl SmartViewDefinition {
                 &["mark.arc", "mark.legend", "mark.text"]
             }
             SmartMarkFamily::Scatter => &["mark.axis", "mark.point", "mark.text", "scale.linear"],
+            SmartMarkFamily::Timeline => &[
+                "label-collision",
+                "lane-layout",
+                "mark.axis",
+                "mark.path",
+                "mark.point",
+                "mark.rect",
+                "mark.text",
+                "scale.civil-time",
+                "sequence-scale",
+            ],
         };
         if mandatory_capabilities
             .iter()
@@ -259,7 +278,15 @@ pub struct SmartViewContext {
     pub rect: SceneRect,
     pub palette: Vec<Color>,
     pub locale: String,
-    pub as_of: Option<LocalDate>,
+    pub as_of: Option<SmartViewAsOf>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SmartViewAsOf {
+    /// Viewer-local civil time, represented as a floating date-time.
+    pub local: DateTimeValue,
+    /// The same instant as seconds since 0001-01-01T00:00Z.
+    pub utc_seconds: i64,
 }
 
 impl Default for SmartViewContext {
@@ -426,6 +453,7 @@ pub struct SmartHitRegion {
     pub column: Option<ColumnId>,
     pub series: Option<SeriesKey>,
     pub tooltip: String,
+    pub link: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -447,6 +475,18 @@ pub enum SmartViewDiagnosticCode {
     RenderBudgetExceeded,
     InvalidDefinition,
     UnsupportedMark,
+    DuplicateEventId,
+    EmptyEventId,
+    InvalidEventId,
+    MissingStart,
+    MissingTitle,
+    EndBeforeStart,
+    InvalidEnd,
+    InvalidMarker,
+    MixedZoneMode,
+    EventsClustered,
+    TickBudgetExceeded,
+    EventsOutsideRange,
 }
 
 impl SmartViewDiagnosticCode {
@@ -469,6 +509,18 @@ impl SmartViewDiagnosticCode {
             Self::RenderBudgetExceeded => "render-budget-exceeded",
             Self::InvalidDefinition => "invalid-definition",
             Self::UnsupportedMark => "unsupported-mark",
+            Self::DuplicateEventId => "duplicate-event-id",
+            Self::EmptyEventId => "empty-event-id",
+            Self::InvalidEventId => "invalid-event-id",
+            Self::MissingStart => "missing-start",
+            Self::MissingTitle => "missing-title",
+            Self::EndBeforeStart => "end-before-start",
+            Self::InvalidEnd => "invalid-end",
+            Self::InvalidMarker => "invalid-marker",
+            Self::MixedZoneMode => "mixed-zone-mode",
+            Self::EventsClustered => "events-clustered",
+            Self::TickBudgetExceeded => "tick-budget-exceeded",
+            Self::EventsOutsideRange => "events-outside-range",
         }
     }
 }
@@ -581,6 +633,9 @@ pub fn interpret_smart_view(
             build_part_to_whole(table, object, definition, context, &mut output)
         }
         SmartMarkFamily::Scatter => build_scatter(table, object, definition, context, &mut output),
+        SmartMarkFamily::Timeline => {
+            build_timeline(table, object, definition, context, &mut output)
+        }
         _ => build_cartesian(table, object, definition, context, &mut output),
     };
     if let Err(failure) = built {
@@ -682,11 +737,61 @@ fn validate_options(
             SmartMarkFamily::Scatter => value
                 .as_str()
                 .is_some_and(|value| matches!(value, "off" | "value")),
+            SmartMarkFamily::Timeline => false,
             _ => value
                 .as_str()
                 .is_some_and(|value| matches!(value, "off" | "value" | "category")),
         };
         if !allowed {
+            return Err(SmartViewDiagnosticCode::InvalidDefinition);
+        }
+    }
+    if mark == SmartMarkFamily::Timeline {
+        for (key, values) in [
+            ("layout", &["single", "alternating", "lanes"][..]),
+            ("timeScale", &["proportional", "sequence"][..]),
+            (
+                "labels",
+                &["title", "titleDate", "titleDateDescription"][..],
+            ),
+        ] {
+            if object
+                .options
+                .get(key)
+                .is_some_and(|value| value.as_str().is_none_or(|value| !values.contains(&value)))
+            {
+                return Err(SmartViewDiagnosticCode::InvalidDefinition);
+            }
+        }
+        if object
+            .options
+            .get("todayMarker")
+            .is_some_and(|value| value.as_bool().is_none())
+        {
+            return Err(SmartViewDiagnosticCode::InvalidDefinition);
+        }
+        if object.options.get("tickUnit").is_some_and(|value| {
+            value.as_str().is_none_or(|value| {
+                !matches!(
+                    value,
+                    "auto" | "hour" | "day" | "week" | "month" | "quarter" | "year" | "decade"
+                )
+            })
+        }) {
+            return Err(SmartViewDiagnosticCode::InvalidDefinition);
+        }
+        if object
+            .options
+            .get("valueMin")
+            .and_then(serde_json::Value::as_f64)
+            .zip(
+                object
+                    .options
+                    .get("valueMax")
+                    .and_then(serde_json::Value::as_f64),
+            )
+            .is_some_and(|(minimum, maximum)| minimum >= maximum)
+        {
             return Err(SmartViewDiagnosticCode::InvalidDefinition);
         }
     }
@@ -750,6 +855,8 @@ struct OutputBuilder<'a> {
     text_bytes: usize,
     point_count: usize,
     evaluations: usize,
+    accessible_details: Option<String>,
+    skip_label_collision_check: bool,
     diagnostics: &'a mut DiagnosticSet,
 }
 
@@ -763,6 +870,8 @@ impl<'a> OutputBuilder<'a> {
             text_bytes: 0,
             point_count: 0,
             evaluations: 0,
+            accessible_details: None,
+            skip_label_collision_check: false,
             diagnostics,
         }
     }
@@ -894,6 +1003,12 @@ impl<'a> OutputBuilder<'a> {
                 SmartViewDiagnosticCode::ValueOverflow,
             ));
         }
+        self.text_bytes = self.text_bytes.saturating_add(hit.tooltip.len());
+        if self.text_bytes > self.budget.text_bytes {
+            return Err(BuildFailure::diagnostic(
+                SmartViewDiagnosticCode::RenderBudgetExceeded,
+            ));
+        }
         if self.hit_regions.len() >= self.budget.hit_regions {
             return Err(BuildFailure::diagnostic(
                 SmartViewDiagnosticCode::RenderBudgetExceeded,
@@ -904,6 +1019,9 @@ impl<'a> OutputBuilder<'a> {
     }
 
     fn check_label_collisions(&mut self) -> Result<(), BuildFailure> {
+        if self.skip_label_collision_check {
+            return Ok(());
+        }
         let label_indices = self
             .text_runs
             .iter()
@@ -941,38 +1059,68 @@ impl<'a> OutputBuilder<'a> {
         context: &SmartViewContext,
     ) -> SmartScene {
         let value_columns = object.bindings.get("values");
-        let series_count = match object.series_orientation {
-            SeriesOrientation::Columns => value_columns.map_or(0, Vec::len),
-            SeriesOrientation::Rows => table.rows.len(),
-        };
-        let category_count = match object.series_orientation {
-            SeriesOrientation::Columns => table.rows.len(),
-            SeriesOrientation::Rows => value_columns.map_or(0, Vec::len),
-        };
-        let mut minimum = f64::INFINITY;
-        let mut maximum = f64::NEG_INFINITY;
-        for id in value_columns.into_iter().flatten() {
-            let Some(index) = table.columns.iter().position(|column| column.id == *id) else {
-                continue;
+        let mut summary = if definition.mark == SmartMarkFamily::Timeline {
+            let unplaced = crate::timeline::TimelineBinding::from_smart_object(object)
+                .ok()
+                .and_then(|binding| {
+                    let column = table
+                        .columns
+                        .iter()
+                        .find(|column| column.id == binding.start)?;
+                    let index = table.columns.iter().position(|item| item.id == column.id)?;
+                    Some(
+                        table
+                            .rows
+                            .iter()
+                            .filter(|row| {
+                                crate::timeline::timeline_instant(&row.cells[index], &column.kind)
+                                    .is_none()
+                            })
+                            .count(),
+                    )
+                })
+                .unwrap_or(0);
+            format!(
+                "{} timeline, {} events, {} unplaced",
+                definition.title,
+                table.rows.len(),
+                unplaced
+            )
+        } else {
+            let series_count = match object.series_orientation {
+                SeriesOrientation::Columns => value_columns.map_or(0, Vec::len),
+                SeriesOrientation::Rows => table.rows.len(),
             };
-            for row in &table.rows {
-                if let Some(value) = row.cells.get(index).and_then(numeric_cell) {
-                    minimum = minimum.min(value);
-                    maximum = maximum.max(value);
+            let category_count = match object.series_orientation {
+                SeriesOrientation::Columns => table.rows.len(),
+                SeriesOrientation::Rows => value_columns.map_or(0, Vec::len),
+            };
+            let mut minimum = f64::INFINITY;
+            let mut maximum = f64::NEG_INFINITY;
+            for id in value_columns.into_iter().flatten() {
+                let Some(index) = table.columns.iter().position(|column| column.id == *id) else {
+                    continue;
+                };
+                for row in &table.rows {
+                    if let Some(value) = row.cells.get(index).and_then(numeric_cell) {
+                        minimum = minimum.min(value);
+                        maximum = maximum.max(value);
+                    }
                 }
             }
-        }
-        let mut summary = format!(
-            "{} chart, {series_count} series, {category_count} categories",
-            definition.title
-        );
-        if minimum.is_finite() && maximum.is_finite() {
-            summary.push_str(&format!(
-                ", values {} to {}",
-                format_number(minimum, &context.locale),
-                format_number(maximum, &context.locale)
-            ));
-        }
+            let mut summary = format!(
+                "{} chart, {series_count} series, {category_count} categories",
+                definition.title
+            );
+            if minimum.is_finite() && maximum.is_finite() {
+                summary.push_str(&format!(
+                    ", values {} to {}",
+                    format_number(minimum, &context.locale),
+                    format_number(maximum, &context.locale)
+                ));
+            }
+            summary
+        };
         if element_enabled(object, "title", true)
             && let Some(title) = object
                 .options
@@ -981,6 +1129,10 @@ impl<'a> OutputBuilder<'a> {
             && !title.is_empty()
         {
             summary.push_str(&format!(", titled {title}"));
+        }
+        if let Some(details) = self.accessible_details {
+            summary.push_str("; ");
+            summary.push_str(&details);
         }
         SmartScene {
             marks: self.marks,
@@ -1330,6 +1482,1135 @@ fn add_standard_text(
         }
     }
     Ok(())
+}
+
+#[derive(Debug, Clone)]
+struct TimelineEvent {
+    row: RowId,
+    event_id: String,
+    title: String,
+    description: String,
+    link: Option<String>,
+    lane: usize,
+    start: Option<f64>,
+    end: Option<f64>,
+    marker: String,
+    error: Option<&'static str>,
+    label: String,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct TimelinePlacement {
+    event: usize,
+    lane: usize,
+    side: bool,
+    coordinate: f64,
+    baseline: f64,
+    center: [f64; 2],
+}
+
+fn build_timeline(
+    table: &DataTable,
+    object: &SmartObjectRef,
+    definition: &SmartViewDefinition,
+    context: &SmartViewContext,
+    output: &mut OutputBuilder<'_>,
+) -> Result<(), BuildFailure> {
+    output.skip_label_collision_check = true;
+    if table.rows.len() > MAX_TIMELINE_EVENTS {
+        return Err(BuildFailure::diagnostic(
+            SmartViewDiagnosticCode::LimitExceeded,
+        ));
+    }
+    let binding = crate::timeline::TimelineBinding::from_smart_object(object).map_err(|error| {
+        let code = if error.contains("missing column") {
+            SmartViewDiagnosticCode::MissingColumn
+        } else {
+            SmartViewDiagnosticCode::UnboundRole
+        };
+        BuildFailure::diagnostic(code)
+    })?;
+    if let Err(error) = binding.validate(table) {
+        let code = if error.contains("missing column") {
+            SmartViewDiagnosticCode::MissingColumn
+        } else if error.contains("zone mode") || error.contains("start kind") {
+            SmartViewDiagnosticCode::MixedZoneMode
+        } else {
+            SmartViewDiagnosticCode::UnboundRole
+        };
+        output.diagnostics.add(code.clone(), None, None);
+        return Err(BuildFailure::diagnostic(code));
+    }
+    let column_index = |id: ColumnId| table.columns.iter().position(|column| column.id == id);
+    let event_id_index = column_index(binding.event_id)
+        .ok_or_else(|| BuildFailure::diagnostic(SmartViewDiagnosticCode::MissingColumn))?;
+    let start_index = column_index(binding.start)
+        .ok_or_else(|| BuildFailure::diagnostic(SmartViewDiagnosticCode::MissingColumn))?;
+    let end_index = binding.end.and_then(column_index);
+    let title_index = column_index(binding.title)
+        .ok_or_else(|| BuildFailure::diagnostic(SmartViewDiagnosticCode::MissingColumn))?;
+    let description_index = binding.description.and_then(column_index);
+    let link_index = binding.link.and_then(column_index);
+    let lane_index = binding.lane.and_then(column_index);
+    let marker_index = binding.marker.and_then(column_index);
+    let start_kind = table.columns[start_index].kind;
+    for diagnostic in crate::timeline::diagnose_timeline(table, &binding).items {
+        let code = match diagnostic.code {
+            crate::timeline::TimelineDiagnosticCode::EmptyEventId => {
+                SmartViewDiagnosticCode::EmptyEventId
+            }
+            crate::timeline::TimelineDiagnosticCode::InvalidEventId => {
+                SmartViewDiagnosticCode::InvalidEventId
+            }
+            crate::timeline::TimelineDiagnosticCode::DuplicateEventId => {
+                SmartViewDiagnosticCode::DuplicateEventId
+            }
+            crate::timeline::TimelineDiagnosticCode::MissingStart => {
+                SmartViewDiagnosticCode::MissingStart
+            }
+            crate::timeline::TimelineDiagnosticCode::InvalidCell => {
+                SmartViewDiagnosticCode::InvalidCell
+            }
+            crate::timeline::TimelineDiagnosticCode::InvalidEnd => {
+                SmartViewDiagnosticCode::InvalidEnd
+            }
+            crate::timeline::TimelineDiagnosticCode::EndBeforeStart => {
+                SmartViewDiagnosticCode::EndBeforeStart
+            }
+            crate::timeline::TimelineDiagnosticCode::MissingTitle => {
+                SmartViewDiagnosticCode::MissingTitle
+            }
+            crate::timeline::TimelineDiagnosticCode::InvalidMarker => {
+                SmartViewDiagnosticCode::InvalidMarker
+            }
+            crate::timeline::TimelineDiagnosticCode::MixedZoneMode => {
+                SmartViewDiagnosticCode::MixedZoneMode
+            }
+            crate::timeline::TimelineDiagnosticCode::LimitExceeded => {
+                SmartViewDiagnosticCode::LimitExceeded
+            }
+            crate::timeline::TimelineDiagnosticCode::UnboundRole => {
+                SmartViewDiagnosticCode::UnboundRole
+            }
+            crate::timeline::TimelineDiagnosticCode::MissingColumn => {
+                SmartViewDiagnosticCode::MissingColumn
+            }
+        };
+        output
+            .diagnostics
+            .add(code, diagnostic.row, diagnostic.column);
+    }
+    let ordered_rows = crate::timeline::ordered_event_rows(table, &binding)
+        .map_err(|_| BuildFailure::diagnostic(SmartViewDiagnosticCode::UnboundRole))?;
+    let layout = option_string(object, "layout", "alternating");
+    let time_scale = option_string(object, "timeScale", "proportional");
+    let label_mode = option_string(object, "labels", "titleDate");
+    let vertical = definition.id == "timeline.vertical";
+
+    let lane_label = |row: &crate::data_table::Row| {
+        lane_index
+            .and_then(|index| row.cells.get(index))
+            .and_then(|cell| match cell {
+                Cell::Text(value) if !value.trim().is_empty() => Some(value.trim().to_owned()),
+                _ => None,
+            })
+            .unwrap_or_else(|| "Unassigned".to_owned())
+    };
+    let mut lane_names = Vec::new();
+    if layout == "lanes" {
+        for row in &table.rows {
+            output.evaluate()?;
+            let name = lane_label(row);
+            if !lane_names.contains(&name) {
+                lane_names.push(name);
+                if lane_names.len() > MAX_TIMELINE_LANES {
+                    return Err(BuildFailure::diagnostic(
+                        SmartViewDiagnosticCode::LimitExceeded,
+                    ));
+                }
+            }
+        }
+        if lane_names.is_empty() {
+            lane_names.push("Unassigned".to_owned());
+        }
+    } else {
+        lane_names.push("Events".to_owned());
+    }
+
+    let mut events = Vec::with_capacity(table.rows.len());
+    let mut start_values = Vec::new();
+    let mut sequence_values = Vec::new();
+    for row_id in ordered_rows {
+        output.evaluate()?;
+        output.point()?;
+        let row = table
+            .rows
+            .iter()
+            .find(|row| row.id == row_id)
+            .ok_or_else(|| BuildFailure::diagnostic(SmartViewDiagnosticCode::UnsupportedSchema))?;
+        let event_id = match &row.cells[event_id_index] {
+            Cell::Text(value) => value.trim().to_owned(),
+            _ => String::new(),
+        };
+        let title = match &row.cells[title_index] {
+            Cell::Text(value) if !value.trim().is_empty() => value.clone(),
+            Cell::Empty => "(untitled)".to_owned(),
+            Cell::Text(_) => "(untitled)".to_owned(),
+            cell => cell_label(cell, &context.locale),
+        };
+        let description = description_index
+            .and_then(|index| row.cells.get(index))
+            .map(|cell| match cell {
+                Cell::Text(value) | Cell::Invalid { raw: value, .. } => value.clone(),
+                _ => String::new(),
+            })
+            .unwrap_or_default();
+        let link = link_index
+            .and_then(|index| row.cells.get(index))
+            .and_then(|cell| match cell {
+                Cell::Link(value) if crate::link_policy::parse_link(value).is_ok() => {
+                    Some(value.clone())
+                }
+                _ => None,
+            });
+        let start = crate::timeline::timeline_instant(&row.cells[start_index], &start_kind)
+            .map(|value| value as f64);
+        let end_cell = end_index.and_then(|index| row.cells.get(index));
+        let raw_end = end_cell.and_then(|cell| {
+            crate::timeline::timeline_instant(cell, &start_kind).map(|value| value as f64)
+        });
+        let error = match (start, end_cell, raw_end) {
+            (_, Some(Cell::Invalid { .. }), _) => Some("invalid end"),
+            (Some(start), Some(_), Some(end)) if end < start => Some("end before start"),
+            _ => None,
+        };
+        let end =
+            raw_end.filter(|value| start.is_some_and(|start| *value > start) && error.is_none());
+        let end_label = end_cell
+            .map(|cell| timeline_cell_label(cell, start_kind))
+            .unwrap_or_default();
+        let default_marker = if end.is_some() { "bar" } else { "dot" };
+        if marker_index
+            .and_then(|index| row.cells.get(index))
+            .is_some_and(|cell| {
+                !matches!(cell, Cell::Empty)
+                    && !matches!(
+                        cell,
+                        Cell::Text(value)
+                            if matches!(
+                                value.as_str(),
+                                "dot" | "diamond" | "flag" | "bar" | "callout"
+                            )
+                    )
+            })
+        {
+            output.diagnostics.add(
+                SmartViewDiagnosticCode::InvalidMarker,
+                Some(row.id),
+                binding.marker,
+            );
+        }
+        let marker = marker_index
+            .and_then(|index| row.cells.get(index))
+            .and_then(|cell| match cell {
+                Cell::Text(value)
+                    if matches!(
+                        value.as_str(),
+                        "dot" | "diamond" | "flag" | "bar" | "callout"
+                    ) =>
+                {
+                    Some(value.as_str())
+                }
+                _ => None,
+            })
+            .unwrap_or(default_marker)
+            .to_owned();
+        let lane = if layout == "lanes" {
+            lane_names
+                .iter()
+                .position(|name| *name == lane_label(row))
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        let date = timeline_cell_label(&row.cells[start_index], start_kind);
+        let mut label = title.clone();
+        if label_mode != "title" && !date.is_empty() {
+            label.push_str(" · ");
+            label.push_str(&date);
+        }
+        if time_scale == "sequence" && end.is_some() && !end_label.is_empty() {
+            label.push_str(" → ");
+            label.push_str(&end_label);
+        }
+        if label_mode == "titleDateDescription" && !description.is_empty() {
+            label.push_str(" — ");
+            label.push_str(&description);
+        }
+        if let Some(start) = start {
+            start_values.push(start);
+            if !sequence_values.contains(&start) {
+                sequence_values.push(start);
+            }
+        }
+        events.push(TimelineEvent {
+            row: row.id,
+            event_id,
+            title,
+            description,
+            link,
+            lane,
+            start,
+            end,
+            marker,
+            error,
+            label,
+        });
+    }
+    sequence_values.sort_by(f64::total_cmp);
+    let mut minimum = start_values.iter().copied().fold(f64::INFINITY, f64::min);
+    let mut maximum = start_values
+        .iter()
+        .copied()
+        .fold(f64::NEG_INFINITY, f64::max);
+    if time_scale == "proportional" {
+        for event in &events {
+            if let Some(end) = event.end {
+                maximum = maximum.max(end);
+            }
+        }
+    }
+    if !minimum.is_finite() {
+        minimum = 0.0;
+        maximum = 1.0;
+    }
+    if time_scale == "sequence" {
+        minimum = 0.0;
+        maximum = sequence_values.len().saturating_sub(1).max(1) as f64;
+    } else if minimum == maximum {
+        let padding = if matches!(start_kind, ColumnKind::Date) {
+            0.5
+        } else {
+            1.0
+        };
+        minimum -= padding;
+        maximum += padding;
+    }
+    if let Some(value) = option_number(object, "valueMin") {
+        minimum = value;
+    }
+    if let Some(value) = option_number(object, "valueMax") {
+        maximum = value;
+    }
+    if minimum >= maximum {
+        return Err(BuildFailure::diagnostic(
+            SmartViewDiagnosticCode::InvalidDefinition,
+        ));
+    }
+    let outside_events = events
+        .iter()
+        .filter(|event| {
+            event.start.is_some_and(|start| {
+                let axis_start = if time_scale == "sequence" {
+                    sequence_values
+                        .iter()
+                        .position(|value| *value == start)
+                        .unwrap_or_default() as f64
+                } else {
+                    start
+                };
+                let axis_end = if time_scale == "sequence" {
+                    axis_start
+                } else {
+                    event.end.unwrap_or(start)
+                };
+                axis_end < minimum || axis_start > maximum
+            })
+        })
+        .map(|event| event.row)
+        .collect::<BTreeSet<_>>();
+    if !outside_events.is_empty() {
+        output
+            .diagnostics
+            .add(SmartViewDiagnosticCode::EventsOutsideRange, None, None);
+    }
+
+    let tick_unit = option_string(object, "tickUnit", "auto");
+    let requested_ticks = option_number(object, "tickCount").map(|value| value as usize);
+    let tick_count = if time_scale == "sequence" {
+        requested_ticks.unwrap_or_else(|| sequence_values.len().clamp(2, 5))
+    } else if tick_unit == "auto" {
+        requested_ticks.unwrap_or(5)
+    } else {
+        let seconds = tick_unit_seconds(tick_unit);
+        let axis_units_per_second = if matches!(start_kind, ColumnKind::Date) {
+            1.0 / 86_400.0
+        } else {
+            1.0
+        };
+        let step = seconds * axis_units_per_second;
+        ((maximum - minimum) / step).ceil().max(1.0) as usize + 1
+    };
+    if tick_count > output.budget.ticks_per_axis || tick_count > MAX_TICKS_PER_AXIS {
+        output
+            .diagnostics
+            .add(SmartViewDiagnosticCode::TickBudgetExceeded, None, None);
+        return Err(BuildFailure::diagnostic(
+            SmartViewDiagnosticCode::TickBudgetExceeded,
+        ));
+    }
+    let has_unplaced = events.iter().any(|event| event.start.is_none());
+    let mut plot = plot_bounds(context.rect);
+    if has_unplaced {
+        plot.height = (plot.height - 22.0).max(1.0);
+    }
+    let lanes = lane_names.len();
+    let lane_band = if vertical {
+        plot.width / lanes.max(1) as f64
+    } else {
+        plot.height / lanes.max(1) as f64
+    };
+    let axis_key = SeriesKey::Column(binding.start);
+    add_standard_text(object, context, output)?;
+    if element_enabled(object, "axis", true) {
+        let axis_length = if vertical { plot.height } else { plot.width };
+        let max_axis_labels = (axis_length / 96.0).floor().max(2.0) as usize;
+        let tick_label_stride = tick_count.div_ceil(max_axis_labels).max(1);
+        let (axis_start, axis_end) = if vertical {
+            (
+                [plot.x + plot.width / 2.0, plot.y + plot.height],
+                [plot.x + plot.width / 2.0, plot.y],
+            )
+        } else {
+            (
+                [plot.x, plot.y + plot.height / 2.0],
+                [plot.x + plot.width, plot.y + plot.height / 2.0],
+            )
+        };
+        output.mark(SmartMark::Axis {
+            start: axis_start,
+            end: axis_end,
+            minimum,
+            maximum,
+            ticks: tick_count,
+            horizontal: !vertical,
+        })?;
+        for tick in 0..tick_count {
+            output.evaluate()?;
+            if tick % tick_label_stride != 0 && tick + 1 != tick_count {
+                continue;
+            }
+            let value = if tick_count <= 1 {
+                minimum
+            } else {
+                minimum + (maximum - minimum) * tick as f64 / (tick_count - 1) as f64
+            };
+            let label = if time_scale == "sequence" && !sequence_values.is_empty() {
+                let index = value.round() as usize;
+                let row = events.iter().find(|event| {
+                    event.start.is_some_and(|start| {
+                        sequence_values
+                            .get(index)
+                            .is_some_and(|value| *value == start)
+                    })
+                });
+                row.map(|event| {
+                    event
+                        .start
+                        .map_or_else(String::new, |start| format_timeline_axis(start, start_kind))
+                })
+                .unwrap_or_default()
+            } else {
+                format_timeline_axis(value, start_kind)
+            };
+            let coordinate = map_value(
+                value,
+                minimum,
+                maximum,
+                if vertical { plot.y } else { plot.x },
+                if vertical { plot.height } else { plot.width },
+                vertical,
+            );
+            let bounds = if vertical {
+                SceneRect {
+                    x: plot.x + plot.width / 2.0 + 8.0,
+                    y: coordinate - 9.0,
+                    width: 86.0,
+                    height: 18.0,
+                }
+            } else {
+                SceneRect {
+                    x: coordinate - 42.0,
+                    y: plot.y + plot.height + 4.0,
+                    width: 84.0,
+                    height: 18.0,
+                }
+            };
+            output.text(&label, bounds, SmartTextRole::Category)?;
+        }
+    }
+    if layout == "lanes" && element_enabled(object, "legend", true) {
+        for (index, name) in lane_names.iter().enumerate() {
+            let lane_color = color(context, index);
+            let bounds = if vertical {
+                SceneRect {
+                    x: plot.x + index as f64 * lane_band,
+                    y: plot.y + plot.height + 8.0,
+                    width: lane_band.max(1.0),
+                    height: 18.0,
+                }
+            } else {
+                SceneRect {
+                    x: context.rect.x,
+                    y: plot.y + index as f64 * lane_band,
+                    width: 60.0,
+                    height: lane_band.max(1.0),
+                }
+            };
+            output.mark(SmartMark::Legend {
+                bounds,
+                series: SeriesKey::Column(binding.lane.unwrap_or(binding.start)),
+                color: lane_color,
+            })?;
+            output.text(name, bounds, SmartTextRole::Legend)?;
+        }
+    }
+
+    let sequence_position = |event: &TimelineEvent| -> Option<f64> {
+        let start = event.start?;
+        sequence_values
+            .iter()
+            .position(|value| *value == start)
+            .map(|index| index as f64)
+    };
+    let mut placements = Vec::new();
+    for (index, event) in events.iter().enumerate() {
+        let Some(start) = event.start else {
+            continue;
+        };
+        if outside_events.contains(&event.row) {
+            continue;
+        }
+        let value = if time_scale == "sequence" {
+            sequence_position(event).unwrap_or_default()
+        } else {
+            start
+        };
+        let coordinate = map_value(
+            value,
+            minimum,
+            maximum,
+            if vertical { plot.y } else { plot.x },
+            if vertical { plot.height } else { plot.width },
+            vertical,
+        );
+        let lane_center = if vertical {
+            plot.x + (event.lane as f64 + 0.5) * lane_band
+        } else {
+            plot.y + (event.lane as f64 + 0.5) * lane_band
+        };
+        let baseline = if layout == "lanes" {
+            lane_center
+        } else if vertical {
+            plot.x + plot.width / 2.0
+        } else {
+            plot.y + plot.height / 2.0
+        };
+        let side = (layout == "alternating" || layout == "lanes") && index % 2 == 1;
+        let center = if vertical {
+            [baseline, coordinate]
+        } else {
+            [coordinate, baseline]
+        };
+        placements.push(TimelinePlacement {
+            event: index,
+            lane: event.lane,
+            side,
+            coordinate,
+            baseline,
+            center,
+        });
+    }
+    let mut label_order = (0..placements.len()).collect::<Vec<_>>();
+    label_order.sort_by(|first, second| {
+        let first = placements[*first];
+        let second = placements[*second];
+        first
+            .lane
+            .cmp(&second.lane)
+            .then_with(|| first.side.cmp(&second.side))
+            .then_with(|| first.coordinate.total_cmp(&second.coordinate))
+    });
+    let mut tier_ends = vec![[f64::NEG_INFINITY; 4]; lanes * 2];
+    let mut overflow: std::collections::BTreeMap<(usize, bool, i64), Vec<usize>> =
+        std::collections::BTreeMap::new();
+    let labels_enabled = element_enabled(object, "labels", true);
+    let mut collision_iterations = 0usize;
+    for placement_index in label_order {
+        if !labels_enabled {
+            break;
+        }
+        let placement = &placements[placement_index];
+        output.evaluate()?;
+        let event = &events[placement.event];
+        let group = placement.lane * 2 + usize::from(placement.side);
+        let label_extent = if vertical { 32.0 } else { 48.0 };
+        collision_iterations = collision_iterations.saturating_add(4);
+        if collision_iterations > output.budget.label_collision_iterations {
+            return Err(BuildFailure::diagnostic(
+                SmartViewDiagnosticCode::RenderBudgetExceeded,
+            ));
+        }
+        let tier = tier_ends[group]
+            .iter()
+            .position(|end| placement.coordinate - label_extent >= *end);
+        if let Some(tier) = tier {
+            tier_ends[group][tier] = placement.coordinate + label_extent;
+            let bounds = if vertical {
+                SceneRect {
+                    x: placement.baseline
+                        + if placement.side {
+                            100.0 + tier as f64 * 24.0
+                        } else {
+                            -220.0 - tier as f64 * 24.0
+                        },
+                    y: placement.coordinate - 9.0,
+                    width: 120.0,
+                    height: 18.0,
+                }
+            } else {
+                SceneRect {
+                    x: placement.coordinate - 48.0,
+                    y: placement.baseline
+                        + if placement.side {
+                            30.0 + tier as f64 * 22.0
+                        } else {
+                            -50.0 - tier as f64 * 22.0
+                        },
+                    width: 96.0,
+                    height: 18.0,
+                }
+            };
+            output.text(&event.label, bounds, SmartTextRole::DataLabel)?;
+        } else {
+            let bucket = (placement.coordinate / 48.0).floor() as i64;
+            overflow
+                .entry((placement.lane, placement.side, bucket))
+                .or_default()
+                .push(placement.event);
+        }
+    }
+
+    for placement in &placements {
+        let event = &events[placement.event];
+        let lane_color = color(context, event.lane);
+        let start = event.start.unwrap_or_default();
+        let end_coordinate = event.end.map(|end| {
+            if time_scale == "sequence" {
+                sequence_values
+                    .iter()
+                    .position(|value| *value == end)
+                    .map(|index| index as f64)
+                    .unwrap_or(placement.coordinate)
+            } else {
+                map_value(
+                    end,
+                    minimum,
+                    maximum,
+                    if vertical { plot.y } else { plot.x },
+                    if vertical { plot.height } else { plot.width },
+                    vertical,
+                )
+            }
+        });
+        let positive_span = event.end.is_some();
+        if time_scale == "proportional" && positive_span && event.marker == "bar" {
+            let end_coordinate = end_coordinate.unwrap_or(placement.coordinate);
+            let bounds = if vertical {
+                SceneRect {
+                    x: placement.center[0] - 4.0,
+                    y: placement.coordinate.min(end_coordinate),
+                    width: 8.0,
+                    height: (placement.coordinate - end_coordinate).abs().max(2.0),
+                }
+            } else {
+                SceneRect {
+                    x: placement.coordinate.min(end_coordinate),
+                    y: placement.center[1] - 4.0,
+                    width: (placement.coordinate - end_coordinate).abs().max(2.0),
+                    height: 8.0,
+                }
+            };
+            output.mark(SmartMark::Rect {
+                bounds,
+                fill: lane_color,
+                series: axis_key,
+                row: Some(event.row),
+                value: start,
+            })?;
+        } else if time_scale == "sequence" && positive_span {
+            let end = placement.center;
+            let direction = if vertical { [0.0, 7.0] } else { [7.0, 0.0] };
+            output.mark(SmartMark::Path {
+                points: vec![
+                    [end[0] - direction[0], end[1] - direction[1]],
+                    [end[0], end[1]],
+                    [end[0] + direction[0], end[1] + direction[1]],
+                ],
+                closed: false,
+                fill: None,
+                stroke: lane_color,
+                series: axis_key,
+            })?;
+        } else {
+            emit_timeline_marker(
+                output,
+                event,
+                placement.center,
+                lane_color,
+                axis_key,
+                start,
+                vertical,
+            )?;
+        }
+        if event.error.is_some() {
+            let [x, y] = placement.center;
+            output.mark(SmartMark::Path {
+                points: vec![
+                    [x - 5.0, y - 5.0],
+                    [x + 5.0, y + 5.0],
+                    [x, y],
+                    [x + 5.0, y - 5.0],
+                    [x - 5.0, y + 5.0],
+                ],
+                closed: false,
+                fill: None,
+                stroke: Color::rgb(190, 35, 35),
+                series: axis_key,
+            })?;
+        }
+        let mut tooltip = format!(
+            "{} · {}",
+            event.title,
+            timeline_cell_label(
+                &table
+                    .rows
+                    .iter()
+                    .find(|row| row.id == event.row)
+                    .ok_or_else(|| {
+                        BuildFailure::diagnostic(SmartViewDiagnosticCode::UnsupportedSchema)
+                    })?
+                    .cells[start_index],
+                start_kind,
+            )
+        );
+        if let Some(error) = event.error {
+            tooltip.push_str(&format!(" · {error}"));
+        }
+        if !event.description.is_empty() {
+            tooltip.push_str(" · ");
+            tooltip.push_str(&event.description);
+        }
+        if time_scale == "sequence" && positive_span {
+            tooltip.push_str(" · spacing not proportional to time");
+        }
+        output.hit(SmartHitRegion {
+            bounds: SceneRect {
+                x: placement.center[0] - 9.0,
+                y: placement.center[1] - 9.0,
+                width: 18.0,
+                height: 18.0,
+            },
+            row: Some(event.row),
+            column: Some(binding.start),
+            series: None,
+            tooltip,
+            link: event.link.clone(),
+        })?;
+    }
+    for ((lane, side, bucket), event_indices) in overflow {
+        let event_count = event_indices.len();
+        let coordinate = (bucket as f64 + 0.5) * 48.0;
+        let lane_center = if vertical {
+            plot.x + (lane as f64 + 0.5) * lane_band
+        } else {
+            plot.y + (lane as f64 + 0.5) * lane_band
+        };
+        let label_bounds = if vertical {
+            SceneRect {
+                x: lane_center + if side { 100.0 } else { -46.0 },
+                y: coordinate - 9.0,
+                width: 40.0,
+                height: 18.0,
+            }
+        } else {
+            SceneRect {
+                x: coordinate - 20.0,
+                y: lane_center + if side { 30.0 } else { -46.0 },
+                width: 40.0,
+                height: 18.0,
+            }
+        };
+        output.text(
+            &format!("+{event_count}"),
+            label_bounds,
+            SmartTextRole::DataLabel,
+        )?;
+        output.diagnostics.add(
+            SmartViewDiagnosticCode::EventsClustered,
+            event_indices.first().map(|index| events[*index].row),
+            None,
+        );
+        output
+            .diagnostics
+            .add(SmartViewDiagnosticCode::LabelOverflow, None, None);
+        let tooltip = event_indices
+            .iter()
+            .map(|index| {
+                let event = &events[*index];
+                if event.description.is_empty() {
+                    format!("{}: {}", event.event_id, event.title)
+                } else {
+                    format!(
+                        "{}: {} — {}",
+                        event.event_id, event.title, event.description
+                    )
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        output.hit(SmartHitRegion {
+            bounds: label_bounds,
+            row: None,
+            column: None,
+            series: None,
+            tooltip: format!("{event_count} additional events: {tooltip}"),
+            link: None,
+        })?;
+    }
+
+    if !outside_events.is_empty() {
+        let hidden = events
+            .iter()
+            .filter(|event| outside_events.contains(&event.row))
+            .collect::<Vec<_>>();
+        let bounds = SceneRect {
+            x: context.rect.x,
+            y: context.rect.y + context.rect.height - 44.0,
+            width: context.rect.width,
+            height: 20.0,
+        };
+        output.text(
+            &format!("{} events outside visible range", hidden.len()),
+            bounds,
+            SmartTextRole::Subtitle,
+        )?;
+        output.hit(SmartHitRegion {
+            bounds,
+            row: None,
+            column: Some(binding.start),
+            series: None,
+            tooltip: hidden
+                .iter()
+                .map(|event| {
+                    if event.description.is_empty() {
+                        format!("{}: {}", event.event_id, event.title)
+                    } else {
+                        format!(
+                            "{}: {} — {}",
+                            event.event_id, event.title, event.description
+                        )
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("; "),
+            link: None,
+        })?;
+    }
+
+    if element_enabled(object, "unplaced", true) {
+        let unplaced = events
+            .iter()
+            .filter(|event| event.start.is_none())
+            .collect::<Vec<_>>();
+        if !unplaced.is_empty() {
+            let bounds = SceneRect {
+                x: context.rect.x,
+                y: context.rect.y + context.rect.height - 22.0,
+                width: context.rect.width,
+                height: 20.0,
+            };
+            output.text(
+                &format!("Unplaced events ({})", unplaced.len()),
+                bounds,
+                SmartTextRole::Subtitle,
+            )?;
+            output.hit(SmartHitRegion {
+                bounds,
+                row: None,
+                column: Some(binding.start),
+                series: None,
+                tooltip: unplaced
+                    .iter()
+                    .map(|event| {
+                        if event.description.is_empty() {
+                            format!("{}: {}", event.event_id, event.title)
+                        } else {
+                            format!(
+                                "{}: {} — {}",
+                                event.event_id, event.title, event.description
+                            )
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("; "),
+                link: None,
+            })?;
+        }
+    }
+    if object
+        .options
+        .get("todayMarker")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+        && let Some(as_of) = context.as_of
+    {
+        let today = match &start_kind {
+            ColumnKind::Date => f64::from(as_of.local.date.ordinal()),
+            ColumnKind::DateTime {
+                zone_mode: crate::data_table::DateTimeZoneMode::Floating,
+            } => {
+                f64::from(as_of.local.date.ordinal()) * 86_400.0
+                    + f64::from(as_of.local.hour) * 3_600.0
+                    + f64::from(as_of.local.minute) * 60.0
+                    + f64::from(as_of.local.second)
+            }
+            ColumnKind::DateTime {
+                zone_mode: crate::data_table::DateTimeZoneMode::Offset,
+            } => as_of.utc_seconds as f64,
+            _ => {
+                return Err(BuildFailure::diagnostic(
+                    SmartViewDiagnosticCode::InvalidDefinition,
+                ));
+            }
+        };
+        let marker_value = if time_scale == "sequence" {
+            sequence_values
+                .iter()
+                .take_while(|value| **value <= today)
+                .count() as f64
+        } else {
+            today
+        };
+        if marker_value >= minimum && marker_value <= maximum {
+            let coordinate = map_value(
+                marker_value,
+                minimum,
+                maximum,
+                if vertical { plot.y } else { plot.x },
+                if vertical { plot.height } else { plot.width },
+                vertical,
+            );
+            let points = if vertical {
+                vec![[plot.x, coordinate], [plot.x + plot.width, coordinate]]
+            } else {
+                vec![[coordinate, plot.y], [coordinate, plot.y + plot.height]]
+            };
+            output.mark(SmartMark::Path {
+                points,
+                closed: false,
+                fill: None,
+                stroke: Color::rgb(190, 35, 35),
+                series: axis_key,
+            })?;
+            let bounds = if vertical {
+                SceneRect {
+                    x: plot.x + plot.width / 2.0 + 8.0,
+                    y: coordinate - 9.0,
+                    width: 72.0,
+                    height: 18.0,
+                }
+            } else {
+                SceneRect {
+                    x: coordinate - 36.0,
+                    y: plot.y + plot.height / 2.0 - 20.0,
+                    width: 72.0,
+                    height: 18.0,
+                }
+            };
+            output.text("Today", bounds, SmartTextRole::Category)?;
+        }
+    }
+
+    let mut accessible = Vec::new();
+    for event in &events {
+        let detail = if event.description.is_empty() {
+            format!("{}: {}", event.event_id, event.title)
+        } else {
+            format!(
+                "{}: {} — {}",
+                event.event_id, event.title, event.description
+            )
+        };
+        output.text_bytes = output.text_bytes.saturating_add(detail.len());
+        if output.text_bytes > output.budget.text_bytes {
+            return Err(BuildFailure::diagnostic(
+                SmartViewDiagnosticCode::RenderBudgetExceeded,
+            ));
+        }
+        accessible.push(detail);
+    }
+    let mut details = format!("events: {}", accessible.join("; "));
+    if time_scale == "sequence" {
+        details.push_str("; spacing not proportional to time");
+    }
+    output.accessible_details = Some(details);
+    Ok(())
+}
+
+fn emit_timeline_marker(
+    output: &mut OutputBuilder<'_>,
+    event: &TimelineEvent,
+    center: [f64; 2],
+    fill: Color,
+    series: SeriesKey,
+    value: f64,
+    vertical: bool,
+) -> Result<(), BuildFailure> {
+    let [x, y] = center;
+    match event.marker.as_str() {
+        "diamond" => output.mark(SmartMark::Path {
+            points: vec![[x, y - 6.0], [x + 6.0, y], [x, y + 6.0], [x - 6.0, y]],
+            closed: true,
+            fill: Some(fill),
+            stroke: fill,
+            series,
+        }),
+        "flag" => output.mark(SmartMark::Path {
+            points: vec![[x, y + 7.0], [x, y - 7.0], [x + 10.0, y - 4.0], [x, y]],
+            closed: false,
+            fill: None,
+            stroke: fill,
+            series,
+        }),
+        "callout" => output.mark(SmartMark::Path {
+            points: vec![
+                [x - 7.0, y - 5.0],
+                [x + 7.0, y - 5.0],
+                [x + 7.0, y + 3.0],
+                [x + 2.0, y + 3.0],
+                [x, y + 8.0],
+                [x - 2.0, y + 3.0],
+                [x - 7.0, y + 3.0],
+            ],
+            closed: true,
+            fill: Some(fill),
+            stroke: fill,
+            series,
+        }),
+        "bar" => output.mark(SmartMark::Rect {
+            bounds: SceneRect {
+                x: if vertical { x - 4.0 } else { x - 5.0 },
+                y: if vertical { y - 5.0 } else { y - 4.0 },
+                width: if vertical { 8.0 } else { 10.0 },
+                height: if vertical { 10.0 } else { 8.0 },
+            },
+            fill,
+            series,
+            row: Some(event.row),
+            value,
+        }),
+        _ => output.mark(SmartMark::Point {
+            center,
+            radius: 5.0,
+            fill,
+            series,
+            row: Some(event.row),
+            value,
+        }),
+    }
+}
+
+fn tick_unit_seconds(unit: &str) -> f64 {
+    match unit {
+        "hour" => 3_600.0,
+        "day" => 86_400.0,
+        "week" => 604_800.0,
+        "month" => 2_629_746.0,
+        "quarter" => 7_889_238.0,
+        "year" => 31_556_952.0,
+        "decade" => 315_569_520.0,
+        _ => 86_400.0,
+    }
+}
+
+fn timeline_cell_label(cell: &Cell, kind: ColumnKind) -> String {
+    match (cell, kind) {
+        (Cell::Date(date), ColumnKind::Date) => date.to_string(),
+        (Cell::DateTime(value), ColumnKind::DateTime { zone_mode }) => {
+            let mut label = format!(
+                "{} {:02}:{:02}:{:02}",
+                value.date, value.hour, value.minute, value.second
+            );
+            if zone_mode == crate::data_table::DateTimeZoneMode::Offset {
+                let offset = value.offset_minutes.unwrap_or_default();
+                if value.unknown_offset {
+                    label.push_str("-00:00");
+                } else if offset == 0 {
+                    label.push('Z');
+                } else {
+                    label.push_str(&format!(
+                        "{}{:02}:{:02}",
+                        if offset < 0 { '-' } else { '+' },
+                        offset.unsigned_abs() / 60,
+                        offset.unsigned_abs() % 60
+                    ));
+                }
+            }
+            label
+        }
+        _ => String::new(),
+    }
+}
+
+fn format_timeline_axis(value: f64, kind: ColumnKind) -> String {
+    if !value.is_finite() || value < 0.0 {
+        return String::new();
+    }
+    let (day, seconds) = if matches!(kind, ColumnKind::Date) {
+        (value.floor() as i32, 0)
+    } else {
+        let total_seconds = value.floor() as i64;
+        (
+            (total_seconds / 86_400) as i32,
+            total_seconds.rem_euclid(86_400),
+        )
+    };
+    let Ok(date) = LocalDate::MIN.checked_add_days(day) else {
+        return String::new();
+    };
+    if matches!(kind, ColumnKind::Date) {
+        date.to_string()
+    } else if matches!(
+        kind,
+        ColumnKind::DateTime {
+            zone_mode: crate::data_table::DateTimeZoneMode::Offset
+        }
+    ) {
+        format!(
+            "{} {:02}:{:02}Z",
+            date,
+            seconds / 3_600,
+            (seconds % 3_600) / 60
+        )
+    } else {
+        format!(
+            "{} {:02}:{:02}",
+            date,
+            seconds / 3_600,
+            (seconds % 3_600) / 60
+        )
+    }
 }
 
 fn build_cartesian(
@@ -1742,6 +3023,7 @@ fn emit_bars(
                     column: data.category_columns[category],
                     series: Some(series.key),
                     tooltip,
+                    link: None,
                 })?;
                 let label = match labels {
                     "value" => Some(format_number(original.unwrap_or(0.0), &context.locale)),
@@ -1848,6 +3130,7 @@ fn emit_lines_or_areas(
                         data.categories[category],
                         format_number(value, &context.locale)
                     ),
+                    link: None,
                 })?;
                 let label = match labels {
                     "value" => Some(format_number(value, &context.locale)),
@@ -2071,6 +3354,7 @@ fn build_part_to_whole(
                     data.categories[index],
                     format_number(*value, &context.locale)
                 ),
+                link: None,
             })?;
             let label = match data_label_mode(object) {
                 "value" => Some(format_number(*value, &context.locale)),
@@ -2283,6 +3567,7 @@ fn build_scatter(
                     format_number(x, &context.locale),
                     format_number(y, &context.locale)
                 ),
+                link: None,
             })?;
             if data_label_mode(object) == "value" {
                 output.text(
@@ -2381,10 +3666,85 @@ mod tests {
         (table, object)
     }
 
+    fn timeline_sample() -> (DataTable, SmartObjectRef) {
+        let mut table = DataTable::new(DataTableId(2));
+        table.columns = vec![
+            Column::new(ColumnId(31), "event id", ColumnKind::Text),
+            Column::new(ColumnId(32), "start", ColumnKind::Date),
+            Column::new(ColumnId(33), "end", ColumnKind::Date),
+            Column::new(ColumnId(34), "title", ColumnKind::Text),
+            Column::new(ColumnId(35), "description", ColumnKind::Text),
+            Column::new(ColumnId(36), "lane", ColumnKind::Text),
+            Column::new(ColumnId(37), "marker", ColumnKind::Text),
+        ];
+        table.rows = vec![
+            Row::new(
+                RowId(41),
+                vec![
+                    Cell::Text("span".into()),
+                    Cell::Date(LocalDate::new(2025, 1, 3).unwrap()),
+                    Cell::Date(LocalDate::new(2025, 1, 4).unwrap()),
+                    Cell::Text("Delivery".into()),
+                    Cell::Text("Ship the release".into()),
+                    Cell::Text("Operations".into()),
+                    Cell::Empty,
+                ],
+            ),
+            Row::new(
+                RowId(42),
+                vec![
+                    Cell::Text("point".into()),
+                    Cell::Date(LocalDate::new(2025, 1, 1).unwrap()),
+                    Cell::Empty,
+                    Cell::Text("Kickoff".into()),
+                    Cell::Text("Project starts".into()),
+                    Cell::Text("Planning".into()),
+                    Cell::Text("diamond".into()),
+                ],
+            ),
+            Row::new(
+                RowId(43),
+                vec![
+                    Cell::Text("unplaced".into()),
+                    Cell::Empty,
+                    Cell::Empty,
+                    Cell::Text("Awaiting date".into()),
+                    Cell::Text("Schedule this event".into()),
+                    Cell::Text("Unassigned".into()),
+                    Cell::Text("bad-marker".into()),
+                ],
+            ),
+        ];
+        let definition = builtin_smart_view("thinoda.smart", "timeline.horizontal").unwrap();
+        let object = SmartObjectRef {
+            table: DataTableId(2),
+            view: SmartViewRef {
+                package: definition.package.clone(),
+                definition: definition.id.clone(),
+                definition_hash: definition.content_hash(),
+                package_resource: None,
+            },
+            edit_revision: 0,
+            bindings: BTreeMap::from([
+                ("event_id".into(), vec![ColumnId(31)]),
+                ("start".into(), vec![ColumnId(32)]),
+                ("end".into(), vec![ColumnId(33)]),
+                ("title".into(), vec![ColumnId(34)]),
+                ("description".into(), vec![ColumnId(35)]),
+                ("lane".into(), vec![ColumnId(36)]),
+                ("marker".into(), vec![ColumnId(37)]),
+            ]),
+            elements: BTreeMap::new(),
+            options: BTreeMap::new(),
+            series_orientation: SeriesOrientation::Columns,
+        };
+        (table, object)
+    }
+
     #[test]
     fn bundled_definitions_are_versioned_and_hash_stable() {
         let definitions = builtin_smart_view_definitions();
-        assert_eq!(definitions.len(), 7);
+        assert_eq!(definitions.len(), 9);
         for definition in definitions {
             definition.validate().unwrap();
             assert_eq!(definition.content_hash().len(), 64);
@@ -2878,6 +4238,700 @@ mod tests {
         assert_eq!(
             scene.diagnostics[0].code,
             SmartViewDiagnosticCode::InvalidDefinition
+        );
+    }
+
+    #[test]
+    fn timeline_horizontal_layout_is_stable_and_orders_events_by_start() {
+        let (table, object) = timeline_sample();
+        let definition = builtin_smart_view("thinoda.smart", "timeline.horizontal").unwrap();
+        let context = SmartViewContext::default();
+        let scene = interpret_smart_view(
+            &table,
+            &object,
+            Some(definition),
+            &context,
+            InterpreterBudget::default(),
+        );
+        assert!(!scene.placeholder, "{:?}", scene.diagnostics);
+        assert!(scene.marks.iter().any(|mark| matches!(
+            mark,
+            SmartMark::Axis {
+                horizontal: true,
+                ticks: 5,
+                ..
+            }
+        )));
+        let kickoff = scene
+            .hit_regions
+            .iter()
+            .find(|hit| hit.row == Some(RowId(42)))
+            .map(|hit| [hit.bounds.x + hit.bounds.width / 2.0, hit.bounds.y]);
+        let delivery = scene.marks.iter().find_map(|mark| match mark {
+            SmartMark::Rect {
+                row: Some(RowId(41)),
+                bounds,
+                ..
+            } => Some(*bounds),
+            _ => None,
+        });
+        let plot = plot_bounds(context.rect);
+        assert_eq!(kickoff.map(|center| center[0]), Some(plot.x));
+        assert!(delivery.is_some_and(|bounds| bounds.x > plot.x));
+        let axis_y = plot.y + plot.height / 2.0;
+        let event_label_y = scene
+            .text_runs
+            .iter()
+            .filter(|run| run.role == SmartTextRole::DataLabel)
+            .map(|run| run.bounds.y)
+            .collect::<Vec<_>>();
+        assert!(event_label_y.iter().any(|y| *y < axis_y));
+        assert!(event_label_y.iter().any(|y| *y > axis_y));
+        let event_order = scene
+            .hit_regions
+            .iter()
+            .filter_map(|hit| hit.row)
+            .collect::<Vec<_>>();
+        assert_eq!(event_order, vec![RowId(42), RowId(41)]);
+        assert!(
+            scene
+                .text_runs
+                .iter()
+                .any(|run| run.full_text == "2025-01-01")
+        );
+        assert!(
+            scene
+                .hit_regions
+                .iter()
+                .any(|hit| hit.tooltip.contains("Ship the release"))
+        );
+        assert!(scene.accessible_summary.contains("span: Delivery"));
+        assert!(scene.accessible_summary.contains("Ship the release"));
+        assert!(
+            scene
+                .text_runs
+                .iter()
+                .any(|run| run.full_text == "Unplaced events (1)")
+        );
+        assert!(
+            scene
+                .diagnostics
+                .iter()
+                .any(|diagnostic| { diagnostic.code == SmartViewDiagnosticCode::MissingStart })
+        );
+    }
+
+    #[test]
+    fn timeline_hit_details_expose_only_validated_event_links() {
+        let (mut table, mut object) = timeline_sample();
+        let link_column = ColumnId(38);
+        table
+            .columns
+            .push(Column::new(link_column, "link", ColumnKind::Link));
+        table.rows[0]
+            .cells
+            .push(Cell::Link("https://example.com/release".into()));
+        table.rows[1].cells.push(Cell::Invalid {
+            raw: "javascript:alert(1)".into(),
+            reason: crate::data_table::InvalidReason::InvalidLink,
+        });
+        table.rows[2].cells.push(Cell::Empty);
+        object.bindings.insert("link".into(), vec![link_column]);
+        let definition = builtin_smart_view("thinoda.smart", "timeline.horizontal").unwrap();
+        let scene = interpret_smart_view(
+            &table,
+            &object,
+            Some(definition),
+            &SmartViewContext::default(),
+            InterpreterBudget::default(),
+        );
+        assert!(
+            scene
+                .hit_regions
+                .iter()
+                .any(|hit| hit.row == Some(RowId(41))
+                    && hit.link.as_deref() == Some("https://example.com/release"))
+        );
+        assert!(
+            scene
+                .hit_regions
+                .iter()
+                .any(|hit| hit.row == Some(RowId(42)) && hit.link.is_none())
+        );
+    }
+
+    #[test]
+    fn timeline_vertical_lanes_and_today_marker_use_renderer_neutral_marks() {
+        let (table, mut object) = timeline_sample();
+        let definition = builtin_smart_view("thinoda.smart", "timeline.vertical").unwrap();
+        object.view.definition = definition.id.clone();
+        object.view.definition_hash = definition.content_hash();
+        object
+            .options
+            .insert("layout".into(), serde_json::Value::String("lanes".into()));
+        object
+            .options
+            .insert("todayMarker".into(), serde_json::Value::Bool(true));
+        let context = SmartViewContext {
+            as_of: Some(SmartViewAsOf {
+                local: DateTimeValue::floating(LocalDate::new(2025, 1, 2).unwrap(), 0, 0, 0),
+                utc_seconds: i64::from(LocalDate::new(2025, 1, 2).unwrap().ordinal()) * 86_400,
+            }),
+            ..SmartViewContext::default()
+        };
+        let scene = interpret_smart_view(
+            &table,
+            &object,
+            Some(definition),
+            &context,
+            InterpreterBudget::default(),
+        );
+        assert!(!scene.placeholder, "{:?}", scene.diagnostics);
+        assert!(scene.marks.iter().any(|mark| matches!(
+            mark,
+            SmartMark::Axis {
+                horizontal: false,
+                ..
+            }
+        )));
+        assert_eq!(
+            scene
+                .marks
+                .iter()
+                .filter(|mark| matches!(mark, SmartMark::Legend { .. }))
+                .count(),
+            3
+        );
+        assert!(
+            scene
+                .text_runs
+                .iter()
+                .any(|run| run.full_text == "Planning")
+        );
+        assert!(scene.marks.iter().any(|mark| matches!(
+            mark,
+            SmartMark::Path {
+                stroke: Color {
+                    r: 190,
+                    g: 35,
+                    b: 35,
+                    ..
+                },
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn timeline_today_marker_uses_local_civil_time_and_utc_for_offset_columns() {
+        fn marker_position(
+            table: &DataTable,
+            object: &SmartObjectRef,
+            as_of: SmartViewAsOf,
+        ) -> f64 {
+            let definition =
+                builtin_smart_view(&object.view.package, &object.view.definition).unwrap();
+            let scene = interpret_smart_view(
+                table,
+                object,
+                Some(definition),
+                &SmartViewContext {
+                    as_of: Some(as_of),
+                    ..SmartViewContext::default()
+                },
+                InterpreterBudget::default(),
+            );
+            assert!(!scene.placeholder, "{:?}", scene.diagnostics);
+            scene
+                .marks
+                .iter()
+                .find_map(|mark| match mark {
+                    SmartMark::Path { points, stroke, .. }
+                        if *stroke == Color::rgb(190, 35, 35) =>
+                    {
+                        points.first().map(|point| point[0])
+                    }
+                    _ => None,
+                })
+                .expect("today marker")
+        }
+
+        fn set_datetime_mode(
+            table: &mut DataTable,
+            zone_mode: crate::data_table::DateTimeZoneMode,
+        ) {
+            for index in [1, 2] {
+                table.columns[index].kind = ColumnKind::DateTime { zone_mode };
+            }
+            for row in &mut table.rows {
+                for index in [1, 2] {
+                    if let Cell::Date(date) = &row.cells[index] {
+                        let converted = match zone_mode {
+                            crate::data_table::DateTimeZoneMode::Floating => {
+                                Cell::DateTime(DateTimeValue::floating(*date, 0, 0, 0))
+                            }
+                            crate::data_table::DateTimeZoneMode::Offset => {
+                                Cell::DateTime(DateTimeValue::offset(*date, 0, 0, 0, 0, false))
+                            }
+                        };
+                        row.cells[index] = converted;
+                    }
+                }
+            }
+        }
+
+        let date = LocalDate::new(2025, 1, 2).unwrap();
+        let date_seconds = i64::from(date.ordinal()) * 86_400;
+        let (mut floating_table, mut object) = timeline_sample();
+        set_datetime_mode(
+            &mut floating_table,
+            crate::data_table::DateTimeZoneMode::Floating,
+        );
+        object
+            .options
+            .insert("todayMarker".into(), serde_json::Value::Bool(true));
+        object.options.insert(
+            "timeScale".into(),
+            serde_json::Value::String("proportional".into()),
+        );
+        let local_morning = SmartViewAsOf {
+            local: DateTimeValue::floating(date, 6, 0, 0),
+            utc_seconds: date_seconds + 12 * 3_600,
+        };
+        let local_evening = SmartViewAsOf {
+            local: DateTimeValue::floating(date, 18, 0, 0),
+            utc_seconds: date_seconds + 12 * 3_600,
+        };
+        assert_ne!(
+            marker_position(&floating_table, &object, local_morning),
+            marker_position(&floating_table, &object, local_evening)
+        );
+
+        let (mut offset_table, _) = timeline_sample();
+        set_datetime_mode(
+            &mut offset_table,
+            crate::data_table::DateTimeZoneMode::Offset,
+        );
+        let utc_morning = SmartViewAsOf {
+            local: DateTimeValue::floating(date, 18, 0, 0),
+            utc_seconds: date_seconds + 6 * 3_600,
+        };
+        let utc_evening = SmartViewAsOf {
+            local: DateTimeValue::floating(date, 6, 0, 0),
+            utc_seconds: date_seconds + 18 * 3_600,
+        };
+        assert_ne!(
+            marker_position(&offset_table, &object, utc_morning),
+            marker_position(&offset_table, &object, utc_evening)
+        );
+        let same_utc = SmartViewAsOf {
+            local: DateTimeValue::floating(date, 23, 0, 0),
+            utc_seconds: date_seconds + 12 * 3_600,
+        };
+        let other_local_same_utc = SmartViewAsOf {
+            local: DateTimeValue::floating(date, 1, 0, 0),
+            utc_seconds: date_seconds + 12 * 3_600,
+        };
+        assert_eq!(
+            marker_position(&offset_table, &object, same_utc),
+            marker_position(&offset_table, &object, other_local_same_utc)
+        );
+    }
+
+    #[test]
+    fn timeline_sequence_spans_never_become_proportional_bars() {
+        let (table, mut object) = timeline_sample();
+        let definition = builtin_smart_view("thinoda.smart", "timeline.horizontal").unwrap();
+        object.options.insert(
+            "timeScale".into(),
+            serde_json::Value::String("sequence".into()),
+        );
+        let scene = interpret_smart_view(
+            &table,
+            &object,
+            Some(definition),
+            &SmartViewContext::default(),
+            InterpreterBudget::default(),
+        );
+        assert!(!scene.placeholder, "{:?}", scene.diagnostics);
+        assert!(
+            !scene
+                .marks
+                .iter()
+                .any(|mark| matches!(mark, SmartMark::Rect { row: Some(_), .. }))
+        );
+        assert!(
+            scene
+                .text_runs
+                .iter()
+                .any(|run| run.full_text.contains("→ 2025-01-04"))
+        );
+        assert!(
+            scene
+                .accessible_summary
+                .contains("spacing not proportional to time")
+        );
+    }
+
+    #[test]
+    fn timeline_datetime_axis_orders_offset_instants_and_labels_civil_time() {
+        let (mut table, object) = timeline_sample();
+        let offset_mode = crate::data_table::DateTimeZoneMode::Offset;
+        table.columns[1].kind = ColumnKind::DateTime {
+            zone_mode: offset_mode,
+        };
+        table.columns[2].kind = ColumnKind::DateTime {
+            zone_mode: offset_mode,
+        };
+        table.rows[0].cells[1] = Cell::DateTime(DateTimeValue::offset(
+            LocalDate::new(2025, 1, 3).unwrap(),
+            10,
+            0,
+            0,
+            120,
+            false,
+        ));
+        table.rows[0].cells[2] = Cell::DateTime(DateTimeValue::offset(
+            LocalDate::new(2025, 1, 3).unwrap(),
+            12,
+            0,
+            0,
+            120,
+            false,
+        ));
+        table.rows[1].cells[1] = Cell::DateTime(DateTimeValue::offset(
+            LocalDate::new(2025, 1, 3).unwrap(),
+            8,
+            0,
+            0,
+            0,
+            false,
+        ));
+        let definition = builtin_smart_view("thinoda.smart", "timeline.horizontal").unwrap();
+        let scene = interpret_smart_view(
+            &table,
+            &object,
+            Some(definition),
+            &SmartViewContext::default(),
+            InterpreterBudget::default(),
+        );
+        assert!(!scene.placeholder, "{:?}", scene.diagnostics);
+        assert_eq!(
+            scene
+                .hit_regions
+                .iter()
+                .filter_map(|hit| hit.row)
+                .collect::<Vec<_>>(),
+            vec![RowId(42), RowId(41)]
+        );
+        assert!(
+            scene
+                .text_runs
+                .iter()
+                .any(|run| run.full_text.contains("08:00"))
+        );
+        assert!(
+            scene
+                .hit_regions
+                .iter()
+                .any(|hit| hit.row == Some(RowId(41)) && hit.tooltip.contains("+02:00"))
+        );
+    }
+
+    #[test]
+    fn timeline_fixed_visible_range_counts_and_exposes_outside_events() {
+        let (table, mut object) = timeline_sample();
+        object.options.insert(
+            "valueMin".into(),
+            serde_json::Value::Number(LocalDate::new(2025, 1, 2).unwrap().ordinal().into()),
+        );
+        object.options.insert(
+            "valueMax".into(),
+            serde_json::Value::Number(LocalDate::new(2025, 1, 3).unwrap().ordinal().into()),
+        );
+        let definition = builtin_smart_view("thinoda.smart", "timeline.horizontal").unwrap();
+        let scene = interpret_smart_view(
+            &table,
+            &object,
+            Some(definition),
+            &SmartViewContext::default(),
+            InterpreterBudget::default(),
+        );
+        assert!(!scene.placeholder, "{:?}", scene.diagnostics);
+        assert!(
+            scene
+                .diagnostics
+                .iter()
+                .any(|item| { item.code == SmartViewDiagnosticCode::EventsOutsideRange })
+        );
+        assert!(
+            scene
+                .text_runs
+                .iter()
+                .any(|run| { run.full_text == "1 events outside visible range" })
+        );
+        assert!(scene.hit_regions.iter().any(|hit| {
+            hit.row.is_none()
+                && hit.tooltip.contains("point: Kickoff")
+                && hit.tooltip.contains("Project starts")
+        }));
+        assert!(
+            !scene
+                .hit_regions
+                .iter()
+                .any(|hit| hit.row == Some(RowId(42)))
+        );
+    }
+
+    #[test]
+    fn timeline_overflow_always_has_visible_cluster_and_accessible_event_details() {
+        let (mut table, object) = timeline_sample();
+        let start = Cell::Date(LocalDate::new(2025, 1, 1).unwrap());
+        table.rows = (0..10)
+            .map(|index| {
+                Row::new(
+                    RowId(100 + index),
+                    vec![
+                        Cell::Text(format!("E{index}")),
+                        start.clone(),
+                        Cell::Empty,
+                        Cell::Text(format!("Event {index}")),
+                        Cell::Text(format!("Description {index}")),
+                        Cell::Text("Planning".into()),
+                        Cell::Empty,
+                    ],
+                )
+            })
+            .collect();
+        let definition = builtin_smart_view("thinoda.smart", "timeline.horizontal").unwrap();
+        let scene = interpret_smart_view(
+            &table,
+            &object,
+            Some(definition),
+            &SmartViewContext::default(),
+            InterpreterBudget::default(),
+        );
+        assert!(!scene.placeholder, "{:?}", scene.diagnostics);
+        let clusters = scene
+            .text_runs
+            .iter()
+            .filter(|run| run.text.starts_with('+'))
+            .collect::<Vec<_>>();
+        assert!(!clusters.is_empty());
+        assert!(
+            scene
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == SmartViewDiagnosticCode::EventsClustered)
+        );
+        assert!(
+            scene
+                .hit_regions
+                .iter()
+                .any(|hit| hit.row.is_none() && hit.tooltip.contains("additional events"))
+        );
+        for index in 0..10 {
+            assert!(
+                scene
+                    .accessible_summary
+                    .contains(&format!("E{index}: Event {index}"))
+            );
+            assert!(
+                scene
+                    .accessible_summary
+                    .contains(&format!("Description {index}"))
+            );
+        }
+        assert_eq!(
+            scene
+                .hit_regions
+                .iter()
+                .filter(|hit| hit.row.is_some())
+                .count(),
+            10
+        );
+    }
+
+    #[test]
+    fn timeline_diagnostics_cover_bad_rows_and_tick_budget_is_rejected() {
+        let (mut table, mut object) = timeline_sample();
+        table.rows[0].cells[0] = Cell::Text("point".into());
+        table.rows[0].cells[2] = Cell::Date(LocalDate::new(2025, 1, 2).unwrap());
+        table.rows[2].cells[3] = Cell::Text(String::new());
+        let definition = builtin_smart_view("thinoda.smart", "timeline.horizontal").unwrap();
+        let scene = interpret_smart_view(
+            &table,
+            &object,
+            Some(definition),
+            &SmartViewContext::default(),
+            InterpreterBudget::default(),
+        );
+        assert!(!scene.placeholder);
+        for code in [
+            SmartViewDiagnosticCode::DuplicateEventId,
+            SmartViewDiagnosticCode::EndBeforeStart,
+            SmartViewDiagnosticCode::MissingStart,
+            SmartViewDiagnosticCode::MissingTitle,
+            SmartViewDiagnosticCode::InvalidMarker,
+        ] {
+            assert!(
+                scene.diagnostics.iter().any(|item| item.code == code),
+                "{code:?}"
+            );
+        }
+
+        table.rows[0].cells[2] = Cell::Invalid {
+            raw: "not a date".into(),
+            reason: crate::data_table::InvalidReason::Parse,
+        };
+        let scene = interpret_smart_view(
+            &table,
+            &object,
+            Some(definition),
+            &SmartViewContext::default(),
+            InterpreterBudget::default(),
+        );
+        assert!(
+            scene
+                .diagnostics
+                .iter()
+                .any(|item| item.code == SmartViewDiagnosticCode::InvalidEnd)
+        );
+
+        table.rows[0].cells[1] = Cell::Date(LocalDate::MIN);
+        table.rows[0].cells[2] = Cell::Date(LocalDate::MAX);
+        object
+            .options
+            .insert("tickUnit".into(), serde_json::Value::String("hour".into()));
+        let scene = interpret_smart_view(
+            &table,
+            &object,
+            Some(definition),
+            &SmartViewContext::default(),
+            InterpreterBudget::default(),
+        );
+        assert!(scene.placeholder);
+        assert!(
+            scene
+                .diagnostics
+                .iter()
+                .any(|item| item.code == SmartViewDiagnosticCode::TickBudgetExceeded)
+        );
+    }
+
+    #[test]
+    fn timeline_rejects_event_lane_and_requested_tick_overages() {
+        let (mut table, mut object) = timeline_sample();
+        let definition = builtin_smart_view("thinoda.smart", "timeline.horizontal").unwrap();
+        object.options.insert(
+            "tickCount".into(),
+            serde_json::Value::Number(serde_json::Number::from(3)),
+        );
+        let scene = interpret_smart_view(
+            &table,
+            &object,
+            Some(definition),
+            &SmartViewContext::default(),
+            InterpreterBudget {
+                ticks_per_axis: 2,
+                ..InterpreterBudget::default()
+            },
+        );
+        assert!(scene.placeholder);
+        assert!(
+            scene
+                .diagnostics
+                .iter()
+                .any(|item| item.code == SmartViewDiagnosticCode::TickBudgetExceeded)
+        );
+
+        object.options.clear();
+        object
+            .options
+            .insert("layout".into(), serde_json::Value::String("lanes".into()));
+        table.rows = (0..33)
+            .map(|index| {
+                let mut row = table.rows[index % 3].clone();
+                row.id = RowId(500 + index as u64);
+                row.cells[0] = Cell::Text(format!("lane-event-{index}"));
+                row.cells[5] = Cell::Text(format!("lane-{index}"));
+                row
+            })
+            .collect();
+        let scene = interpret_smart_view(
+            &table,
+            &object,
+            Some(definition),
+            &SmartViewContext::default(),
+            InterpreterBudget::default(),
+        );
+        assert!(scene.placeholder);
+        assert!(
+            scene
+                .diagnostics
+                .iter()
+                .any(|item| item.code == SmartViewDiagnosticCode::LimitExceeded)
+        );
+
+        object.options.clear();
+        table.rows = (0..=MAX_TIMELINE_EVENTS)
+            .map(|index| {
+                let mut row = timeline_sample().0.rows[0].clone();
+                row.id = RowId(1_000 + index as u64);
+                row.cells[0] = Cell::Text(format!("cap-event-{index}"));
+                row
+            })
+            .collect();
+        let scene = interpret_smart_view(
+            &table,
+            &object,
+            Some(definition),
+            &SmartViewContext::default(),
+            InterpreterBudget::default(),
+        );
+        assert!(scene.placeholder);
+        assert!(
+            scene
+                .diagnostics
+                .iter()
+                .any(|item| item.code == SmartViewDiagnosticCode::LimitExceeded)
+        );
+
+        let (table, object) = timeline_sample();
+        let scene = interpret_smart_view(
+            &table,
+            &object,
+            Some(definition),
+            &SmartViewContext::default(),
+            InterpreterBudget {
+                hit_regions: 0,
+                ..InterpreterBudget::default()
+            },
+        );
+        assert!(scene.placeholder);
+        assert!(
+            scene
+                .diagnostics
+                .iter()
+                .any(|item| item.code == SmartViewDiagnosticCode::RenderBudgetExceeded)
+        );
+
+        let scene = interpret_smart_view(
+            &table,
+            &object,
+            Some(definition),
+            &SmartViewContext::default(),
+            InterpreterBudget {
+                label_collision_iterations: 0,
+                ..InterpreterBudget::default()
+            },
+        );
+        assert!(scene.placeholder);
+        assert!(
+            scene
+                .diagnostics
+                .iter()
+                .any(|item| item.code == SmartViewDiagnosticCode::RenderBudgetExceeded)
         );
     }
 }
