@@ -99,7 +99,7 @@
 		000000000000000000000027 /* CoreGraphics.framework in Frameworks */ = { isa = PBXBuildFile; fileRef = 000000000000000000000015 /* CoreGraphics.framework */; };
 		000000000000000000000028 /* CoreText.framework in Frameworks */ = { isa = PBXBuildFile; fileRef = 000000000000000000000016 /* CoreText.framework */; };
 		000000000000000000000029 /* CoreFoundation.framework in Frameworks */ = { isa = PBXBuildFile; fileRef = 000000000000000000000017 /* CoreFoundation.framework */; };
-		000000000000000000000006 /* main.m */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ../ThinodaP1/main.m; sourceTree = "<group>"; };
+		000000000000000000000006 /* main.m */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ThinodaP1/main.m; sourceTree = "<group>"; };
 		000000000000000000000010 /* ThinodaP1.app */ = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ThinodaP1.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		000000000000000000000011 /* UIKit.framework */ = { isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
 		000000000000000000000012 /* Foundation.framework */ = { isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
@@ -115,9 +115,9 @@
 			buildSettings = {
 				CLANG_ENABLE_MODULES = YES;
 				CARGO_TARGET_SUBDIR = "aarch64-apple-ios/debug";
-				INFOPLIST_FILE = ../ThinodaP1/Info.plist;
+				INFOPLIST_FILE = ThinodaP1/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/../../target/$(CARGO_TARGET_SUBDIR)";
+				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/../target/$(CARGO_TARGET_SUBDIR)";
 				OTHER_LDFLAGS = ("$(inherited)", "-lthinoda_ios");
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.axelwol.thinoda;
 				PRODUCT_NAME = ThinodaP1;
@@ -132,9 +132,9 @@
 			buildSettings = {
 				CLANG_ENABLE_MODULES = YES;
 				CARGO_TARGET_SUBDIR = "aarch64-apple-ios/release";
-				INFOPLIST_FILE = ../ThinodaP1/Info.plist;
+				INFOPLIST_FILE = ThinodaP1/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/../../target/$(CARGO_TARGET_SUBDIR)";
+				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/../target/$(CARGO_TARGET_SUBDIR)";
 				OTHER_LDFLAGS = ("$(inherited)", "-lthinoda_ios");
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.axelwol.thinoda;
 				PRODUCT_NAME = ThinodaP1;
