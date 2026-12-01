@@ -26,6 +26,7 @@ pub mod graph_layout;
 pub mod images;
 pub mod label_style;
 pub mod layout;
+pub mod matrix_layout;
 pub mod markers;
 pub mod model;
 pub mod navigation;
