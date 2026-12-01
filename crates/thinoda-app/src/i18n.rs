@@ -572,6 +572,10 @@ const DE: &[(&str, &str)] = &[
         "Verwenden Sie die Board-Werkzeugleiste, um Haftnotizen, Textkarten, Formen, Verbindungslinien und Rahmen hinzuzufügen. Mit dem Auswahlwerkzeug verschieben Sie Elemente, mit dem Handwerkzeug die Ansicht. Das Menü Board bietet Gruppierung, Sperren, Raster und Minimap.",
     ),
     (
+        "Select a table cell to show its table handles: + inserts a row below or a column to the right, the row and column handles resize by dragging or with the arrow keys, and × deletes the cell's row or column. Tab moves between the handles. A table keeps at least one row and one column, locked tables show no handles, and Undo reverses each change.",
+        "Wählen Sie eine Tabellenzelle aus, um die Tabellen-Griffe anzuzeigen: + fügt eine Zeile darunter oder eine Spalte rechts ein, die Zeilen- und Spaltengriffe ändern die Größe per Ziehen oder mit den Pfeiltasten, und × löscht die Zeile oder Spalte der Zelle. Tab wechselt zwischen den Griffen. Eine Tabelle behält mindestens eine Zeile und eine Spalte, gesperrte Tabellen zeigen keine Griffe, und Rückgängig macht jede Änderung rückgängig.",
+    ),
+    (
         "Board > Hide central topic moves any central-topic content to a floating topic. Board > Show central topic shows the central topic again; floating topics stay separate. FIM sheets always show a central topic.",
         "Board > Zentrales Thema ausblenden verschiebt vorhandene Inhalte des zentralen Themas in ein freies Thema. Board > Zentrales Thema einblenden zeigt das zentrale Thema wieder an; freie Themen bleiben getrennt. FIM-Blätter zeigen immer ein zentrales Thema.",
     ),

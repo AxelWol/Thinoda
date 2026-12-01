@@ -40,6 +40,7 @@ const PAGES: &[Page] = &[
             BOARD_INK_GUIDE,
             BOARD_TOOLS_GUIDE,
             BOARD_DUPLICATION_GUIDE,
+            "Select a table cell to show its table handles: + inserts a row below or a column to the right, the row and column handles resize by dragging or with the arrow keys, and × deletes the cell's row or column. Tab moves between the handles. A table keeps at least one row and one column, locked tables show no handles, and Undo reverses each change.",
             BOARD_MATRIX_GUIDE,
             "Board > Hide central topic moves any central-topic content to a floating topic. Board > Show central topic shows the central topic again; floating topics stay separate. FIM sheets always show a central topic.",
             "Select a topic. Tab adds a child; Enter adds a sibling. Space or F2 edits its title. Escape cancels an edit or clears selection.",
