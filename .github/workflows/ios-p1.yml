@@ -17,6 +17,8 @@ jobs:
     name: iOS and simulator compile
     runs-on: xcode-27
     timeout-minutes: 45
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: "26.0"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
