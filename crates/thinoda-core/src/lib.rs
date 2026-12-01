@@ -55,6 +55,7 @@ pub mod stencil;
 pub mod stencil_object;
 pub mod templates;
 pub mod theme;
+pub mod timeline;
 pub mod todo;
 
 pub use board::{

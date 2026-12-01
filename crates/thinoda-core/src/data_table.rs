@@ -101,6 +101,37 @@ impl DataTable {
         self.commit_edit(candidate)
     }
 
+    /// Applies a complete row ordering as one atomic revision.
+    pub fn reorder_rows(&mut self, ordered_ids: &[RowId]) -> Result<(), String> {
+        if ordered_ids.len() != self.rows.len() {
+            return Err("row ordering must include every row exactly once".into());
+        }
+        let current_ids = self.rows.iter().map(|row| row.id).collect::<BTreeSet<_>>();
+        let requested_ids = ordered_ids.iter().copied().collect::<BTreeSet<_>>();
+        if current_ids != requested_ids || requested_ids.len() != ordered_ids.len() {
+            return Err("row ordering must include every row exactly once".into());
+        }
+        if self
+            .rows
+            .iter()
+            .map(|row| row.id)
+            .eq(ordered_ids.iter().copied())
+        {
+            return Ok(());
+        }
+        let mut candidate = self.clone();
+        let mut rows = candidate
+            .rows
+            .drain(..)
+            .map(|row| (row.id, row))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        candidate.rows = ordered_ids
+            .iter()
+            .map(|id| rows.remove(id).expect("row ordering was validated"))
+            .collect();
+        self.commit_edit(candidate)
+    }
+
     pub fn set_cell(
         &mut self,
         row_id: RowId,
