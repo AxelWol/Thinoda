@@ -68,6 +68,8 @@ pub struct MarkupTextStyle {
     pub emphasis: bool,
     pub strike: bool,
     pub code: bool,
+    pub math: bool,
+    pub display_math: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -267,8 +269,15 @@ pub fn parse(source: &str, profile: MarkupProfile) -> MarkupDoc {
                         .and_then(|(destination, safe)| safe.then(|| destination.clone())),
                 );
             }
-            Event::InlineMath(math) | Event::DisplayMath(math) => {
-                push_run(&mut doc.runs, math.to_string(), style, range, None);
+            Event::InlineMath(math) => {
+                if let Err(fallback) = append_math(&mut doc, source, &math, range, style, false) {
+                    return fallback;
+                }
+            }
+            Event::DisplayMath(math) => {
+                if let Err(fallback) = append_math(&mut doc, source, &math, range, style, true) {
+                    return fallback;
+                }
             }
             Event::InlineHtml(html) | Event::Html(html) => {
                 push_run(&mut doc.runs, html.to_string(), style, range.clone(), None);
@@ -364,6 +373,52 @@ fn safe_link_destination(destination: &str) -> bool {
         "mailto" => !rest.trim().is_empty(),
         _ => false,
     }
+}
+
+fn unsupported_math_command(source: &str) -> bool {
+    let mut remaining = source;
+    while let Some(slash) = remaining.find('\\') {
+        remaining = &remaining[slash + 1..];
+        let command: String = remaining
+            .chars()
+            .take_while(|character| character.is_ascii_alphabetic())
+            .collect();
+        if !matches!(command.as_str(), "frac" | "sqrt") {
+            return true;
+        }
+        remaining = &remaining[command.len()..];
+    }
+    false
+}
+
+fn append_math(
+    doc: &mut MarkupDoc,
+    source: &str,
+    math: &str,
+    range: Range<usize>,
+    style: MarkupTextStyle,
+    display: bool,
+) -> Result<(), MarkupDoc> {
+    if let Err(error) = crate::equations::parse_markup(math) {
+        let kind = if error == crate::equations::LIMIT_ERROR {
+            DiagnosticKind::Limit
+        } else if unsupported_math_command(math) {
+            DiagnosticKind::MathUnsupportedCommand
+        } else {
+            DiagnosticKind::MathSyntax
+        };
+        let message_key = match kind {
+            DiagnosticKind::Limit => "markup.math_limit",
+            DiagnosticKind::MathUnsupportedCommand => "markup.math_unsupported_command",
+            _ => "markup.math_syntax",
+        };
+        return Err(literal_doc(source, kind, message_key, range));
+    }
+    let mut math_style = style;
+    math_style.math = true;
+    math_style.display_math = display;
+    push_run(&mut doc.runs, math.to_owned(), math_style, range, None);
+    Ok(())
 }
 
 /// Pre-scan CommonMark footnote-like constructs, which pulldown-cmark can
@@ -566,6 +621,23 @@ mod tests {
         );
         assert_eq!(image.visible_text(), "before diagram after");
         assert!(image.runs.iter().all(|run| run.safe_link.is_none()));
+    }
+
+    #[test]
+    fn math_subset_is_parsed_and_unsupported_source_is_preserved() {
+        let valid = parse("result $\\frac{a}{b}$", MarkupProfile::Inline);
+        assert_eq!(valid.visible_text(), "result \\frac{a}{b}");
+        assert!(valid.runs.iter().any(|run| run.style.math));
+
+        for (source, expected) in [
+            ("equation $\\alpha$", DiagnosticKind::MathUnsupportedCommand),
+            ("equation $\\frac{a}$", DiagnosticKind::MathSyntax),
+        ] {
+            let invalid = parse(source, MarkupProfile::Inline);
+            assert!(invalid.literal_fallback);
+            assert_eq!(invalid.visible_text(), source);
+            assert_eq!(invalid.diagnostics[0].kind, expected);
+        }
     }
 
     #[test]

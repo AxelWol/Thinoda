@@ -66,3 +66,16 @@ syntax remains literal with a diagnostic and is not promoted as supported.
 `rtk cargo test -p thinoda-core --test markup_p1a_feasibility` — 4 passed.
 `rtk cargo fmt --all -- --check` — passed.
 `rtk cargo clippy --workspace --all-targets -- -D warnings` — passed.
+
+## P2 implementation disposition
+
+The markup-math grammar is restricted to the legacy engine's glyph, group,
+fraction and braced-script language, with a separately bounded source budget
+and a simple square-root glyph plus vector overbar. The legacy
+`thinoda-math-v1` parser and its 512-byte / 128-node / depth-8 limits remain
+unchanged. Commands outside this subset are literal source with a structured
+diagnostic. MathML import/export is restricted to the same expression tree,
+rejects unknown elements, attributes, DTDs and custom entities, and applies
+pre-allocation limits. A conflicting TeX annotation loses to presentation
+MathML and is reported. The parser/layout path is covered by core tests; it is
+not yet connected to a canvas or export painter.
