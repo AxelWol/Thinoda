@@ -513,6 +513,11 @@ those system-owned controls. WinGet publishing remains paused.
 - Select submenu offers visible siblings, descendants, inversion and central-topic
   navigation. Arrange offers natural child-title sorting and floating-topic edge/
   center alignment or equal center spacing, each in one undo step.
+  Distribute as Matrix (Rows First, Columns First or Auto) places two or more
+  floating topics, cards, shapes or groups in a grid anchored at the selection's
+  top-left; rows follow vertical order and columns horizontal order. Move an item
+  and distribute again to reassign it. Locked items stay in place; interior empty
+  cells are not kept.
   Sorting is rejected if it would split a Summary/boundary's source membership.
 - Tools > Merge Map Files appends complete `.thinoda`/`.xmind` sheets in one undo step.
   All inputs must load successfully; source files stay untouched and destination
