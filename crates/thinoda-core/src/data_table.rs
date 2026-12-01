@@ -571,6 +571,74 @@ pub enum InvalidReason {
     Unsupported,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DataDiagnosticCode {
+    InvalidCell,
+    Ambiguous,
+    MixedZoneMode,
+    OutOfRange,
+    InvalidLink,
+    UnknownOffset,
+    UnsupportedSchema,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DataDiagnostic {
+    pub code: DataDiagnosticCode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<RowId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column: Option<ColumnId>,
+}
+
+pub fn diagnose_data_table(record: &DataTableRecord) -> Vec<DataDiagnostic> {
+    let DataTableRecord::Typed(table) = record else {
+        return vec![DataDiagnostic {
+            code: DataDiagnosticCode::UnsupportedSchema,
+            row: None,
+            column: None,
+        }];
+    };
+    let mut diagnostics = Vec::new();
+    for row in &table.rows {
+        for (column, cell) in table.columns.iter().zip(&row.cells) {
+            if let Cell::Invalid { reason, .. } = cell {
+                diagnostics.push(DataDiagnostic {
+                    code: DataDiagnosticCode::InvalidCell,
+                    row: Some(row.id),
+                    column: Some(column.id),
+                });
+                let code = match reason {
+                    InvalidReason::Ambiguous => Some(DataDiagnosticCode::Ambiguous),
+                    InvalidReason::MixedZoneMode => Some(DataDiagnosticCode::MixedZoneMode),
+                    InvalidReason::OutOfRange => Some(DataDiagnosticCode::OutOfRange),
+                    InvalidReason::InvalidLink => Some(DataDiagnosticCode::InvalidLink),
+                    InvalidReason::Parse
+                    | InvalidReason::TypeMismatch
+                    | InvalidReason::Unsupported => None,
+                };
+                if let Some(code) = code {
+                    diagnostics.push(DataDiagnostic {
+                        code,
+                        row: Some(row.id),
+                        column: Some(column.id),
+                    });
+                }
+            }
+            if matches!(cell, Cell::DateTime(value) if value.unknown_offset) {
+                diagnostics.push(DataDiagnostic {
+                    code: DataDiagnosticCode::UnknownOffset,
+                    row: Some(row.id),
+                    column: Some(column.id),
+                });
+            }
+        }
+    }
+    diagnostics
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum NumberParse {
     Value(f64),
@@ -1133,6 +1201,44 @@ mod tests {
             })
             .unwrap()
             .is_err()
+        );
+    }
+
+    #[test]
+    fn data_diagnostics_identify_invalid_cells_and_unknown_offsets() {
+        let date = LocalDate::new(2025, 1, 2).unwrap();
+        let mut table = DataTable::new(DataTableId(1));
+        table.columns = vec![
+            Column::new(ColumnId(11), "amount", ColumnKind::Number),
+            Column::new(
+                ColumnId(12),
+                "when",
+                ColumnKind::DateTime {
+                    zone_mode: DateTimeZoneMode::Offset,
+                },
+            ),
+        ];
+        table.rows.push(Row::new(
+            RowId(21),
+            vec![
+                Cell::Invalid {
+                    raw: "1.234".into(),
+                    reason: InvalidReason::Ambiguous,
+                },
+                Cell::DateTime(DateTimeValue::offset(date, 9, 0, 0, 0, true)),
+            ],
+        ));
+        let diagnostics = diagnose_data_table(&DataTableRecord::Typed(table));
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.code)
+                .collect::<Vec<_>>(),
+            vec![
+                DataDiagnosticCode::InvalidCell,
+                DataDiagnosticCode::Ambiguous,
+                DataDiagnosticCode::UnknownOffset,
+            ]
         );
     }
 
