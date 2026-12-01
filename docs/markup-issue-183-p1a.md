@@ -294,3 +294,45 @@ Cuts recorded for P5:
 - **Summary labels.** Summaries are ordinary topics and already carry P4 title
   markup.
 
+## P8 status and conformance review
+
+- **Documentation.** README, `docs/ARCHITECTURE.md`, the user guide and the
+  in-app help gained narrow markup sections (preview limits, frozen math
+  subset, literal fallback, interchange behavior).
+- **Localization.** Every new UI, warning and loss string has entries for all
+  10 locales (DE table, `locales.txt`, `pt-BR.txt`); the existing completeness
+  tests pass.
+- **Accessibility.** AccessKit exposes the visible projection (not the source)
+  for markup topics and board labels; tests in `board_tests.rs` and
+  `outliner_toolbar.rs`.
+- **Benchmark.** `docs/benchmarks/markup-issue-183.md` from
+  `crates/thinoda-core/tests/markup_bench.rs` (parse/projection/shaping on
+  large documents). No egui first-paint benchmark (gap).
+- **Fuzzing.** `fuzz/fuzz_targets/markup.rs` was added. libFuzzer does not link
+  on Windows MSVC here, so the portable smoke test
+  `crates/thinoda-core/tests/markup_fuzz_smoke.rs` (bounded random inputs:
+  no panics, projection invariants) runs in the normal test suite. The ≥1 h
+  soak was **not run**.
+- **Opt-in.** Markup is opt-in per field (syntax metadata); there is no
+  compile-time feature flag. Plain-text documents keep their old format version.
+- **Web/wasm.** Not verified in this session.
+
+### Conformance against `MARKUP-ISSUE-183.md`
+
+Met: bounded parser and projections (P1), frozen math subset with literal
+fallback and diagnostics (P2), run shaping parity (P3), persistence matrix with
+format 58 / board clipboard 47 only (P4), visual exports and print parity (P5),
+interchange with loss consent including draw.io math (P6), secondary surfaces
+(P7), docs/i18n/AccessKit/benchmark/fuzz smoke (P8).
+
+Known gaps (recorded, not blocking):
+
+- No golden visual snapshot tests for rendered markup; parity is asserted on
+  shaped runs and exported text.
+- Relationship/boundary labels render plain-styled; no boundary-title editor.
+- Board-object math and PPTX math are written as source text (with consent).
+- Table cells use the `label` profile instead of the proposed `inline` (D4).
+- Markdown title import (D14) has no opt-in switch.
+- draw.io: real rendering check not run; extra connector labels stay literal;
+  imported math pages keep `math="1"` after edits.
+- No egui first-paint benchmark; fuzz soak and web/wasm checks not run.
