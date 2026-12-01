@@ -2600,41 +2600,77 @@ fn paint_topic(
                 xf,
             );
         } else {
-            let font = FontId::new(
-                crate::measure::render_font_size(st.font_size * z),
-                crate::measure::font_family(painter.ctx(), st.font_family.as_deref()),
-            );
-            let mut job = LayoutJob::default();
-            job.wrap.max_width = tr.width() / if st.bold { BOLD_WIDTH } else { 1.0 } + 1.0;
-            job.halign = match st.align {
-                TextAlign::Left => Align::LEFT,
-                TextAlign::Center => Align::Center,
-                TextAlign::Right => Align::RIGHT,
-            };
-            let line = Stroke::new((st.font_size * z / 14.0).max(0.6), text_color);
-            job.append(
-                &topic.title,
-                0.0,
-                TextFormat {
-                    font_id: font,
-                    color: text_color,
-                    italics: st.italic,
-                    underline: if st.underline { line } else { Stroke::NONE },
-                    strikethrough: if st.strikethrough { line } else { Stroke::NONE },
-                    ..Default::default()
-                },
-            );
-            let g = painter.layout_job(job);
-            let x = match st.align {
-                TextAlign::Left => tr.left(),
-                TextAlign::Center => tr.center().x,
-                TextAlign::Right => tr.right(),
-            };
-            let pos = pos2(x, tr.center().y - g.size().y / 2.0);
-            if st.bold {
-                painter.galley(pos + vec2(0.45 * z, 0.0), g.clone(), text_color);
+            let markup_painted = topic
+                .title_syntax
+                .as_ref()
+                .filter(|syntax| syntax.validate().is_ok())
+                .map(|syntax| {
+                    let parsed = thinoda_core::markup::parse(&topic.title, syntax.profile);
+                    if parsed.runs.iter().any(|run| run.style.math) {
+                        return false;
+                    }
+                    let markup_layout = parsed.shape(
+                        &crate::measure::EguiMeasure::new(painter.ctx()),
+                        st.font_size * z,
+                        tr.width(),
+                    );
+                    crate::label_text::paint_markup_layout(
+                        painter,
+                        &markup_layout,
+                        tr.min,
+                        st.font_size * z,
+                        text_color,
+                        1.0,
+                        &crate::label_text::MarkupPaintStyle {
+                            font_family: st.font_family.as_deref(),
+                            align: st.align,
+                            bold: st.bold,
+                            italic: st.italic,
+                            strike: st.strikethrough,
+                        },
+                    );
+                    true
+                })
+                .unwrap_or(false);
+            if markup_painted {
+                // The retained layout above is already in screen-space units.
+            } else {
+                let font = FontId::new(
+                    crate::measure::render_font_size(st.font_size * z),
+                    crate::measure::font_family(painter.ctx(), st.font_family.as_deref()),
+                );
+                let mut job = LayoutJob::default();
+                job.wrap.max_width = tr.width() / if st.bold { BOLD_WIDTH } else { 1.0 } + 1.0;
+                job.halign = match st.align {
+                    TextAlign::Left => Align::LEFT,
+                    TextAlign::Center => Align::Center,
+                    TextAlign::Right => Align::RIGHT,
+                };
+                let line = Stroke::new((st.font_size * z / 14.0).max(0.6), text_color);
+                job.append(
+                    &topic.title,
+                    0.0,
+                    TextFormat {
+                        font_id: font,
+                        color: text_color,
+                        italics: st.italic,
+                        underline: if st.underline { line } else { Stroke::NONE },
+                        strikethrough: if st.strikethrough { line } else { Stroke::NONE },
+                        ..Default::default()
+                    },
+                );
+                let g = painter.layout_job(job);
+                let x = match st.align {
+                    TextAlign::Left => tr.left(),
+                    TextAlign::Center => tr.center().x,
+                    TextAlign::Right => tr.right(),
+                };
+                let pos = pos2(x, tr.center().y - g.size().y / 2.0);
+                if st.bold {
+                    painter.galley(pos + vec2(0.45 * z, 0.0), g.clone(), text_color);
+                }
+                painter.galley(pos, g, text_color);
             }
-            painter.galley(pos, g, text_color);
         }
     }
 

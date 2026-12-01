@@ -93,10 +93,15 @@ baselines within 2 pt. Exact egui galley-to-fontdb glyph bounds cannot be
 compared in a headless cross-crate test, so this verifies the shared positioned
 layout and line breaks rather than pixel-level font parity.
 
-P3 remains partial: map-layout integration, production canvas painting of
-markup-enabled model fields, math-glyph painting, overflow behavior, and the
-plan's full 4%/2 pt geometry tolerances have not been established. The test
-fixture is evidence for one wrapped mixed-style case, not general font parity.
+P3 now uses the shared shaper for topic-title geometry and production canvas
+painting when syntax metadata is present. The canvas consumes positioned runs
+without a second wrap pass; source containing math is conservatively painted as
+literal source until the equation painter exists. A focused core test proves
+that marked-up title geometry measures visible runs without rewriting source,
+and the canvas painter fixture covers retained-run painting. This does not yet
+cover board-object labels, SVG/PDF/PPTX visual export, math-glyph painting,
+overflow behavior, or the plan's full 4%/2 pt geometry tolerances. It is not
+general font parity.
 
 ## P4 persistence status
 
@@ -123,6 +128,6 @@ board-object labels into their `inline`/`label` syntax profiles and back to
 literal plain text. The change is undoable, preserves the exact source, refuses
 the toggle for locked board objects and for fields using mutually exclusive
 inline formatting, and has focused app tests. This is only metadata control:
-there is not yet a source/preview editor, formatted production canvas painting,
-or complete field coverage. Additional connector labels and notes are not
+there is not yet a source/preview editor or complete field coverage. Additional
+connector labels and notes are not
 modeled, and unsupported export paths continue to refuse or disclose loss.

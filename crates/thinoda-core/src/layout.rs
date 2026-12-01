@@ -1094,13 +1094,30 @@ impl Engine<'_> {
         } else {
             t.title.as_str()
         };
-        let mut ts = self.measure.measure_with_family(
-            title,
-            fs,
-            style.bold,
-            max_w,
-            style.font_family.as_deref(),
-        );
+        let mut ts = if let Some(syntax) = t.title_syntax.as_ref()
+            && syntax.validate().is_ok()
+        {
+            let parsed = crate::markup::parse(title, syntax.profile);
+            if parsed.runs.iter().any(|run| run.style.math) {
+                self.measure.measure_with_family(
+                    title,
+                    fs,
+                    style.bold,
+                    max_w,
+                    style.font_family.as_deref(),
+                )
+            } else {
+                parsed.shape(self.measure, fs, max_w).size
+            }
+        } else {
+            self.measure.measure_with_family(
+                title,
+                fs,
+                style.bold,
+                max_w,
+                style.font_family.as_deref(),
+            )
+        };
         if !t.inline_text.is_empty() {
             let rich = crate::label_style::measure_rich_text(title, &t.inline_text, fs, max_w);
             ts.x = ts.x.max(rich.x);
@@ -1820,6 +1837,22 @@ mod tests {
                 .iter()
                 .all(|link| link.destination == "https://example.test" && link.width > 0.0)
         );
+    }
+
+    #[test]
+    fn markup_topic_geometry_measures_visible_runs_without_rewriting_source() {
+        let mut sheet = Sheet::new("Markup", "**bold**");
+        let source = sheet.topic(sheet.root).unwrap().title.clone();
+        let literal_layout = layout_sheet(&sheet, &ApproxMeasure, false);
+        sheet.topic_mut(sheet.root).unwrap().title_syntax = Some(crate::markup::MarkupSyntax::gfm(
+            crate::markup::MarkupProfile::Inline,
+        ));
+
+        let markup_layout = layout_sheet(&sheet, &ApproxMeasure, false);
+        let title_rect = markup_layout.topics[&sheet.root].title_rect;
+        assert_eq!(sheet.topic(sheet.root).unwrap().title, source);
+        assert!(title_rect.size.x < literal_layout.topics[&sheet.root].title_rect.size.x);
+        assert!(title_rect.size.y > 0.0);
     }
 
     #[test]
