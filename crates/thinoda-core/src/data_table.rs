@@ -652,6 +652,15 @@ pub fn parse_number_text(
     decimal_separator: char,
     grouping_separator: Option<char>,
 ) -> Result<NumberParse, String> {
+    if raw.chars().count() > MAX_DATA_TABLE_TEXT_CHARS
+        || raw.is_empty()
+        || raw.chars().any(char::is_control)
+        || raw
+            .chars()
+            .any(|character| character.is_whitespace() && Some(character) != grouping_separator)
+    {
+        return Err("invalid number".into());
+    }
     if decimal_separator.is_ascii_digit()
         || decimal_separator == '+'
         || decimal_separator == '-'
@@ -673,6 +682,60 @@ pub fn parse_number_text(
         (Some(value), _) | (_, Some(value)) => Ok(NumberParse::Value(value)),
         (None, None) => Err("invalid number".into()),
     }
+}
+
+pub fn parse_cell_text(
+    raw: &str,
+    kind: ColumnKind,
+    decimal_separator: char,
+    grouping_separator: Option<char>,
+) -> Result<Cell, String> {
+    if raw.chars().count() > MAX_DATA_TABLE_TEXT_CHARS {
+        return Err(format!(
+            "cell text exceeds {MAX_DATA_TABLE_TEXT_CHARS} characters"
+        ));
+    }
+    let invalid = |reason| Cell::Invalid {
+        raw: raw.to_owned(),
+        reason,
+    };
+    Ok(match kind {
+        ColumnKind::Text => Cell::Text(raw.to_owned()),
+        ColumnKind::Number => match parse_number_text(raw, decimal_separator, grouping_separator) {
+            Ok(NumberParse::Value(value)) => Cell::Number(value),
+            Ok(NumberParse::Ambiguous { .. }) => invalid(InvalidReason::Ambiguous),
+            Err(_) => invalid(InvalidReason::Parse),
+        },
+        ColumnKind::Date => match raw.parse::<LocalDate>() {
+            Ok(date) => Cell::Date(date),
+            Err(
+                crate::schedule::ScheduleError::InvalidDate { .. }
+                | crate::schedule::ScheduleError::DateOutOfRange,
+            ) => invalid(InvalidReason::OutOfRange),
+            Err(_) => invalid(InvalidReason::Parse),
+        },
+        ColumnKind::DateTime { zone_mode } => match parse_date_time_text(raw, zone_mode) {
+            Ok(value) => Cell::DateTime(value),
+            Err(reason) => invalid(reason),
+        },
+        ColumnKind::Boolean => match raw.to_ascii_lowercase().as_str() {
+            "true" => Cell::Boolean(true),
+            "false" => Cell::Boolean(false),
+            _ => invalid(InvalidReason::Parse),
+        },
+        ColumnKind::Link => {
+            if raw.len() > MAX_DATA_TABLE_LINK_BYTES {
+                return Err(format!(
+                    "link cell exceeds {MAX_DATA_TABLE_LINK_BYTES} bytes"
+                ));
+            }
+            if crate::link_policy::parse_link(raw).is_ok() {
+                Cell::Link(raw.to_owned())
+            } else {
+                invalid(InvalidReason::InvalidLink)
+            }
+        }
+    })
 }
 
 pub fn parse_date_time_text(
@@ -1166,6 +1229,46 @@ mod tests {
         );
         assert!(parse_number_text("12,34,567", '.', Some(',')).is_err());
         assert!(parse_number_text("1e9999", '.', Some(',')).is_err());
+    }
+
+    #[test]
+    fn typed_cell_input_keeps_unparsed_values_instead_of_coercing_them() {
+        assert_eq!(
+            parse_cell_text("1.234", ColumnKind::Number, ',', Some('.')).unwrap(),
+            Cell::Invalid {
+                raw: "1.234".into(),
+                reason: InvalidReason::Ambiguous,
+            }
+        );
+        assert_eq!(
+            parse_cell_text("45658", ColumnKind::Date, '.', Some(',')).unwrap(),
+            Cell::Invalid {
+                raw: "45658".into(),
+                reason: InvalidReason::Parse,
+            }
+        );
+        assert_eq!(
+            parse_cell_text(
+                "2025-01-02T09:15Z",
+                ColumnKind::DateTime {
+                    zone_mode: DateTimeZoneMode::Floating,
+                },
+                '.',
+                Some(','),
+            )
+            .unwrap(),
+            Cell::Invalid {
+                raw: "2025-01-02T09:15Z".into(),
+                reason: InvalidReason::MixedZoneMode,
+            }
+        );
+        assert_eq!(
+            parse_cell_text("javascript:alert(1)", ColumnKind::Link, '.', Some(',')).unwrap(),
+            Cell::Invalid {
+                raw: "javascript:alert(1)".into(),
+                reason: InvalidReason::InvalidLink,
+            }
+        );
     }
 
     #[test]
