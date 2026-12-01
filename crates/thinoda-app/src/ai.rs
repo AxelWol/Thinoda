@@ -1604,6 +1604,77 @@ mod tests {
 
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
+    fn ai_subtopics_render_and_round_trip_in_every_structure() {
+        use thinoda_core::{ApproxMeasure, Structure, layout_sheet};
+        use thinoda_io::{ExportOptions, Format, export_bytes, import_bytes};
+        let node = |title: &str, children| thinoda_ai::OutlineNode {
+            title: title.into(),
+            children,
+        };
+        for structure in Structure::ALL {
+            let mut app = ThinodaApp::headless();
+            let request_config = config(&app.settings.ai);
+            let d = app.doc_mut().unwrap();
+            let root = d.doc.sheet().root;
+            let child = d
+                .doc
+                .edit_sheet("setup", |s| {
+                    s.set_structure(None, Some(structure))?;
+                    Ok(s.add_child(root, None, "Child"))
+                })
+                .unwrap();
+            for (command, kind) in [
+                (AiCommand::Brainstorm, OutputKind::Subtopics),
+                (AiCommand::Breakdown, OutputKind::Todos),
+            ] {
+                let d = app.doc().unwrap();
+                let target = AiTarget {
+                    command,
+                    doc_key: Some(d.key.clone()),
+                    topic: Some(child),
+                    source: Some((d.doc.active_index(), root, d.doc.state_id())),
+                    viewport: egui::ViewportId::ROOT,
+                    config: request_config.clone(),
+                    board: None,
+                    display_only: false,
+                    context_truncated: false,
+                };
+                let title = format!("{command:?} idea");
+                let result = AiResult {
+                    kind,
+                    output: AiOutput::Outline(thinoda_ai::Outline {
+                        title: None,
+                        items: vec![node(&title, vec![node("Detail", vec![])])],
+                    }),
+                    model: "local-mock".into(),
+                };
+                app.apply_ai(&target, &result)
+                    .unwrap_or_else(|e| panic!("{structure:?} {command:?}: {e}"));
+            }
+            let d = app.doc().unwrap();
+            let sheet = d.doc.sheet();
+            assert_eq!(sheet.children(child).len(), 2, "{structure:?}");
+            let layout = layout_sheet(sheet, &ApproxMeasure, false);
+            for id in sheet.children(child) {
+                assert!(layout.topics.contains_key(id), "{structure:?}");
+            }
+            let bytes =
+                export_bytes(d.doc.workbook(), Format::XMind, &ExportOptions::default()).unwrap();
+            let back = import_bytes(Format::XMind, &bytes).unwrap();
+            let sheet = &back.sheets[0];
+            assert_eq!(sheet.structure, structure);
+            let titles: Vec<_> = sheet
+                .subtree_ids(sheet.root)
+                .into_iter()
+                .filter_map(|id| sheet.topic(id).map(|t| t.title.clone()))
+                .collect();
+            for title in ["Brainstorm idea", "Breakdown idea", "Detail"] {
+                assert!(titles.iter().any(|t| t == title), "{structure:?} {title}");
+            }
+        }
+    }
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
     fn finished_ai_does_not_overwrite_an_uncommitted_inspector_draft() {
         use crate::doc::{InspectorEdit, InspectorField};
         for field in [InspectorField::Notes, InspectorField::Hyperlink] {

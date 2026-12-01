@@ -1438,4 +1438,27 @@ mod tests {
             assert!(crate::i18n::has_translations(key), "{key}");
         }
     }
+
+    #[test]
+    fn sankey_sheets_accept_labels_but_no_new_flows() {
+        let (mut doc, card, shape, _) = board();
+        doc.edit_sheet("sankey", |s| {
+            s.sankey = Some(thinoda_core::sankey::SankeySettings::default());
+            Ok(())
+        })
+        .unwrap();
+        let before = doc.sheet().sankey.clone();
+        let grow = build(doc.sheet(), &sel(&[card], &[shape]), AiCommand::Brainstorm).unwrap();
+        assert!(!grow.policy.ops.contains(&OpKind::AddConnector));
+        let req = build(doc.sheet(), &sel(&[card], &[]), AiCommand::Rewrite).unwrap();
+        let reply = format!(
+            r#"{{"version":1,"ops":[{{"op":"set_text","target":"{}","text":"Renamed"}}]}}"#,
+            handle_of(&req, Ref::Topic(card))
+        );
+        let proposal = parse_proposal(&reply, &req.policy).unwrap();
+        doc.edit_sheet("ai", |s| apply(s, &req, &proposal, &[true]).map(|_| ()))
+            .unwrap();
+        assert_eq!(doc.sheet().topic(card).unwrap().title, "Renamed");
+        assert_eq!(doc.sheet().sankey, before);
+    }
 }
