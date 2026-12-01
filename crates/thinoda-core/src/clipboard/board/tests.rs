@@ -37,7 +37,9 @@ fn smart_object_clipboard_copies_table_and_remaps_all_stable_ids() {
         view: SmartViewRef {
             package: "thinoda.smart".into(),
             definition: "chart.column".into(),
-            definition_hash: "a".repeat(64),
+            definition_hash: crate::smart_view::builtin_smart_view("thinoda.smart", "chart.column")
+                .unwrap()
+                .content_hash(),
             package_resource: None,
         },
         edit_revision: 0,
@@ -47,6 +49,18 @@ fn smart_object_clipboard_copies_table_and_remaps_all_stable_ids() {
         series_orientation: Default::default(),
     });
     let object_id = source.add_smart_object(object, table).unwrap();
+    assert!(
+        source
+            .canvas
+            .object(object_id)
+            .unwrap()
+            .smart
+            .as_ref()
+            .unwrap()
+            .view
+            .package_resource
+            .is_some()
+    );
     let initial_revision = source.smart_object_revision(object_id).unwrap();
     let unchanged = source.clone();
     assert!(
@@ -110,6 +124,14 @@ fn smart_object_clipboard_copies_table_and_remaps_all_stable_ids() {
     let result = paste_board_selection(&mut destination, &decoded, Vec2::ZERO).unwrap();
     let pasted = destination.canvas.object(result.objects[0]).unwrap();
     let smart = pasted.smart.as_ref().unwrap();
+    assert!(smart.view.package_resource.is_some());
+    assert_eq!(
+        crate::smart_view::resolve_smart_view_definition(&smart.view, &destination.resources)
+            .unwrap()
+            .unwrap()
+            .content_hash(),
+        smart.view.definition_hash
+    );
     let pasted_table_id = smart.table;
     let pasted_table = match destination.data_tables.get(&pasted_table_id).unwrap() {
         crate::data_table::DataTableRecord::Typed(table) => table,

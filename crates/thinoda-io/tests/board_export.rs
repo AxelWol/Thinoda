@@ -2744,7 +2744,12 @@ fn smart_objects_require_native_v57_and_round_trip_with_their_tables() {
         view: SmartViewRef {
             package: "thinoda.smart".into(),
             definition: "chart.column".into(),
-            definition_hash: "a".repeat(64),
+            definition_hash: thinoda_core::smart_view::builtin_smart_view(
+                "thinoda.smart",
+                "chart.column",
+            )
+            .unwrap()
+            .content_hash(),
             package_resource: None,
         },
         edit_revision: 0,
@@ -2760,7 +2765,19 @@ fn smart_objects_require_native_v57_and_round_trip_with_their_tables() {
     assert_eq!(required_native_version(&book), 57);
     let native = export(&book, Format::Thinoda);
     assert_eq!(manifest_version(&native), 57);
-    assert_eq!(import_bytes(Format::Thinoda, &native).unwrap(), book);
+    let imported = import_bytes(Format::Thinoda, &native).unwrap();
+    assert_eq!(imported, book);
+    let imported_object = imported.sheets[0].canvas.objects[0].smart.as_ref().unwrap();
+    assert_eq!(
+        thinoda_core::smart_view::resolve_smart_view_definition(
+            &imported_object.view,
+            &imported.sheets[0].resources,
+        )
+        .unwrap()
+        .unwrap()
+        .content_hash(),
+        imported_object.view.definition_hash
+    );
 
     let content = serde_json::to_vec(&book).unwrap();
     let manifest = br#"{"format":"thinoda","version":56,"resources":[]}"#;

@@ -1127,7 +1127,7 @@ fn copy_prepared_board_selection(
         }
     }
 
-    let copied_objects: Vec<_> = sheet
+    let mut copied_objects: Vec<_> = sheet
         .canvas
         .objects
         .iter()
@@ -1169,6 +1169,26 @@ fn copy_prepared_board_selection(
                 .entries
                 .insert(id.to_owned(), resource.clone());
         }
+    }
+    for object in &mut copied_objects {
+        let Some(smart) = &mut object.smart else {
+            continue;
+        };
+        if smart.view.package_resource.is_some() {
+            continue;
+        }
+        let Some(definition) =
+            crate::smart_view::builtin_smart_view(&smart.view.package, &smart.view.definition)
+        else {
+            continue;
+        };
+        if definition.content_hash() != smart.view.definition_hash.to_ascii_lowercase() {
+            continue;
+        }
+        let bytes = serde_json::to_vec(definition).map_err(|error| error.to_string())?;
+        let resource =
+            crate::resources::Resource::new("smart-view.json", "application/json", bytes)?;
+        smart.view.package_resource = Some(fragment.resources.insert(resource)?);
     }
     let requires_detachment = copied_objects.iter().any(|object| {
         if let CanvasObjectKind::Connector(connector) = &object.kind {

@@ -3672,6 +3672,17 @@ impl Sheet {
                 stencil.set_embedded_package(std::sync::Arc::new(closure), reference);
             }
         }
+        if let Some(smart) = &mut object.smart
+            && smart.view.package_resource.is_none()
+            && let Some(definition) =
+                crate::smart_view::builtin_smart_view(&smart.view.package, &smart.view.definition)
+            && definition.content_hash() == smart.view.definition_hash.to_ascii_lowercase()
+        {
+            let bytes = serde_json::to_vec(definition).map_err(|error| error.to_string())?;
+            let resource =
+                crate::resources::Resource::new("smart-view.json", "application/json", bytes)?;
+            smart.view.package_resource = Some(resources.insert(resource)?);
+        }
         if !object.rotation.is_finite() {
             return Err("rotation must be finite".into());
         }
