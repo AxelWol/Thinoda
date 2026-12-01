@@ -1,3 +1,5 @@
+_Last updated: 2026-12-01 10:31:42 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+
 # Apple platforms feasibility contract — issues #178 (iOS) and #179 (iPadOS)
 
 Status: **feasibility, concept and phased plan only.** No application code,
