@@ -810,6 +810,22 @@ mod tests {
     }
 
     #[test]
+    fn sticky_card_title_markup_uses_the_label_profile() {
+        let mut sheet = Sheet::new("Markup", "Root");
+        let card = sheet.add_floating("Card", crate::geometry::Vec2::new(0.0, 0.0));
+        let topic = sheet.topics.get_mut(&card).unwrap();
+        topic.card = Some(crate::board::Card::new(
+            crate::board::CardKind::Sticky,
+            crate::geometry::Vec2::new(120.0, 80.0),
+        ));
+        topic.title_syntax = Some(crate::markup::MarkupSyntax::gfm(
+            crate::markup::MarkupProfile::Label,
+        ));
+
+        assert!(sheet.validate().is_ok());
+    }
+
+    #[test]
     fn socio_technical_sheet_clipboard_is_versioned_and_lossless() {
         let mut sheet = Sheet::new("Workflow", "Root");
         let mut model = crate::semantic::SemanticModel::default();

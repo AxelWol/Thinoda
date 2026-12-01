@@ -1681,9 +1681,19 @@ impl Sheet {
                 syntax
                     .validate()
                     .map_err(|error| format!("topic {id}: {error}"))?;
-                if syntax.profile != crate::markup::MarkupProfile::Inline {
+                let expected_profile = if t.card.is_some_and(|card| {
+                    matches!(
+                        card.kind,
+                        crate::board::CardKind::Sticky | crate::board::CardKind::Text
+                    )
+                }) {
+                    crate::markup::MarkupProfile::Label
+                } else {
+                    crate::markup::MarkupProfile::Inline
+                };
+                if syntax.profile != expected_profile {
                     return Err(format!(
-                        "topic {id} title markup must use the inline profile"
+                        "topic {id} title markup must use the {expected_profile:?} profile"
                     ));
                 }
                 if !t.inline_text.is_empty() {
