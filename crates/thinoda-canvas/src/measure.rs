@@ -67,3 +67,32 @@ impl TextMeasure for EguiMeasure {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use thinoda_core::{ApproxMeasure, MarkupProfile, markup};
+
+    #[test]
+    fn canvas_and_approx_export_shaping_share_retained_line_breaks() {
+        let doc = markup::parse("[a](https://example.test)", MarkupProfile::Inline);
+        let ctx = Context::default();
+        let mut canvas = None;
+        let mut export = None;
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            canvas = Some(doc.shape(&EguiMeasure::new(ui.ctx()), 14.0, 500.0));
+            export = Some(doc.shape(&ApproxMeasure, 14.0, 500.0));
+        });
+        output.textures_delta.clear();
+        let canvas = canvas.unwrap();
+        let export = export.unwrap();
+
+        assert_eq!(canvas.lines.len(), export.lines.len());
+        assert_eq!(canvas.lines.len(), 1);
+        assert!(canvas.lines[0].baseline > 0.0);
+        assert!(export.lines[0].baseline > 0.0);
+        assert_eq!(canvas.links.len(), 1);
+        assert_eq!(export.links.len(), 1);
+        assert_eq!(canvas.links[0].destination, export.links[0].destination);
+    }
+}

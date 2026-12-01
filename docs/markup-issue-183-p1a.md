@@ -79,3 +79,16 @@ rejects unknown elements, attributes, DTDs and custom entities, and applies
 pre-allocation limits. A conflicting TeX annotation loses to presentation
 MathML and is reported. The parser/layout path is covered by core tests; it is
 not yet connected to a canvas or export painter.
+
+## P3 implementation status
+
+The core now exposes a retained run shaper with line baselines and link hit
+rectangles. The canvas has a test-only painter proving it consumes positioned
+runs without a second wrap pass, and the SVG/PDF export text backend shapes
+arbitrary markup runs through its font database rather than requiring a
+precomputed string key. Canvas-vs-approximate-export and font-database export
+fixtures pass for a single-line link case. Mixed-style wrapping parity,
+map-layout integration, math-glyph painting, overflow behavior, and the plan's
+4%/2 pt tolerances have not been established; P3 is therefore partial, not
+accepted. The small test fixture must not be read as proof of parity for wrapped
+documents.

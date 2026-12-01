@@ -184,6 +184,56 @@ pub(crate) fn paint(
     }
 }
 
+/// Paints a retained core markup layout without asking egui to wrap it again.
+#[cfg(test)]
+pub(crate) fn paint_markup_layout(
+    painter: &Painter,
+    layout: &thinoda_core::MarkupLayout,
+    origin: Pos2,
+    font_size: f32,
+    color: Color32,
+    zoom: f32,
+) {
+    for line in &layout.lines {
+        for run in &line.runs {
+            let font_family = if run.style.code {
+                egui::FontFamily::Monospace
+            } else {
+                egui::FontFamily::Proportional
+            };
+            let mut job = LayoutJob::default();
+            job.append(
+                &run.text,
+                0.0,
+                TextFormat {
+                    font_id: FontId::new(
+                        crate::measure::render_font_size(font_size * zoom),
+                        font_family,
+                    ),
+                    color,
+                    italics: run.style.emphasis,
+                    strikethrough: if run.style.strike {
+                        Stroke::new((font_size * zoom / 14.0).max(0.6), color)
+                    } else {
+                        Stroke::NONE
+                    },
+                    ..Default::default()
+                },
+            );
+            let galley = painter.layout_job(job);
+            let position = origin + vec2(run.x, run.y) * zoom;
+            if run.style.strong {
+                painter.add(TextShape::new(
+                    position + vec2(0.45 * zoom, 0.0),
+                    galley.clone(),
+                    color,
+                ));
+            }
+            painter.add(TextShape::new(position, galley, color));
+        }
+    }
+}
+
 pub(crate) fn paint_connector(
     painter: &Painter,
     layout: &LabelLayout,
@@ -306,6 +356,34 @@ mod tests {
             };
             assert!((expected.0 - expected.1).abs() < 0.01, "{align:?}");
         }
+    }
+
+    #[test]
+    fn markup_painter_consumes_positioned_runs_without_rewrapping() {
+        let doc = thinoda_core::markup::parse(
+            "**A** [link](https://example.test)",
+            thinoda_core::MarkupProfile::Inline,
+        );
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            let measure = crate::measure::EguiMeasure::new(ctx);
+            let layout = doc.shape(&measure, 14.0, 300.0);
+            paint_markup_layout(
+                &ctx.layer_painter(egui::LayerId::background()),
+                &layout,
+                Pos2::ZERO,
+                14.0,
+                Color32::BLACK,
+                1.0,
+            );
+        });
+        assert!(
+            output
+                .shapes
+                .iter()
+                .any(|shape| { matches!(shape.shape, egui::Shape::Text(_)) })
+        );
+        output.textures_delta.clear();
     }
 
     #[test]

@@ -105,6 +105,24 @@ impl MarkupDoc {
     pub fn search_text(&self) -> String {
         self.visible_text()
     }
+
+    pub fn shape(
+        &self,
+        measure: &dyn crate::layout::TextMeasure,
+        font_size: f32,
+        max_width: f32,
+    ) -> crate::layout::MarkupLayout {
+        let runs: Vec<_> = self
+            .runs
+            .iter()
+            .map(|run| crate::layout::MarkupShapeRun {
+                text: run.text.clone(),
+                style: run.style,
+                link: run.safe_link.clone(),
+            })
+            .collect();
+        crate::layout::shape_markup_runs(measure, &runs, font_size, max_width)
+    }
 }
 
 #[derive(Debug, Clone)]

@@ -65,6 +65,7 @@ impl Key {
 pub(super) struct ExportText {
     blocks: HashMap<Key, Block>,
     topics: HashMap<TopicId, Key>,
+    fontdb: Arc<Database>,
 }
 
 impl ExportText {
@@ -72,6 +73,7 @@ impl ExportText {
         let mut result = Self {
             blocks: HashMap::new(),
             topics: HashMap::new(),
+            fontdb: fontdb.clone(),
         };
         let options = usvg::Options {
             fontdb,
@@ -148,6 +150,27 @@ impl TextMeasure for ExportText {
         family: Option<&str>,
     ) -> Vec2 {
         self.blocks[&Key::new(text, size, bold, width, family)].size
+    }
+
+    fn measure_markup_run(
+        &self,
+        text: &str,
+        size: f32,
+        style: thinoda_core::MarkupTextStyle,
+        width: f32,
+    ) -> Vec2 {
+        let family = if style.code {
+            "monospace"
+        } else {
+            DEFAULT_FAMILY
+        };
+        let options = usvg::Options {
+            fontdb: self.fontdb.clone(),
+            ..Default::default()
+        };
+        wrap(text, size, style.strong, width, family, &options)
+            .map(|block| block.size)
+            .unwrap_or_else(|_| ApproxMeasure.measure(text, size, style.strong, width))
     }
 }
 
@@ -235,4 +258,21 @@ fn wrap(
         lines,
         line_height,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use thinoda_core::{MarkupProfile, markup};
+
+    #[test]
+    fn export_text_shapes_markup_runs_with_font_database_metrics() {
+        let sheet = Sheet::new("Export", "Root");
+        let export = ExportText::new(&sheet, false, crate::fonts::database()).unwrap();
+        let doc = markup::parse("[x](https://example.test)", MarkupProfile::Inline);
+        let layout = doc.shape(&export, 14.0, 420.0);
+        assert_eq!(layout.lines.len(), 1);
+        assert_eq!(layout.links.len(), 1);
+        assert!(layout.size.x > 0.0 && layout.size.y > 0.0);
+    }
 }

@@ -67,7 +67,14 @@ pub use board_layers::{BoardLayer, BoardLayerId};
 pub use document::Document;
 pub use edit::{EditError, EditResult};
 pub use geometry::{Color, Rect, Vec2};
-pub use layout::{ApproxMeasure, Layout, TextMeasure, TopicLayout, layout_sheet};
+pub use layout::{
+    ApproxMeasure, Layout, LinkHitRect, MarkupLayout, MarkupLine, MarkupShapeRun,
+    PositionedMarkupRun, TextMeasure, TopicLayout, layout_sheet, shape_markup_runs,
+};
+pub use markup::{
+    DiagnosticKind as MarkupDiagnosticKind, MarkupDiagnostic, MarkupDoc, MarkupProfile, MarkupRun,
+    MarkupSyntax, MarkupTextStyle,
+};
 pub use model::{
     AttachChildError, Boundary, BoundaryId, BranchSide, ChildRange, LineShape,
     MAX_PRESENTATION_COORDINATE, MAX_PRESENTATION_NAME_BYTES, MAX_PRESENTATION_SLIDES,
