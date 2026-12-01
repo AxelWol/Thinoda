@@ -1,3 +1,5 @@
+_Last updated: 2026-12-01 13:24:16 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+
 # Apple iOS P1 feasibility spike
 
 P1 is **in progress**. This is native iOS compile scaffolding, not a developer
