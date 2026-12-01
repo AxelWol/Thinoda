@@ -5330,7 +5330,10 @@ impl ThinodaApp {
                             entries,
                         })
                     }
-                    CtxEntry::Caption(_) | CtxEntry::Separator | CtxEntry::CardText => None,
+                    CtxEntry::Caption(_)
+                    | CtxEntry::Separator
+                    | CtxEntry::CardText
+                    | CtxEntry::MarkupToggle { .. } => None,
                 })
                 .collect()
         }
@@ -5406,7 +5409,17 @@ impl ThinodaApp {
                             picked = Some(Cmd::FindReplace);
                             ui.close();
                         }
-                        self.context_entries(ui, &entries, &mut picked, &mut card_text);
+                        let mut toggle_markup = false;
+                        self.context_entries(
+                            ui,
+                            &entries,
+                            &mut picked,
+                            &mut card_text,
+                            &mut toggle_markup,
+                        );
+                        if toggle_markup {
+                            self.toggle_selected_markup();
+                        }
                     });
                 });
             }
@@ -6306,11 +6319,120 @@ impl ThinodaApp {
         }
     }
 
+    pub(crate) fn markup_toggle_available(&self) -> bool {
+        let Some(doc) = self.doc() else {
+            return false;
+        };
+        if !doc.view.board_selection.is_empty() {
+            return doc.view.board_selection.iter().all(|id| {
+                doc.doc.sheet().canvas.object(*id).is_some_and(|object| {
+                    object.label_rich_text.is_none()
+                        && !doc
+                            .doc
+                            .sheet()
+                            .is_board_member_locked(thinoda_core::board::BoardMember::Object(*id))
+                })
+            });
+        }
+        !doc.view.selection.is_empty()
+            && doc.view.selection.iter().all(|id| {
+                doc.doc
+                    .sheet()
+                    .topic(*id)
+                    .is_some_and(|topic| topic.inline_text.is_empty())
+            })
+    }
+
+    pub(crate) fn selected_markup_enabled(&self) -> bool {
+        let Some(doc) = self.doc() else {
+            return false;
+        };
+        if !doc.view.board_selection.is_empty() {
+            return doc.view.board_selection.iter().all(|id| {
+                doc.doc
+                    .sheet()
+                    .canvas
+                    .object(*id)
+                    .is_some_and(|object| object.label_syntax.is_some())
+            });
+        }
+        !doc.view.selection.is_empty()
+            && doc.view.selection.iter().all(|id| {
+                doc.doc
+                    .sheet()
+                    .topic(*id)
+                    .is_some_and(|topic| topic.title_syntax.is_some())
+            })
+    }
+
+    fn toggle_selected_markup(&mut self) {
+        let Some(doc) = self.doc_mut() else {
+            return;
+        };
+        let object_ids = doc.view.board_selection.clone();
+        let topic_ids = doc.view.selection.clone();
+        if object_ids.is_empty() && topic_ids.is_empty() {
+            return;
+        }
+        let use_markup = if !object_ids.is_empty() {
+            !object_ids.iter().all(|id| {
+                doc.doc
+                    .sheet()
+                    .canvas
+                    .object(*id)
+                    .is_some_and(|object| object.label_syntax.is_some())
+            })
+        } else {
+            !topic_ids.iter().all(|id| {
+                doc.doc
+                    .sheet()
+                    .topic(*id)
+                    .is_some_and(|topic| topic.title_syntax.is_some())
+            })
+        };
+        doc.view.commit_edit(&mut doc.doc);
+        let result = doc.doc.edit_sheet("Toggle markup syntax", |sheet| {
+            if !object_ids.is_empty() {
+                for id in object_ids {
+                    sheet
+                        .update_canvas_object(id, |object| {
+                            object.label_syntax = use_markup.then(|| {
+                                thinoda_core::markup::MarkupSyntax::gfm(
+                                    thinoda_core::markup::MarkupProfile::Label,
+                                )
+                            });
+                        })
+                        .map_err(thinoda_core::EditError::Invalid)?;
+                }
+            } else {
+                for id in topic_ids {
+                    if let Some(topic) = sheet.topic_mut(id) {
+                        let profile = if topic.card.is_some() {
+                            thinoda_core::markup::MarkupProfile::Label
+                        } else {
+                            thinoda_core::markup::MarkupProfile::Inline
+                        };
+                        topic.title_syntax =
+                            use_markup.then(|| thinoda_core::markup::MarkupSyntax::gfm(profile));
+                    }
+                }
+            }
+            Ok(())
+        });
+        if let Err(error) = result {
+            self.toasts.warning(error.to_string());
+        }
+    }
+
     fn context_menu(&mut self, ui: &mut Ui, cmd: &mut Option<Cmd>) {
         self.board_table_context_menu(ui);
         let (context, entries) = self.canvas_context_menu();
         let mut card_text = false;
-        self.context_entries(ui, &entries, cmd, &mut card_text);
+        let mut toggle_markup = false;
+        self.context_entries(ui, &entries, cmd, &mut card_text, &mut toggle_markup);
+        if toggle_markup {
+            self.toggle_selected_markup();
+        }
         let key = if card_text {
             Some(crate::menu_usage::card_text_key(context))
         } else {
@@ -6329,6 +6451,7 @@ impl ThinodaApp {
         entries: &[CtxEntry],
         cmd: &mut Option<Cmd>,
         card_text: &mut bool,
+        toggle_markup: &mut bool,
     ) {
         for entry in entries {
             match entry {
@@ -6349,7 +6472,7 @@ impl ThinodaApp {
                         None => text.to_owned(),
                     };
                     menu_button(ui, title, |ui| {
-                        self.context_entries(ui, entries, cmd, card_text);
+                        self.context_entries(ui, entries, cmd, card_text, toggle_markup);
                     })
                     .response
                     .accessible_name(text);
@@ -6377,6 +6500,16 @@ impl ThinodaApp {
                     };
                     if clicked {
                         *cmd = Some(command.clone());
+                        ui.close();
+                    }
+                }
+                CtxEntry::MarkupToggle { enabled, available } => {
+                    let mut value = *enabled;
+                    if ui
+                        .add_enabled(*available, egui::Checkbox::new(&mut value, t("Markdown")))
+                        .clicked()
+                    {
+                        *toggle_markup = true;
                         ui.close();
                     }
                 }
@@ -10519,6 +10652,81 @@ mod card_text_tests;
 #[cfg(test)]
 #[path = "selection_menu_tests.rs"]
 mod selection_menu_tests;
+
+#[cfg(test)]
+mod markup_toggle_tests {
+    use super::*;
+    use thinoda_core::{
+        CanvasObject, InlineText, MarkupProfile, Rect, ShapeKind, Sheet, Vec2, Workbook,
+    };
+
+    #[test]
+    fn topic_markup_toggle_is_opt_in_reversible_and_undoable() {
+        let mut app = ThinodaApp::headless();
+        app.new_doc(Workbook::default());
+        let root = app.doc().unwrap().doc.sheet().root;
+        app.doc_mut().unwrap().view.selection = vec![root];
+
+        assert!(app.markup_toggle_available());
+        assert!(!app.selected_markup_enabled());
+        app.toggle_selected_markup();
+        let topic = app.doc().unwrap().doc.sheet().topic(root).unwrap();
+        assert_eq!(
+            topic.title_syntax.as_ref().map(|syntax| syntax.profile),
+            Some(MarkupProfile::Inline)
+        );
+        assert_eq!(topic.title, "Central Topic");
+        assert!(app.doc().unwrap().doc.can_undo());
+
+        app.toggle_selected_markup();
+        assert!(
+            app.doc()
+                .unwrap()
+                .doc
+                .sheet()
+                .topic(root)
+                .unwrap()
+                .title_syntax
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn board_label_markup_toggle_uses_label_profile_and_respects_rich_text_exclusivity() {
+        let mut app = ThinodaApp::headless();
+        let mut sheet = Sheet::new("Board", "");
+        sheet.root_mode = thinoda_core::SheetRootMode::Hidden;
+        let mut object = CanvasObject::shape(
+            ShapeKind::Rectangle,
+            Rect::from_min_size(Vec2::ZERO, Vec2::new(120.0, 80.0)),
+        );
+        object.set_label("A **label**").unwrap();
+        let id = sheet.add_canvas_object(object).unwrap();
+        app.new_doc(Workbook::new(sheet));
+        app.doc_mut().unwrap().view.board_selection = vec![id];
+
+        assert!(app.markup_toggle_available());
+        app.toggle_selected_markup();
+        let object = app.doc().unwrap().doc.sheet().canvas.object(id).unwrap();
+        assert_eq!(
+            object.label_syntax.as_ref().map(|syntax| syntax.profile),
+            Some(MarkupProfile::Label)
+        );
+
+        app.toggle_selected_markup();
+        let mut rich = InlineText::default();
+        rich.update_range("A **label**", 0..11, |style| style.bold = Some(true))
+            .unwrap();
+        app.doc_mut()
+            .unwrap()
+            .doc
+            .update_canvas_object("Add rich text", id, |object| {
+                object.label_rich_text = Some(std::sync::Arc::new(rich));
+            })
+            .unwrap();
+        assert!(!app.markup_toggle_available());
+    }
+}
 
 #[cfg(test)]
 mod font_family_tests {

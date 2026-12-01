@@ -59,6 +59,11 @@ pub enum CtxEntry {
     Caption(&'static str),
     /// The rich-text toolbar for sticky and text cards (not a `Cmd`).
     CardText,
+    /// Opt-in source-markup switch for the currently selected text field(s).
+    MarkupToggle {
+        enabled: bool,
+        available: bool,
+    },
 }
 
 fn cmd(label: &'static str, command: Cmd) -> CtxEntry {
@@ -427,6 +432,13 @@ impl ThinodaApp {
         let mut first = Vec::new();
         if target.single {
             first.push(cmd("Topic style", Cmd::TopicStyle));
+        }
+        if (target.topics && !target.objects) || (target.objects && !target.topics) {
+            let available = self.markup_toggle_available();
+            first.push(CtxEntry::MarkupToggle {
+                enabled: self.selected_markup_enabled(),
+                available,
+            });
         }
         if self.card_text_target_available() {
             first.push(CtxEntry::CardText);

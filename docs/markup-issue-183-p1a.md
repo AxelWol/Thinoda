@@ -118,7 +118,11 @@ projection as a format loss. Topic and sheet clipboards continue to refuse
 markup because no new versions were assigned. Other non-native exporters refuse
 until their renderers support the retained markup layout.
 
-P4 remains partial. Additional connector labels and notes are not modeled;
-there is no UI enable/edit workflow or rendered map integration. The app must
-not expose markup editing until those paths are implemented and covered by the
-remaining P4 tests.
+P4 remains partial. A context-menu toggle now opts selected topic titles or
+board-object labels into their `inline`/`label` syntax profiles and back to
+literal plain text. The change is undoable, preserves the exact source, refuses
+the toggle for locked board objects and for fields using mutually exclusive
+inline formatting, and has focused app tests. This is only metadata control:
+there is not yet a source/preview editor, formatted production canvas painting,
+or complete field coverage. Additional connector labels and notes are not
+modeled, and unsupported export paths continue to refuse or disclose loss.
