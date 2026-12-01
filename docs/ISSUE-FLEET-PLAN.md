@@ -75,6 +75,31 @@ layout/export parity and native/web behavior. AI needs typed validated edits,
 preview/consent, bounded requests, cancellation, provider error handling,
 privacy boundaries and deterministic offline tests. AI output is untrusted.
 
+### Implementation status and approved decisions
+
+The concepts for #180, #183 and #184/#185 are merged into the integration
+branch. Implementation runs in each concept workspace's own branch; no other
+workspace implements the same issue:
+
+| Issue | Workspace branch | Approved decisions |
+|---|---|---|
+| #180 | `axelwol-improved-broccoli` | D1 no delete/move/style operations in v1; D2 no model geometry; D3 FIM read-only; D4 notes excluded from model context; D5 structured outputs optional per provider after a capability probe |
+| #183 | `axelwol-markup-concept-183` | Contract defaults; the draw.io `math=1` import warning in `drawio.rs` waits for owner approval |
+| #184/#185 | `axelwol-smart-objects-timeline-contracts` | Contract defaults U1–U7 until the owner overrides them |
+
+Serial version allocation, from the integration tree at native format 56 and
+board clipboard 45:
+
+| Owner | Native format | Board clipboard |
+|---|---|---|
+| #184/#185 Smart Objects | 57 | `THINODA-BOARD-CLIPBOARD-46` |
+| #183 markup (if needed) | 58 | `THINODA-BOARD-CLIPBOARD-47` |
+| #180 AI (if needed) | 59 | `THINODA-BOARD-CLIPBOARD-48` |
+
+Each workspace uses only its own pair and keeps reading every lower version. If
+branches merge in a different order than these numbers, the coordinator fixes
+the order at integration time and re-runs the round-trip tests.
+
 ## Phase 3: Smart Objects, then Timeline
 
 Implement #184's bounded data schema, validation, versioned native/clipboard/
