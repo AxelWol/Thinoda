@@ -56,6 +56,11 @@ pub(crate) fn native_import(bytes: &[u8]) -> Result<Workbook, IoError> {
             crate::native_resources::validate_directory(&z, bytes)?;
         }
         let mut book: Workbook = serde_json::from_slice(&zip_entry(&mut z, "content.json")?)?;
+        if version < 58 && book.has_text_markup() {
+            return Err(IoError::NewerVersion(
+                "markup syntax metadata requires native format version 58".into(),
+            ));
+        }
         if version < 36 && book.has_semantic_model() {
             return Err(IoError::NewerVersion(
                 "socio-technical data requires native format version 36".into(),
@@ -344,6 +349,11 @@ pub(crate) fn native_import(bytes: &[u8]) -> Result<Workbook, IoError> {
         Ok(book)
     } else {
         let book: Workbook = serde_json::from_slice(bytes)?;
+        if book.has_text_markup() {
+            return Err(IoError::NewerVersion(
+                "markup syntax metadata requires native format version 58".into(),
+            ));
+        }
         if book.has_drawio_group_source_ids() {
             return Err(IoError::NewerVersion(
                 "draw.io group source IDs require native format version 56".into(),

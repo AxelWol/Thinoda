@@ -92,3 +92,22 @@ map-layout integration, math-glyph painting, overflow behavior, and the plan's
 4%/2 pt tolerances have not been established; P3 is therefore partial, not
 accepted. The small test fixture must not be read as proof of parity for wrapped
 documents.
+
+## P4 persistence status
+
+The source-first model now has optional syntax-only metadata on topic titles and
+primary board-object labels. Validation checks the supported profile and
+prevents combining markup with the mutually exclusive inline-formatting
+metadata. Plain source mutators preserve syntax metadata; explicit rich-text
+setters clear it. Native serialization selects format 58 and rejects markup
+metadata in older native archives. Internal board clipboard payloads use the
+assigned version 47; sheet and topic clipboard paths refuse markup rather than
+silently dropping metadata. Non-native IO exports are also refused until their
+renderers can consume retained markup runs.
+
+P4 remains partial. Additional connector labels and notes are not modeled;
+there is no UI enable/edit workflow or rendered map integration. Recovery,
+XMind-private snapshots, and any clipboard envelope needing a new version are
+not changed because no version numbers were assigned for them. The application
+must not expose markup editing until those persistence/version paths are
+resolved and the remaining format-specific behavior is implemented.

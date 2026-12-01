@@ -64,6 +64,7 @@ const RICH_LABELS_BOARD_PREFIX: &str = "THINODA-BOARD-CLIPBOARD-42\n";
 const RICH_CONNECTOR_LABELS_BOARD_PREFIX: &str = "THINODA-BOARD-CLIPBOARD-43\n";
 const RICH_EXTRA_CONNECTOR_LABELS_BOARD_PREFIX: &str = "THINODA-BOARD-CLIPBOARD-44\n";
 const CARD_BASELINE_BOARD_PREFIX: &str = "THINODA-BOARD-CLIPBOARD-45\n";
+const MARKUP_BOARD_PREFIX: &str = "THINODA-BOARD-CLIPBOARD-47\n";
 /// Maximum size of the serialized internal board payload, including its prefix.
 pub const MAX_BOARD_CLIPBOARD_BYTES: usize = 16 * 1024 * 1024;
 const MAX_BOARD_CLIPBOARD_TOPICS: usize = MAX_CANVAS_OBJECTS;
@@ -82,7 +83,9 @@ pub struct BoardClipboardPayload {
 
 impl BoardClipboardPayload {
     fn prefix(&self) -> &'static str {
-        if self.fragment.has_card_baseline_overrides() {
+        if self.fragment.has_text_markup() {
+            MARKUP_BOARD_PREFIX
+        } else if self.fragment.has_card_baseline_overrides() {
             CARD_BASELINE_BOARD_PREFIX
         } else if self.fragment.has_rich_extra_connector_labels() {
             RICH_EXTRA_CONNECTOR_LABELS_BOARD_PREFIX
@@ -380,9 +383,14 @@ pub fn decode_board_payload(text: &str) -> Result<BoardClipboardPayload, String>
         return Err("board clipboard payload exceeds 16 MiB".into());
     }
     let (version, json) = text
-        .strip_prefix(CARD_BASELINE_BOARD_PREFIX)
-        .or_else(|| text.strip_prefix("THINODA-BOARD-CLIPBOARD-45\r\n"))
-        .map(|json| (45, json))
+        .strip_prefix(MARKUP_BOARD_PREFIX)
+        .or_else(|| text.strip_prefix("THINODA-BOARD-CLIPBOARD-47\r\n"))
+        .map(|json| (47, json))
+        .or_else(|| {
+            text.strip_prefix(CARD_BASELINE_BOARD_PREFIX)
+                .or_else(|| text.strip_prefix("THINODA-BOARD-CLIPBOARD-45\r\n"))
+                .map(|json| (45, json))
+        })
         .or_else(|| {
             text.strip_prefix(RICH_EXTRA_CONNECTOR_LABELS_BOARD_PREFIX)
                 .or_else(|| text.strip_prefix("THINODA-BOARD-CLIPBOARD-44\r\n"))
@@ -607,6 +615,9 @@ pub fn decode_board_payload(text: &str) -> Result<BoardClipboardPayload, String>
         .ok_or("clipboard does not contain a supported Thinoda board selection")?;
     let mut payload: BoardClipboardPayload =
         serde_json::from_str(json).map_err(|error| error.to_string())?;
+    if version < 47 && payload.fragment.has_text_markup() {
+        return Err("markup syntax requires board clipboard version 47".into());
+    }
     if version < 45 && payload.fragment.has_card_baseline_overrides() {
         return Err("card baseline overrides require board clipboard version 45".into());
     }

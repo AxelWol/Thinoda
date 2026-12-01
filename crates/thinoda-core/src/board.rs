@@ -450,6 +450,13 @@ impl CanvasLayer {
             .any(|object| object.label_rich_text.is_some())
     }
 
+    /// Whether a board object label carries syntax metadata.
+    pub fn has_text_markup(&self) -> bool {
+        self.objects
+            .iter()
+            .any(|object| object.label_syntax.is_some())
+    }
+
     /// Whether a connector has inline formatting on its primary label.
     pub fn has_rich_connector_labels(&self) -> bool {
         self.objects
@@ -773,6 +780,9 @@ pub struct CanvasObject {
     /// Inline formatting in the shape or primary connector label, indexed by Unicode scalars.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label_rich_text: Option<std::sync::Arc<crate::rich_text::InlineText>>,
+    /// Optional syntax metadata; the object label remains the single source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_syntax: Option<crate::markup::MarkupSyntax>,
 }
 
 fn is_zero(v: &f32) -> bool {
@@ -801,6 +811,7 @@ impl CanvasObject {
             layer: None,
             label_style: None,
             label_rich_text: None,
+            label_syntax: None,
         }
     }
 
@@ -892,6 +903,7 @@ impl CanvasObject {
         self.label_rich_text = rich
             .filter(|rich| !rich.is_empty())
             .map(std::sync::Arc::new);
+        self.label_syntax = None;
         Ok(())
     }
 
@@ -2672,6 +2684,24 @@ pub fn validate_object(object: &CanvasObject) -> Result<(), String> {
         }
         rich.validate(object.label())
             .map_err(|error| format!("canvas object {id}: {error}"))?;
+        if object.label_syntax.is_some() {
+            return Err(format!(
+                "canvas object {id} cannot combine markup syntax with inline label formatting"
+            ));
+        }
+    }
+    if let Some(syntax) = &object.label_syntax {
+        syntax
+            .validate()
+            .map_err(|error| format!("canvas object {id}: {error}"))?;
+        if syntax.profile != crate::markup::MarkupProfile::Label {
+            return Err(format!(
+                "canvas object {id} label markup must use the label profile"
+            ));
+        }
+        if matches!(object.kind, CanvasObjectKind::Ink(_)) {
+            return Err(format!("canvas object {id} has markup syntax but no label"));
+        }
     }
     if let Some(rounding) = object.rounding
         && (!matches!(

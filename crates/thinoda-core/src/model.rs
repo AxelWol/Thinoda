@@ -331,6 +331,9 @@ pub enum BranchSide {
 pub struct Topic {
     pub id: TopicId,
     pub title: String,
+    /// Optional syntax metadata; `title` remains the single persisted source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_syntax: Option<crate::markup::MarkupSyntax>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<TopicId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -397,6 +400,7 @@ impl Topic {
         Self {
             id,
             title: title.into(),
+            title_syntax: None,
             parent: None,
             children: Vec::new(),
             collapsed: false,
@@ -873,6 +877,18 @@ impl Sheet {
     /// Whether any object needs inline-label-aware persistence.
     pub fn has_rich_labels(&self) -> bool {
         self.canvas.has_rich_labels()
+    }
+
+    /// Whether a topic title or canvas label carries syntax metadata.
+    pub fn has_text_markup(&self) -> bool {
+        self.topics
+            .values()
+            .any(|topic| topic.title_syntax.is_some())
+            || self
+                .canvas
+                .objects
+                .iter()
+                .any(|object| object.label_syntax.is_some())
     }
 
     /// Whether any connector needs rich-connector-label-aware persistence.
@@ -1661,6 +1677,21 @@ impl Sheet {
             return Err("root has a parent".into());
         }
         for (id, t) in &self.topics {
+            if let Some(syntax) = &t.title_syntax {
+                syntax
+                    .validate()
+                    .map_err(|error| format!("topic {id}: {error}"))?;
+                if syntax.profile != crate::markup::MarkupProfile::Inline {
+                    return Err(format!(
+                        "topic {id} title markup must use the inline profile"
+                    ));
+                }
+                if !t.inline_text.is_empty() {
+                    return Err(format!(
+                        "topic {id} cannot combine markup syntax with inline text formatting"
+                    ));
+                }
+            }
             if let Some(source) = &t.drawio_source_id {
                 crate::drawio_passthrough::valid_id(source, "draw.io topic id")?;
                 if matches!(source.as_str(), "0" | "1") {
@@ -2667,6 +2698,11 @@ impl Workbook {
     /// Whether any sheet needs inline-card-text-aware persistence.
     pub fn has_inline_text(&self) -> bool {
         self.sheets.iter().any(Sheet::has_inline_text)
+    }
+
+    /// Whether a sheet contains syntax metadata for source-first markup.
+    pub fn has_text_markup(&self) -> bool {
+        self.sheets.iter().any(Sheet::has_text_markup)
     }
 
     /// Whether any sheet uses card baseline overrides.

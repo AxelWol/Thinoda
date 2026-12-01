@@ -1,5 +1,5 @@
 use super::{Entry, Manifest, hydrate};
-use crate::{Format, IoError, formats::archive, import_bytes};
+use crate::{ExportOptions, Format, IoError, formats::archive, import_bytes};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Cursor,
@@ -24,6 +24,42 @@ fn empty_book(sheets: usize) -> Workbook {
             .push(Sheet::new(format!("Sheet {index}"), "Root"));
     }
     book
+}
+
+#[test]
+fn markup_syntax_requires_native_format_58_and_round_trips() {
+    let mut book = empty_book(1);
+    let root = book.sheets[0].root;
+    book.sheets[0].topics.get_mut(&root).unwrap().title_syntax = Some(
+        thinoda_core::markup::MarkupSyntax::gfm(thinoda_core::markup::MarkupProfile::Inline),
+    );
+
+    assert_eq!(crate::required_native_version(&book), 58);
+    let encoded = crate::formats::native_export(&book).unwrap();
+    assert_eq!(crate::formats::native_import(&encoded).unwrap(), book);
+    assert!(
+        crate::export_bytes(&book, Format::Markdown, &ExportOptions::default())
+            .unwrap_err()
+            .to_string()
+            .contains("cannot yet preserve source-owned markup")
+    );
+
+    let content = serde_json::to_vec(&book).unwrap();
+    let old_manifest = serde_json::to_vec(&serde_json::json!({
+        "format": "thinoda",
+        "version": 57,
+        "resources": [],
+    }))
+    .unwrap();
+    let old = archive(&[
+        ("manifest.json", old_manifest.as_slice()),
+        ("content.json", content.as_slice()),
+    ])
+    .unwrap();
+    assert!(matches!(
+        crate::formats::native_import(&old),
+        Err(IoError::NewerVersion(message)) if message.contains("native format version 58")
+    ));
 }
 
 fn entry(sheet: usize, name: &str, bytes: &[u8]) -> Entry {

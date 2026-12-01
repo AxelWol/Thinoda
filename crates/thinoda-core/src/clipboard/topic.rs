@@ -28,6 +28,9 @@ pub const MAX_TOPIC_CLIPBOARD_DEPTH: usize = 256;
 /// The returned string, including the version prefix, is at most 16 MiB.
 pub fn encode_topic_payload(payload: &ClipboardPayload) -> Result<String, String> {
     validate_topic_count(payload)?;
+    if has_topic_markup(payload) {
+        return Err("topic clipboard cannot preserve markup syntax metadata".into());
+    }
     // Resource serialization base64-encodes each blob. Check their individual
     // lengths first, so that even this temporary allocation is bounded. Full
     // resource validation follows the bounded serialization below.
@@ -83,6 +86,9 @@ pub fn decode_topic_payload(text: &str) -> Result<ClipboardPayload, String> {
     if version < 2 && has_card_baseline_overrides(&payload) {
         return Err("card baseline overrides require topic clipboard version 2".into());
     }
+    if has_topic_markup(&payload) {
+        return Err("topic clipboard cannot preserve markup syntax metadata".into());
+    }
     validate_payload(&payload)?;
     Ok(payload)
 }
@@ -94,6 +100,14 @@ fn has_card_baseline_overrides(payload: &ClipboardPayload) -> bool {
             .iter()
             .any(|topic| topic.inline_text.has_baseline_overrides())
     })
+}
+
+fn has_topic_markup(payload: &ClipboardPayload) -> bool {
+    payload
+        .subtrees
+        .iter()
+        .flat_map(|subtree| &subtree.topics)
+        .any(|topic| topic.title_syntax.is_some())
 }
 
 pub(super) fn validate_for_paste(payload: &ClipboardPayload) -> Result<(), String> {

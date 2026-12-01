@@ -608,6 +608,7 @@ impl Sheet {
         rich.validate(title).map_err(EditError::Invalid)?;
         let topic = self.topic_mut(id).unwrap();
         topic.title = title.to_owned();
+        topic.title_syntax = None;
         topic.inline_text = rich;
         Ok(())
     }
