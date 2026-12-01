@@ -472,7 +472,7 @@ pub fn export_losses(book: &Workbook, format: Format, opts: &ExportOptions) -> V
             book.sheets.len().saturating_sub(1),
         );
     }
-    if format == Format::XMind {
+    if format == Format::XMind || crate::markup_exports_as_source(format) {
         push(
             ExportLoss::MarkupExportedAsSource,
             sheets

@@ -211,3 +211,22 @@ Cuts recorded for P5:
   unaffected.
 - No visual snapshot suite or manual consumer validation (Word/Outlook paste,
   PowerPoint rendering) was run.
+
+## P6 interchange status
+
+- XMind title policy (D7): XMind titles and markdown-v2 notes are written as
+  their exact source text, so XMind shows literal markup; a private Thinoda
+  snapshot keeps the syntax metadata so a Thinoda round trip restores it. The
+  export discloses `MarkupExportedAsSource` before writing.
+- Markdown, OPML, plain text, CSV, FreeMind, XMind Mark, MindManager (both
+  variants), TextBundle, Word and Excel no longer refuse markup. They emit the
+  exact source text after the shared loss preflight shows "Markup formatting
+  exported as literal source text"; the low-level app save path fails closed
+  without that consent.
+- Markdown import of title markup (D14) keeps the default: imported titles
+  stay plain text. No opt-in importer switch was added (cut; the default
+  behavior is the contract default).
+- draw.io (all variants) still refuses markup. The draw.io `math=1`
+  import/export work is pending owner approval and was not started.
+- FIM refuses markup, because it cannot carry provenance for the syntax
+  metadata.

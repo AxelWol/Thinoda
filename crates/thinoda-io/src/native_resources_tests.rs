@@ -37,12 +37,42 @@ fn markup_syntax_requires_native_format_58_and_round_trips() {
     assert_eq!(crate::required_native_version(&book), 58);
     let encoded = crate::formats::native_export(&book).unwrap();
     assert_eq!(crate::formats::native_import(&encoded).unwrap(), book);
+    // Text targets keep the exact source after loss consent (P6); draw.io
+    // stays refused pending its math policy.
+    book.sheets[0].topics.get_mut(&root).unwrap().title = "**Bold** & $x+y$".into();
+    for format in [
+        Format::Markdown,
+        Format::Opml,
+        Format::PlainText,
+        Format::Csv,
+        Format::FreeMind,
+    ] {
+        assert_eq!(
+            crate::export_losses(&book, format, &ExportOptions::default())
+                .into_iter()
+                .filter(|loss| matches!(loss, crate::ExportLoss::MarkupExportedAsSource(_)))
+                .collect::<Vec<_>>(),
+            vec![crate::ExportLoss::MarkupExportedAsSource(1)],
+            "{format:?}"
+        );
+        crate::export_bytes(&book, format, &ExportOptions::default())
+            .unwrap_or_else(|error| panic!("{format:?}: {error}"));
+    }
+    let markdown = String::from_utf8(
+        crate::export_bytes(&book, Format::Markdown, &ExportOptions::default()).unwrap(),
+    )
+    .unwrap();
     assert!(
-        crate::export_bytes(&book, Format::Markdown, &ExportOptions::default())
+        markdown.contains("Bold") && markdown.contains("x+y"),
+        "{markdown}"
+    );
+    assert!(
+        crate::export_bytes(&book, Format::DrawIo, &ExportOptions::default())
             .unwrap_err()
             .to_string()
             .contains("cannot yet preserve source-owned markup")
     );
+    book.sheets[0].topics.get_mut(&root).unwrap().title = "Root".into();
 
     let content = serde_json::to_vec(&book).unwrap();
     let old_manifest = serde_json::to_vec(&serde_json::json!({

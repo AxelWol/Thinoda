@@ -841,6 +841,7 @@ pub fn export_bytes_with_consent_and_visual_context(
     }
     if book.has_text_markup()
         && !matches!(format, Format::Thinoda | Format::XMind)
+        && !markup_exports_as_source(format)
         && !visual_markup_is_supported(book, format, opts)
     {
         return Err(IoError::Invalid(
@@ -1054,6 +1055,27 @@ fn exported_sheets<'a>(
         .enumerate()
         .filter(move |(index, _)| selected.is_none_or(|selected| selected == *index))
         .map(|(_, sheet)| sheet)
+}
+
+/// Text and office formats that carry markup titles and notes as their exact
+/// source text. Callers present `ExportLoss::MarkupExportedAsSource` for
+/// consent first. draw.io stays refused until its math policy is approved;
+/// FIM refuses because it cannot carry provenance for the syntax metadata.
+pub(crate) fn markup_exports_as_source(format: Format) -> bool {
+    matches!(
+        format,
+        Format::XMindMark
+            | Format::FreeMind
+            | Format::Opml
+            | Format::Markdown
+            | Format::PlainText
+            | Format::MindManager
+            | Format::MindManagerXml
+            | Format::TextBundle
+            | Format::Word
+            | Format::Excel
+            | Format::Csv
+    )
 }
 
 fn visual_markup_is_supported(book: &Workbook, format: Format, opts: &ExportOptions) -> bool {
