@@ -158,6 +158,18 @@ those system-owned controls. WinGet publishing remains paused.
   waypoints or markers. Layout is basic, without crossing minimization. The color
   legend is inspector-only; exports retain numeric labels. Physical touch/pen,
   high-DPI devices and external-viewer appearance still require exploratory QA.
+- **Smart Objects and Timelines (v1):** Insert > Smart Objects adds bounded,
+  editable chart and event-timeline views to a board. Each object owns a typed
+  table; use **Edit data** for spreadsheet-like cell edits, row/column changes,
+  role bindings, diagnostics and a live draft preview. Chart definitions are
+  versioned and pinned in the document; timeline events use the same table and
+  link rules. Apply commits one undoable edit, and native files retain the data.
+  SVG, raster, PDF and Office exports render a static view; hover details are
+  unavailable there and export preflight identifies omitted timeline details
+  and the captured local date for an enabled today marker. Thinoda's draw.io
+  extension and XMind private snapshot preserve Thinoda-specific semantics;
+  other editors may show only the visual shape projection. This is not a claim
+  of PowerPoint, Excel, draw.io or XMind feature fidelity.
 - **Live Pitch** presents saved slides and crops inside the app. Previous/Next
   buttons, arrows/Page Up/Page Down/Space, Home/End and First/Last buttons navigate;
   Escape or Exit Pitch closes only the player. Choose None, Fade, Slide, Push or

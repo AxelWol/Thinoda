@@ -24,6 +24,7 @@ module.exports = defineConfig({
         "partial-rectangle.browser.spec.ts",
         "recovery-legacy-lock.browser.spec.ts",
         "sankey.browser.spec.ts",
+        "smart-objects.browser.spec.ts",
         "startup.browser.spec.ts",
         "startup-service-worker.browser.spec.ts",
     ],
