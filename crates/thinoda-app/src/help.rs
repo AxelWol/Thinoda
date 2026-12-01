@@ -56,6 +56,8 @@ const PAGES: &[Page] = &[
             "Relationships connect topics. Boundaries group siblings; summaries attach a separate summary topic to a sibling range. Select their line or outline to edit or delete the object.",
             "Labels organize topics without changing their titles. Notes and hyperlinks are available in the sidebar. Ctrl+F searches; Ctrl+H opens replacement, with optional all-sheet scope.",
             "Formatting is stored as Markdown text; other views and exports may show markup.",
+            crate::markup_text::HELP_EDITING,
+            crate::markup_text::HELP_LIMITS,
             "Preview does not open links or load images.",
             "Copies Markdown text without formatting or link/image destinations. The saved note is unchanged.",
             "Note preview limit reached. The full source is preserved and editable.",

@@ -775,6 +775,24 @@ mod tests {
     }
 
     #[test]
+    fn plain_board_label_edits_keep_markup_syntax_but_rich_edits_clear_it() {
+        let mut object = crate::CanvasObject::shape(
+            crate::ShapeKind::Rectangle,
+            crate::Rect::from_min_size(crate::Vec2::ZERO, crate::Vec2::new(100.0, 60.0)),
+        );
+        object.label_syntax = Some(MarkupSyntax::gfm(MarkupProfile::Label));
+        object.set_label_with_rich_text("**a**", None).unwrap();
+        assert!(object.label_syntax.is_some());
+        let mut rich = crate::InlineText::default();
+        rich.update_range("plain", 0..5, |style| style.bold = Some(true))
+            .unwrap();
+        object
+            .set_label_with_rich_text("plain", Some(rich))
+            .unwrap();
+        assert!(object.label_syntax.is_none());
+    }
+
+    #[test]
     fn inline_text_conversion_maps_gfm_styles_and_reports_loss() {
         let text = "Bold and *raw* $5 - italic";
         let mut formatting = crate::InlineText::default();

@@ -5409,17 +5409,15 @@ impl ThinodaApp {
                             picked = Some(Cmd::FindReplace);
                             ui.close();
                         }
-                        let mut toggle_markup = false;
+                        let mut markup_action = None;
                         self.context_entries(
                             ui,
                             &entries,
                             &mut picked,
                             &mut card_text,
-                            &mut toggle_markup,
+                            &mut markup_action,
                         );
-                        if toggle_markup {
-                            self.toggle_selected_markup();
-                        }
+                        self.apply_markup_menu_action(markup_action);
                     });
                 });
             }
@@ -6424,15 +6422,128 @@ impl ThinodaApp {
         }
     }
 
+    fn apply_markup_menu_action(&mut self, action: Option<crate::context_menus::MarkupMenuAction>) {
+        match action {
+            Some(crate::context_menus::MarkupMenuAction::Toggle) => self.toggle_selected_markup(),
+            Some(crate::context_menus::MarkupMenuAction::ConvertFormatting) => {
+                self.convert_selected_formatting_to_markup();
+            }
+            None => {}
+        }
+    }
+
+    /// Whether every selected field carries rich formatting that the explicit
+    /// "Convert formatting to Markdown" command can rewrite as GFM source.
+    pub(crate) fn markup_conversion_available(&self) -> bool {
+        let Some(doc) = self.doc() else {
+            return false;
+        };
+        let sheet = doc.doc.sheet();
+        if !doc.view.board_selection.is_empty() {
+            return doc.view.board_selection.iter().all(|id| {
+                sheet.canvas.object(*id).is_some_and(|object| {
+                    object
+                        .label_rich_text
+                        .as_ref()
+                        .is_some_and(|rich| !rich.is_empty())
+                        && !sheet
+                            .is_board_member_locked(thinoda_core::board::BoardMember::Object(*id))
+                })
+            });
+        }
+        !doc.view.selection.is_empty()
+            && doc.view.selection.iter().all(|id| {
+                sheet
+                    .topic(*id)
+                    .is_some_and(|topic| !topic.inline_text.is_empty())
+            })
+    }
+
+    /// Rewrites rich bold/italic/strikethrough as GFM source, clears the rich
+    /// runs and enables markup in one undoable edit. Unrepresentable styling is
+    /// dropped only after the warning toast discloses it.
+    fn convert_selected_formatting_to_markup(&mut self) {
+        if !self.markup_conversion_available() {
+            return;
+        }
+        let Some(doc) = self.doc_mut() else {
+            return;
+        };
+        let object_ids = doc.view.board_selection.clone();
+        let topic_ids = doc.view.selection.clone();
+        doc.view.commit_edit(&mut doc.doc);
+        let mut lossy = false;
+        let result = doc
+            .doc
+            .edit_sheet("Convert formatting to Markdown", |sheet| {
+                if !object_ids.is_empty() {
+                    for id in object_ids {
+                        let mut failure = None;
+                        sheet
+                            .update_canvas_object(id, |object| {
+                                let Some(rich) = object.label_rich_text.clone() else {
+                                    return;
+                                };
+                                let (source, loss) = thinoda_core::markup::convert_inline_text(
+                                    object.label(),
+                                    &rich,
+                                );
+                                lossy |= loss;
+                                if let Err(error) = object.set_label_with_rich_text(&source, None) {
+                                    failure = Some(error);
+                                    return;
+                                }
+                                object.label_syntax =
+                                    Some(thinoda_core::markup::MarkupSyntax::gfm(
+                                        thinoda_core::markup::MarkupProfile::Label,
+                                    ));
+                            })
+                            .map_err(thinoda_core::EditError::Invalid)?;
+                        if let Some(error) = failure {
+                            return Err(thinoda_core::EditError::Invalid(error));
+                        }
+                    }
+                } else {
+                    for id in topic_ids {
+                        if let Some(topic) = sheet.topic_mut(id) {
+                            let formatting = std::mem::take(&mut topic.inline_text);
+                            let (source, loss) = thinoda_core::markup::convert_inline_text(
+                                &topic.title,
+                                &formatting,
+                            );
+                            lossy |= loss;
+                            topic.title = source;
+                            let profile = if topic.card.is_some() {
+                                thinoda_core::markup::MarkupProfile::Label
+                            } else {
+                                thinoda_core::markup::MarkupProfile::Inline
+                            };
+                            topic.title_syntax =
+                                Some(thinoda_core::markup::MarkupSyntax::gfm(profile));
+                        }
+                    }
+                }
+                Ok(())
+            });
+        match result {
+            Err(error) => {
+                self.toasts.warning(error.to_string());
+            }
+            Ok(_) if lossy => {
+                self.toasts
+                    .warning(t(crate::markup_text::CONVERT_LOSS).to_owned());
+            }
+            Ok(_) => {}
+        }
+    }
+
     fn context_menu(&mut self, ui: &mut Ui, cmd: &mut Option<Cmd>) {
         self.board_table_context_menu(ui);
         let (context, entries) = self.canvas_context_menu();
         let mut card_text = false;
-        let mut toggle_markup = false;
-        self.context_entries(ui, &entries, cmd, &mut card_text, &mut toggle_markup);
-        if toggle_markup {
-            self.toggle_selected_markup();
-        }
+        let mut markup_action = None;
+        self.context_entries(ui, &entries, cmd, &mut card_text, &mut markup_action);
+        self.apply_markup_menu_action(markup_action);
         let key = if card_text {
             Some(crate::menu_usage::card_text_key(context))
         } else {
@@ -6451,7 +6562,7 @@ impl ThinodaApp {
         entries: &[CtxEntry],
         cmd: &mut Option<Cmd>,
         card_text: &mut bool,
-        toggle_markup: &mut bool,
+        toggle_markup: &mut Option<crate::context_menus::MarkupMenuAction>,
     ) {
         for entry in entries {
             match entry {
@@ -6503,13 +6614,27 @@ impl ThinodaApp {
                         ui.close();
                     }
                 }
-                CtxEntry::MarkupToggle { enabled, available } => {
+                CtxEntry::MarkupToggle {
+                    enabled,
+                    available,
+                    convertible,
+                } => {
                     let mut value = *enabled;
                     if ui
                         .add_enabled(*available, egui::Checkbox::new(&mut value, t("Markdown")))
                         .clicked()
                     {
-                        *toggle_markup = true;
+                        *toggle_markup = Some(crate::context_menus::MarkupMenuAction::Toggle);
+                        ui.close();
+                    }
+                    if *convertible
+                        && ui
+                            .button(t(crate::markup_text::CONVERT))
+                            .on_hover_text(t(crate::markup_text::CONVERT_HINT))
+                            .clicked()
+                    {
+                        *toggle_markup =
+                            Some(crate::context_menus::MarkupMenuAction::ConvertFormatting);
                         ui.close();
                     }
                 }
@@ -10781,6 +10906,65 @@ mod markup_toggle_tests {
             })
             .unwrap();
         assert!(!app.markup_toggle_available());
+        assert!(app.markup_conversion_available());
+        app.convert_selected_formatting_to_markup();
+        let object = app.doc().unwrap().doc.sheet().canvas.object(id).unwrap();
+        assert_eq!(object.label(), r"**A \*\*label\*\***");
+        assert!(object.label_rich_text.is_none());
+        assert_eq!(
+            object.label_syntax.as_ref().map(|syntax| syntax.profile),
+            Some(MarkupProfile::Label)
+        );
+        assert!(app.toasts.is_empty());
+        assert!(app.doc_mut().unwrap().doc.undo());
+        let object = app.doc().unwrap().doc.sheet().canvas.object(id).unwrap();
+        assert_eq!(object.label(), "A **label**");
+        assert!(object.label_rich_text.is_some());
+        assert!(object.label_syntax.is_none());
+    }
+
+    #[test]
+    fn topic_formatting_conversion_is_one_undo_step_and_discloses_loss() {
+        let mut app = ThinodaApp::headless();
+        app.new_doc(Workbook::default());
+        let root = app.doc().unwrap().doc.sheet().root;
+        let mut rich = InlineText::default();
+        rich.update_range("Central Topic", 0..7, |style| style.italic = Some(true))
+            .unwrap();
+        rich.update_range("Central Topic", 8..13, |style| style.underline = Some(true))
+            .unwrap();
+        app.doc_mut()
+            .unwrap()
+            .doc
+            .edit_sheet("Format", |sheet| {
+                sheet.topic_mut(root).unwrap().inline_text = rich.clone();
+                Ok(())
+            })
+            .unwrap();
+        app.doc_mut().unwrap().view.selection = vec![root];
+        assert!(!app.markup_toggle_available());
+        assert!(app.markup_conversion_available());
+
+        app.convert_selected_formatting_to_markup();
+        let topic = app.doc().unwrap().doc.sheet().topic(root).unwrap();
+        assert_eq!(topic.title, "*Central* Topic");
+        assert!(topic.inline_text.is_empty());
+        assert_eq!(
+            topic.title_syntax.as_ref().map(|syntax| syntax.profile),
+            Some(MarkupProfile::Inline)
+        );
+        assert!(!app.toasts.is_empty(), "underline loss must be disclosed");
+
+        assert!(app.doc_mut().unwrap().doc.undo());
+        let topic = app.doc().unwrap().doc.sheet().topic(root).unwrap();
+        assert_eq!(topic.title, "Central Topic");
+        assert_eq!(topic.inline_text, rich);
+        assert!(topic.title_syntax.is_none());
+        assert!(app.doc_mut().unwrap().doc.redo());
+        assert_eq!(
+            app.doc().unwrap().doc.sheet().topic(root).unwrap().title,
+            "*Central* Topic"
+        );
     }
 }
 

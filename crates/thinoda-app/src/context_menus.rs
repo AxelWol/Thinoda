@@ -63,7 +63,16 @@ pub enum CtxEntry {
     MarkupToggle {
         enabled: bool,
         available: bool,
+        /// Selected text carries rich formatting that can become GFM source.
+        convertible: bool,
     },
+}
+
+/// Markup action picked from a context menu row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MarkupMenuAction {
+    Toggle,
+    ConvertFormatting,
 }
 
 fn cmd(label: &'static str, command: Cmd) -> CtxEntry {
@@ -440,6 +449,7 @@ impl ThinodaApp {
             first.push(CtxEntry::MarkupToggle {
                 enabled: self.selected_markup_enabled(),
                 available,
+                convertible: self.markup_conversion_available(),
             });
         }
         if self.card_text_target_available() {

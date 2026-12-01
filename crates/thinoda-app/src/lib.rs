@@ -36,6 +36,7 @@ mod labels;
 mod legal;
 mod legal_markdown;
 mod map_shot;
+mod markup_text;
 mod menu_usage;
 pub mod menus;
 pub mod native_menus;

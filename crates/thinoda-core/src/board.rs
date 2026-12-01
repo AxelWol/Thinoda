@@ -903,7 +903,11 @@ impl CanvasObject {
         self.label_rich_text = rich
             .filter(|rich| !rich.is_empty())
             .map(std::sync::Arc::new);
-        self.label_syntax = None;
+        // Rich formatting and source markup are mutually exclusive; a plain
+        // source edit keeps the opt-in syntax.
+        if self.label_rich_text.is_some() {
+            self.label_syntax = None;
+        }
         Ok(())
     }
 
