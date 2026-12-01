@@ -27,6 +27,7 @@ pub mod images;
 pub mod label_style;
 pub mod layout;
 pub mod markers;
+pub mod markup;
 pub mod model;
 pub mod navigation;
 pub mod notes;
