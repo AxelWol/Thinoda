@@ -155,7 +155,13 @@ fn context_actions_fit_short_localized_windows_without_losing_commands() {
                 reveal(&mut h, t(thinoda_app::ai::AiCommand::Summarize.label()));
                 for action in thinoda_app::ai::AiCommand::ALL
                     .into_iter()
-                    .filter(|action| *action != thinoda_app::ai::AiCommand::GenerateMap)
+                    .filter(|action| {
+                        !matches!(
+                            action,
+                            thinoda_app::ai::AiCommand::GenerateMap
+                                | thinoda_app::ai::AiCommand::GenerateDiagram
+                        )
+                    })
                 {
                     assert!(
                         menu_action(&h, t(action.label()))

@@ -17,6 +17,7 @@ struct Page {
 pub(crate) const BOARD_INK_GUIDE: &str = "Pen and Highlighter draw freehand. Adjust Ink color, Ink width and Opacity, or Eraser radius for erasing; settings are captured when each gesture begins.";
 pub(crate) const BOARD_TOOLS_GUIDE: &str = "Object eraser removes whole ink strokes; Pixel eraser removes parts of strokes. Lasso selects topics and objects. Image card opens a local PNG/JPEG picker.";
 pub(crate) const BOARD_DUPLICATION_GUIDE: &str = "On boards, Alt-drag or Alt+arrow duplicates movable items (Shift makes arrow steps larger). Ctrl+Alt+Left/Right rotates by 1° (Shift: 15°); use Command+Option on macOS. Locked items and groups cannot be duplicated by these gestures.";
+pub(crate) const BOARD_MATRIX_GUIDE: &str = "Edit > Arrange > Distribute as Matrix places two or more selected floating topics, cards, shapes or groups in a grid. Rows First keeps vertical order, Columns First keeps horizontal order and Auto makes a near-square grid. Move an item and distribute again to reassign it; locked items stay in place.";
 pub(crate) const BOARD_TOOLBAR_FALLBACK_GUIDE: &str =
     "If the selected-topic toolbar cannot fit, use the main menu or the topic's context menu.";
 
@@ -40,6 +41,7 @@ const PAGES: &[Page] = &[
             BOARD_TOOLS_GUIDE,
             BOARD_DUPLICATION_GUIDE,
             "Select a table cell to show its table handles: + inserts a row below or a column to the right, the row and column handles resize by dragging or with the arrow keys, and × deletes the cell's row or column. Tab moves between the handles. A table keeps at least one row and one column, locked tables show no handles, and Undo reverses each change.",
+            BOARD_MATRIX_GUIDE,
             "Board > Hide central topic moves any central-topic content to a floating topic. Board > Show central topic shows the central topic again; floating topics stay separate. FIM sheets always show a central topic.",
             "Select a topic. Tab adds a child; Enter adds a sibling. Space or F2 edits its title. Escape cancels an edit or clears selection.",
             "Use the Style sidebar for topic appearance and the Map sidebar for layout and theme. Select a topic to see its current properties.",
@@ -129,6 +131,7 @@ const PAGES: &[Page] = &[
         paragraphs: &[
             "Settings controls system/light/dark appearance, language, scaling and editor preferences. Installed fonts are local to each machine; companion devices may need the same fonts.",
             "AI commands require a configured provider and may send selected topic content to that provider. Review provider settings and do not submit confidential content without permission.",
+            "AI on boards works on selected cards, shapes, connectors, containers and table cells. Only visible text, shape kinds and structure are sent; notes and attachments stay local. Every change is listed for review and applied only when you confirm; one Undo reverts it. FIM sheets are read-only for AI: Explain and Summarize show an answer without changing the document. Generate Diagram adds a new board sheet from your description, laid out by Thinoda.",
             "AI > AI settings opens provider settings. Ollama uses its own chat and embedding models. CLI providers use their own login and separate API embeddings; browsers cannot run CLIs. Unconfigured AI actions and Copilot generation are disabled.",
             "Send Feedback opens the public GitHub issue chooser in your browser. It does not upload maps, settings or logs. Review anything you include before submitting an issue.",
             "Project News opens the repository commit history, not an automatic updater. Signing, native platform installation checks and additional cloud services remain under development.",

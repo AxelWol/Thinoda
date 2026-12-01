@@ -319,7 +319,7 @@ async fn request(
     .await?;
     let status = response.status();
     let mut body = Vec::new();
-    read_web_body(response, &shared, |chunk| {
+    read_web_body(response, &shared, MAX_RESPONSE_BYTES, |chunk| {
         append(&mut body, chunk)?;
         Ok(false)
     })

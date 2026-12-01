@@ -1,4 +1,4 @@
-_Last updated: 2026-11-21 13:21:20 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-01 12:30:59 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 <p align="center"><img src="assets/icon.svg" alt="Thinoda logo" width="128"></p>
 
@@ -519,6 +519,11 @@ those system-owned controls. WinGet publishing remains paused.
 - Select submenu offers visible siblings, descendants, inversion and central-topic
   navigation. Arrange offers natural child-title sorting and floating-topic edge/
   center alignment or equal center spacing, each in one undo step.
+  Distribute as Matrix (Rows First, Columns First or Auto) places two or more
+  floating topics, cards, shapes or groups in a grid anchored at the selection's
+  top-left; rows follow vertical order and columns horizontal order. Move an item
+  and distribute again to reassign it. Locked items stay in place; interior empty
+  cells are not kept.
   Sorting is rejected if it would split a Summary/boundary's source membership.
 - Tools > Merge Map Files appends complete `.thinoda`/`.xmind` sheets in one undo step.
   All inputs must load successfully; source files stay untouched and destination
@@ -961,6 +966,12 @@ those system-owned controls. WinGet publishing remains paused.
   generate a whole map — with any OpenAI-compatible server
   Replies use the selected UI language (Auto follows the OS locale) and fall back to
   English when the model cannot write it; *Translate* keeps the target language you ask for.
+- AI on boards and objects (#180): the same commands work on selected cards, shapes,
+  connectors, containers and table cells; *AI: Generate Diagram…* creates a new board
+  sheet laid out by Thinoda. Models return a bounded, typed proposal that is listed for
+  review; only the changes you accept are applied, as one undo step. Notes and
+  attachments are never sent, positions are never taken from the model, and FIM sheets
+  are read-only (answers are shown, not applied). See [AI issue #180 plan](docs/AI-ISSUE-180.md).
 
 ## AI setup (LM Studio)
 

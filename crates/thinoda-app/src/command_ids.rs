@@ -129,6 +129,11 @@ impl Cmd {
                     FloatingArrangement::Bottom => "board.align-bottom",
                     FloatingArrangement::DistributeHorizontal => "board.distribute-horizontal",
                     FloatingArrangement::DistributeVertical => "board.distribute-vertical",
+                    FloatingArrangement::DistributeMatrixRows => "board.distribute-matrix-rows",
+                    FloatingArrangement::DistributeMatrixColumns => {
+                        "board.distribute-matrix-columns"
+                    }
+                    FloatingArrangement::DistributeMatrixAuto => "board.distribute-matrix-auto",
                 },
                 BoardAction::Layout(kind) => match kind {
                     GraphLayout::TreeDown => "board.layout.vertical-tree",
@@ -164,6 +169,7 @@ impl Cmd {
                 crate::ai::AiCommand::Explain => "ai.explain",
                 crate::ai::AiCommand::Summarize => "ai.summarize",
                 crate::ai::AiCommand::GenerateMap => "ai.generate-map",
+                crate::ai::AiCommand::GenerateDiagram => "ai.generate-diagram",
                 crate::ai::AiCommand::Rewrite => "ai.rewrite",
                 crate::ai::AiCommand::Translate => "ai.translate",
                 crate::ai::AiCommand::Grow => "ai.grow",
@@ -239,6 +245,11 @@ impl Cmd {
                     FloatingArrangement::Bottom => "arrange.bottom",
                     FloatingArrangement::DistributeHorizontal => "arrange.distribute-horizontal",
                     FloatingArrangement::DistributeVertical => "arrange.distribute-vertical",
+                    FloatingArrangement::DistributeMatrixRows => "arrange.distribute-matrix-rows",
+                    FloatingArrangement::DistributeMatrixColumns => {
+                        "arrange.distribute-matrix-columns"
+                    }
+                    FloatingArrangement::DistributeMatrixAuto => "arrange.distribute-matrix-auto",
                 },
                 Action::StartRelationship => "insert.relationship",
                 Action::AddBoundary => "insert.boundary",

@@ -10458,3 +10458,140 @@ fn automatic_layout_keeps_floating_branches_apart_with_their_subtopics() {
     );
     assert!(h.state().errors.is_empty(), "{:?}", h.state().errors);
 }
+
+fn distribute(h: &mut Harness<'_, State>, arrangement: crate::FloatingArrangement) -> bool {
+    let state = h.state_mut();
+    let action = Action::AlignFloating(arrangement);
+    let available = action.available(&state.doc, &state.view);
+    let applied = crate::apply_action(&mut state.doc, &mut state.view, action).unwrap();
+    assert_eq!(available, applied, "{arrangement:?}");
+    applied
+}
+
+#[test]
+fn matrix_distribution_builds_rows_skips_locked_items_and_undoes_once() {
+    use crate::FloatingArrangement::DistributeMatrixRows;
+    let mut sheet = board();
+    let a = shape(&mut sheet, 0.0, 0.0, "A");
+    let b = shape(&mut sheet, 300.0, 10.0, "B");
+    let c = shape(&mut sheet, 10.0, 200.0, "C");
+    let d = shape(&mut sheet, 290.0, 190.0, "D");
+    let pinned = shape(&mut sheet, 900.0, 900.0, "Pinned");
+    sheet.set_canvas_objects_locked(&[pinned], true).unwrap();
+    let mut h = harness(sheet);
+    h.state_mut().view.board_selection = vec![d, pinned, c, b, a];
+    let before = h.state().doc.workbook().clone();
+
+    assert!(distribute(&mut h, DistributeMatrixRows));
+    // 120x80 cells with 40 units of spacing, anchored at the original top left.
+    assert_eq!(center_of(&h, a), Vec2::new(0.0, 0.0));
+    assert_eq!(center_of(&h, b), Vec2::new(160.0, 0.0));
+    assert_eq!(center_of(&h, c), Vec2::new(0.0, 120.0));
+    assert_eq!(center_of(&h, d), Vec2::new(160.0, 120.0));
+    assert_eq!(center_of(&h, pinned), Vec2::new(900.0, 900.0));
+    assert_eq!(h.state().doc.undo_label(), Some("Distribute as matrix"));
+    let state = h.state_mut();
+    let action = Action::AlignFloating(DistributeMatrixRows);
+    assert!(
+        !crate::apply_action(&mut state.doc, &mut state.view, action).unwrap(),
+        "a settled matrix is a no-op"
+    );
+
+    // Reassign D to a new last row by moving it, then distribute again.
+    h.state_mut().view.board_selection = vec![d];
+    let state = h.state_mut();
+    assert!(
+        apply_board_action(
+            &mut state.doc,
+            &mut state.view,
+            BoardAction::Move(Vec2::new(-150.0, 380.0)),
+        )
+        .unwrap()
+    );
+    h.state_mut().view.board_selection = vec![a, b, c, d];
+    assert!(distribute(&mut h, DistributeMatrixRows));
+    assert_eq!(center_of(&h, b), Vec2::new(160.0, 0.0));
+    assert_eq!(center_of(&h, d), Vec2::new(0.0, 240.0));
+
+    while h.state_mut().doc.undo() {}
+    assert_eq!(h.state().doc.workbook(), &before);
+    assert!(h.state().errors.is_empty(), "{:?}", h.state().errors);
+}
+
+#[test]
+fn matrix_distribution_orders_columns_or_balances_cells() {
+    use crate::FloatingArrangement::{
+        DistributeMatrixAuto, DistributeMatrixColumns, DistributeMatrixRows,
+    };
+    let mut sheet = board();
+    let ids = [0.0, 1.0, 2.0, 3.0].map(|i| shape(&mut sheet, i * 100.0, i * 300.0, "Step"));
+    let mut h = harness(sheet);
+    h.state_mut().view.board_selection = ids.to_vec();
+    let distinct = |h: &Harness<'_, State>, axis: fn(Vec2) -> f32| {
+        let mut values: Vec<_> = ids.iter().map(|id| axis(center_of(h, *id))).collect();
+        values.sort_by(f32::total_cmp);
+        values.dedup();
+        values.len()
+    };
+
+    assert!(distribute(&mut h, DistributeMatrixColumns));
+    assert_eq!((distinct(&h, |p| p.x), distinct(&h, |p| p.y)), (4, 1));
+    assert!(h.state_mut().doc.undo());
+    assert!(distribute(&mut h, DistributeMatrixRows));
+    assert_eq!((distinct(&h, |p| p.x), distinct(&h, |p| p.y)), (1, 4));
+    assert!(h.state_mut().doc.undo());
+    assert!(distribute(&mut h, DistributeMatrixAuto));
+    assert_eq!((distinct(&h, |p| p.x), distinct(&h, |p| p.y)), (2, 2));
+    // Auto fills cells in reading order by stable item identity.
+    assert!(center_of(&h, ids[0]).x < center_of(&h, ids[1]).x);
+    assert!(center_of(&h, ids[1]).y < center_of(&h, ids[2]).y);
+}
+
+#[test]
+fn matrix_distribution_mixes_topics_with_shapes_and_requires_floating_topics() {
+    use crate::FloatingArrangement::DistributeMatrixAuto;
+    let mut sheet = Sheet::new("Map", "Root");
+    let floating = sheet.add_floating("Floating", Vec2::new(600.0, 0.0));
+    let child = sheet.add_child(floating, None, "Child");
+    let other = sheet.add_floating("Other", Vec2::new(900.0, 400.0));
+    let object = shape(&mut sheet, 500.0, 600.0, "Shape");
+    let mut h = harness(sheet);
+    h.state_mut().view.selection = vec![floating, child];
+    assert!(
+        !distribute(&mut h, DistributeMatrixAuto),
+        "an attached topic blocks it"
+    );
+    h.state_mut().view.selection = vec![floating];
+    assert!(
+        !distribute(&mut h, DistributeMatrixAuto),
+        "one item has no matrix"
+    );
+
+    h.state_mut().view.selection = vec![other, floating];
+    h.state_mut().view.board_selection = vec![object];
+    let measure = |h: &mut Harness<'_, State>| {
+        h.run();
+        let state = h.state_mut();
+        let layout = state.view.layout_for(&state.doc);
+        let scene = thinoda_core::build_scene(state.doc.sheet(), &layout);
+        let rect = |id| scene.item(id).unwrap().bounds;
+        (
+            rect(SceneId::Topic(child)).center() - rect(SceneId::Topic(floating)).center(),
+            [
+                rect(SceneId::Topic(floating)).union(&rect(SceneId::Topic(child))),
+                rect(SceneId::Topic(other)),
+                rect(SceneId::Object(object)),
+            ],
+        )
+    };
+    let (offset, _) = measure(&mut h);
+    assert!(distribute(&mut h, DistributeMatrixAuto));
+    let (moved, rects) = measure(&mut h);
+    assert_eq!(moved, offset, "a floating topic carries its branch");
+    for (index, first) in rects.iter().enumerate() {
+        for second in &rects[index + 1..] {
+            assert!(!first.intersects(second));
+        }
+    }
+    assert!(h.state().errors.is_empty(), "{:?}", h.state().errors);
+}

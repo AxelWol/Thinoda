@@ -1,4 +1,4 @@
-_Last updated: 2026-12-01 10:31:42 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-01 11:16:28 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # Apple platforms feasibility contract — issues #178 (iOS) and #179 (iPadOS)
 
@@ -92,12 +92,12 @@ There is **no** `target_os = "ios"` code anywhere. Gating is almost entirely
 | File dialogs | `rfd` is unconditional (`crates/thinoda-app/Cargo.toml:37`). rfd 0.17.2 backends cover only Linux/BSD, macOS, Windows and wasm (`rfd-0.17.2/src/backend.rs:10-43`) | Compile blocker | Gate rfd. Add a document-picker bridge with security-scoped URL bookmarks. |
 | Clipboard | `arboard` under `cfg(not(wasm32))` (`crates/thinoda-app/Cargo.toml:51-55`) | Likely blocker. On iOS, egui-winit excludes arboard and falls back to an **app-local** string (`egui-winit-0.37.0/src/clipboard.rs:5-12,96-113`), so text does not reach other apps | Gate arboard. Plain-text UIPasteboard integration is part of P2. The rich board/topic HTML payload follows later. Cross-app copy/paste gets its own acceptance check. |
 | Credentials | `keyring` is enabled only for Windows/macOS/Linux (`crates/thinoda-platform/Cargo.toml:35-43`). Other targets already get compiling, error-returning stubs (`crates/thinoda-platform/src/credentials.rs:23-31,89-107`; `cloud_auth.rs:342-356`) | **Not a compile blocker.** Credential storage is simply missing | Enable keyring's existing `apple-native` iOS Keychain backend (`keyring-3.6.3/src/lib.rs:282-288`) for `target_os="ios"` and verify on device before writing any custom bridge. |
-| Paths | `directories` crate (`crates/thinoda-platform/src/paths.rs:1-14,52-56`). directories 6 supports `target_os="ios"` (`directories-6.0.0/src/lib.rs:24-40`) | Compiles, but resolves to the app sandbox container | Verify Documents/Application Support/Caches mapping on device. Expose Documents to Files via `UIFileSharingEnabled`/`LSSupportsOpeningDocumentsInPlace` (decision gate G3). |
+| Paths | `directories` crate (`crates/thinoda-platform/src/paths.rs:1-14,52-56`). directories 6 supports `target_os="ios"` (`directories-6.0.0/src/lib.rs:24-40`) | Compiles, but resolves to the app sandbox container | Verify Documents/Application Support/Caches mapping on device. Expose Documents to Files via `UIFileSharingEnabled`/`LSSupportsOpeningDocumentsInPlace` (decided at G3: local device and iCloud, §8). |
 | OAuth | Loopback `tokio::net::TcpListener` on `127.0.0.1` (`crates/thinoda-platform/src/cloud_auth.rs:911-918`) | Not viable on iOS | Use ASWebAuthenticationSession with a custom scheme or universal-link redirect. This needs re-registration with each cloud provider (G4). |
 | Open URL / reveal file | Spawns `open`/`xdg-open`/`explorer` (`crates/thinoda-platform/src/system.rs:38-92`) | Not viable | Use `UIApplication.open(_:)`. "Reveal in Finder" is removed. |
 | Local AI CLI harness | Spawns processes (`crates/thinoda-ai/src/harness.rs:275`). libc on unix (`crates/thinoda-ai/Cargo.toml:18-29`) | Not viable. App Review 2.5.2 | Hide CLI providers. HTTP-API providers may stay, subject to G5. |
 | Release-notification check | Reads GitHub release *metadata* only and downloads no binary (`crates/thinoda-app/src/updates.rs:1,54-81`) | Not prohibited by 2.5.2 as such, but App Store/TestFlight builds are updated by the store, and pointing users to desktop downloads is misleading | Product decision: exclude it from iOS builds by target cfg. |
-| Multi-viewport windows | `crates/thinoda-app/src/app.rs:318,693-731` | iOS has one window per scene | Use sheets/navigation on iPhone. iPad multi-scene is deferred (§6.4). |
+| Multi-viewport windows | `crates/thinoda-app/src/app.rs:318,693-731` | iOS has one window per scene | Use sheets/navigation on iPhone. iPad multi-window through scenes is in scope (§6.4, P4c). |
 | Native menu, single instance, printing | `crates/thinoda-platform/src/lib.rs:53-74` | Not applicable | Menu becomes the iPadOS menu bar/`UIKeyCommand` via the bridge (P4). Single instance is dropped. Printing later moves to the share/print sheet. |
 | Crash/recovery | Panic hook writes recovery and logs (`crates/thinoda-platform/src/crash.rs:7-43`) | Panic hook works. Kills are silent | Also autosave recovery on Suspended and on a periodic timer. |
 | Startup | `eframe::run_native`, `min_inner_size` 720×480, single-instance forward, per-OS icon (`crates/thinoda-app/src/native_main.rs:90-131`) | eframe 0.37 can run on iOS via `run_and_exit` (§3), but the Xcode host needs an exported C entry. 720×480 is larger than a phone | Add a `thinoda-ios` staticlib exporting `start_thinoda_ios`, which calls `run_native` with no min size, single instance or icon. A custom runner is only a fallback (G1). |
@@ -220,26 +220,40 @@ The ink model must store the extra channels (azimuth, altitude, timestamps,
 predicted flag not persisted) **version-gated** in the native format. Older
 files must load unchanged. This file-format change needs its own review in P5.
 
-### 6.4 Deferred iPad features
+### 6.4 iPad multi-window (owner decision G7: **in scope**)
 
-Multiple scenes/windows (one document per scene), drag and drop between apps,
-external display, and Stage Manager multi-window. These are designed after P4
-and are not required for #179 acceptance unless the owner decides otherwise
-at G7.
+iPad multi-window is part of #179 acceptance (decision recorded 2026-12-01).
+It covers one document per scene, opening a document in a new window, Stage
+Manager and Split View with two Thinoda windows, and state restoration for
+each scene. It is delivered as **P4c**, after the single-window regular shell
+works.
+
+- **Feasibility risk:** winit 0.30.13 creates `UIWindow`s without a window
+  scene (§3). eframe's multi-viewport support on iOS is *unverified*.
+  Multi-scene therefore needs `UISceneDelegate`/
+  `requestSceneSessionActivation` glue in the host app, plus winit
+  scene-attachment support (a patch or upgrade). Its feasibility is proven in
+  the P1 spike as part of G1 (attach one scene first, then a second).
+- **Per-scene state:** each scene owns its own document session, undo stack
+  and recovery snapshot. Two scenes on the same document either share one
+  model or the second opens read-only. This is decided in P4c design, with
+  write conflicts handled through `NSFileCoordinator`.
+- **Still deferred:** drag and drop between apps and external-display-specific
+  layouts. These move to follow-up issues.
 
 ## 7. Feature redesign / defer matrix (both issues)
 
 | Desktop feature | iPhone | iPad | Reason |
 |---|---|---|---|
 | Native menu bar | Overflow sheet + command palette | iPadOS menu bar via UIMenuBuilder (P4b) | No AppKit menu |
-| Multi-viewport windows | Sheets/navigation | Sheets now. Scenes later (§6.4) | One window per scene |
+| Multi-viewport windows | Sheets/navigation | Sheets inside a window. **Multi-window via scenes (P4c, §6.4)** | One window per scene |
 | File open/save dialogs | Document picker + recents | Same | rfd has no iOS backend. Guideline 2.5.15 |
 | Reveal in file manager / open external | `UIApplication.open` only | Same | No process spawning |
 | Local AI CLI providers | **Removed** | **Removed** | Guideline 2.5.2, no subprocesses |
 | HTTP AI/cloud providers | Keep if G5 passes | Same | Privacy labels, Keychain, ASWebAuth |
 | Release-notification checker | **Excluded** | **Excluded** | The store updates the app. Product decision, not a 2.5.2 violation |
 | Printing / PDF export | Share sheet export first, print sheet later | Same | No native print module on iOS |
-| Single-instance forwarding | Dropped | Dropped (scenes later) | OS-managed |
+| Single-instance forwarding | Dropped | Dropped. "Open in new window" uses scenes (P4c) | OS-managed |
 | Rich clipboard (board/topic HTML payloads) | Plain text first, UIPasteboard rich later | Same | arboard unavailable |
 | Plugins/stencil downloads | Built-in definitions only, data-only imports | Same | 2.5.2. JSON stencils are data, but review the wording at G5 |
 | Office/draw.io/XMind import/export | Keep (pure Rust) | Keep | Core compatibility goal |
@@ -253,8 +267,30 @@ at G7.
   simulator). `x86_64-apple-ios` is not needed for arm64 runners. Use
   `cfg(target_env = "sim")` (Rust ≥ 1.91) or `target_abi` for simulator-only
   code. Xcode 27.1+ is required for iPhone Duo fit.
-- **Minimum OS:** proposed iOS/iPadOS 17+ (decision G2). Verify that egui,
-  wgpu and objc2 support it.
+- **Minimum OS (owner decision, 2026-12-01):** support the **last two major
+  iOS/iPadOS versions**.
+  - Today that is iOS/iPadOS 26 and 27, so `IPHONEOS_DEPLOYMENT_TARGET=26.0`.
+  - The floor rolls forward by one major version each time Apple ships a new
+    major release, and the change is recorded in release notes.
+  - Simulator CI covers both majors.
+  - Device QA needs at least one device on each supported major, or the
+    untested major is listed in the acceptance record as unverified.
+  - P1 confirms that egui, wgpu and objc2 build against the 26.0 SDK floor.
+- **Storage (owner decision G3, 2026-12-01):** documents can live **on the
+  device and in iCloud**.
+  - *Local:* the app's Documents folder is exposed in Files ("On My
+    iPhone/iPad › Thinoda") via `UIFileSharingEnabled` and
+    `LSSupportsOpeningDocumentsInPlace`.
+  - *iCloud:* an iCloud Documents ubiquity container (`iCloud.<bundle-id>`)
+    holds Thinoda's own iCloud Drive folder. In-place editing of files
+    anywhere in iCloud Drive or Files works through the document picker with
+    security-scoped bookmarks.
+  - Writes use `NSFileCoordinator`. Download state, eviction and version
+    conflicts (`NSFileVersion`) are surfaced in the UI. Conflicts are never
+    resolved silently.
+  - Requirements: the iCloud entitlement on the App ID and provisioning
+    profile, and a signed-in iCloud test account on the QA devices. Simulator
+    iCloud tests are *partial*; acceptance needs a device.
 - **Signing:** this needs an Apple Developer Program team, an App ID
   (`dev.thinoda.app` or similar, G2), Apple Distribution certificate,
   provisioning profiles and an App Store Connect API key. The existing macOS
@@ -262,6 +298,23 @@ at G7.
   `.github/scripts/package_macos.py`) cover Developer ID, not iOS distribution.
   New, separately named secrets are required. `CODE_SIGNING_POLICY.md:10-16`
   manual approval applies unchanged.
+- **GitHub environment (owner decision G8, created 2026-12-01):**
+  `apple-ios-release`.
+  - Protection: requires approval by @AxelWol, and deployments are limited to
+    the `main` branch and `v*` tags.
+  - The existing macOS settings are *repository-level* secrets and stay
+    unchanged.
+  - The owner adds these values (names only here, never values):
+    - Environment variables: `APPLE_TEAM_ID`, `IOS_BUNDLE_ID`.
+    - Environment secrets: `IOS_DIST_CERT_P12`, `IOS_DIST_CERT_PASSWORD`,
+      `IOS_PROVISIONING_PROFILE_B64` (an App Store profile that includes the
+      iCloud entitlement), `IOS_KEYCHAIN_PASSWORD`.
+  - The repository-level App Store Connect API key (`APPLE_API_KEY_P8`,
+    `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`) can be reused for TestFlight upload
+    if its role allows App Store Connect uploads (App Manager or higher).
+    Otherwise, environment-level secrets with the same names override it.
+  - Only the P7 `ios-archive` job uses this environment. PR CI jobs need no
+    secrets.
 - **Privacy:** `PrivacyInfo.xcprivacy` privacy manifest, App Store privacy
   "nutrition" labels, and an export-compliance answer. These must match
   `PRIVACY.md`. No telemetry. Optional AI/cloud traffic is disclosed.
@@ -289,10 +342,12 @@ separately named jobs, added in this order:
    plus an `xcodebuild` UI smoke test on an iPhone, iPad and **iPhone Duo**
    simulator from the `xcode-27-arm64` image (label confirmed at G6).
    Screenshots are uploaded as artifacts.
-3. **P7 `ios-archive`** (release workflow, gated by the protected environment
-   and manual approval): runs `xcodebuild archive` and `exportArchive`, then
-   uploads to TestFlight. It is **never** wired into release-please
-   auto-publish until G8.
+   The simulator matrix covers both supported iOS majors (currently 26 and 27,
+   §8) where the runner image provides both runtimes.
+3. **P7 `ios-archive`** (release workflow, `environment: apple-ios-release`,
+   with required reviewer approval): runs `xcodebuild archive` and
+   `exportArchive`, then uploads to TestFlight. It is **never** wired into
+   release-please auto-publish until the G8 distribution channel is decided.
 
 Coverage: the current workflows run tests but have **no coverage-reporting
 job**. To meet the issues' coverage request, P2 adds a non-blocking
@@ -307,14 +362,16 @@ are covered by simulator UI tests and the recorded device runs in §11.
 
 ```mermaid
 flowchart TD
-  P0[P0 owner decisions G2 G6 G8 G9] --> P1[P1 compile + run spike]
+  P0[P0 remaining owner decisions G2 G6 G8] --> P1[P1 compile + run spike]
   W[Track W: web-on-iOS device matrix] -.informs.-> P3
   P1 -->|G1 continue| P2[P2 bridge, lifecycle, files, pasteboard, OAuth, keyring iOS]
   P2 --> P3[P3 phone compact shell + Duo]
   P2 --> P4[P4 iPad regular shell, keyboard, pointer]
   P3 --> P6[P6 accessibility + localization]
   P4 --> P5[P5 Pencil ink T1-T3]
+  P4 --> P4c[P4c iPad multi-window scenes]
   P4 --> P6
+  P4c --> P7
   P5 --> P7[P7 packaging, signing, TestFlight]
   P6 --> P7
   P7 --> A178[A178 iPhone acceptance]
@@ -330,21 +387,23 @@ gates A178/A179.
 
 | Phase | Needs (authorization) | Deliverable | Exit checks (evidence) |
 |---|---|---|---|
-| P0 | — | Owner answers to G2, G6, G8 and G9 recorded on the issues | Answers recorded. G1 stays open until P1 ends |
-| P1 | G2, G8 (a device and a team exist) | iOS arms in `build.rs`. rfd/arboard/print/menu/update/harness gated. Keyring `apple-native` enabled for iOS. A `thinoda-ios` staticlib, a minimal Xcode host, and the `ios-check` job | On the simulator **and** one physical iPhone: launch, render a sample map, accept touch and soft-keyboard text. The window is attached to a scene with **nonzero safe areas**, and the iPhone Duo simulator resizes the window. The result decides **G1** |
-| P2 | G1 = continue, G3, G4 | The objc2 bridge: document picker plus bookmarks, ASWebAuthenticationSession, `UIApplication.open`, plain-text UIPasteboard, Suspended autosave, reservedRegions, safe-area feed. The coverage report (§9) | Open/edit/save a file in Files and iCloud Drive. Cross-app text copy/paste. Recovery tests R1/R2 (§11). Sign in to one provider |
+| P0 | — | Owner answers recorded on the issues. Minimum OS, G3, G7 and G9 were decided on 2026-12-01 (§12). Still open: bundle ID and glue (G2), G6, G8 channel/devices | Answers recorded. G1 stays open until P1 ends |
+| P1 | G2, G8 (a device and a team exist) | iOS arms in `build.rs`. rfd/arboard/print/menu/update/harness gated. Keyring `apple-native` enabled for iOS. A `thinoda-ios` staticlib, a minimal Xcode host (deployment target 26.0), and the `ios-check` job | On the simulator **and** one physical iPhone: launch, render a sample map, accept touch and soft-keyboard text. The window is attached to a scene with **nonzero safe areas**, and the iPhone Duo simulator resizes the window. A second-scene attach probe on the iPad simulator (input to P4c). The result decides **G1** |
+| P2 | G1 = continue, G4 | The objc2 bridge: document picker plus bookmarks, local Documents container exposed in Files, iCloud Documents ubiquity container with `NSFileCoordinator` and conflict UI, ASWebAuthenticationSession, `UIApplication.open`, plain-text UIPasteboard, Suspended autosave, reservedRegions, safe-area feed. The coverage report (§9) | Open/edit/save a file on device storage, in Thinoda's iCloud container and elsewhere in iCloud Drive. An iCloud conflict is surfaced, not silently resolved. Cross-app text copy/paste. Recovery tests R1/R2 (§11). Sign in to one provider |
 | P3 | — | Compact shell, bottom sheets, gestures, keyboard avoidance, fold- and occlusion-aware layout | Simulator UI tests for compact and Duo inner/outer/partially folded states. Gesture checks on one physical iPhone |
 | P4 | — | Regular shell, Split View/Stage Manager, shortcuts, pointer, then the menu bar (P4b) | Simulator UI tests for iPad sizes. Keyboard and pointer checks on one physical iPad |
-| P5 | G7 | Ink T1 (cross-platform), then T2/T3 bridge and a version-gated ink format | Capability-specific ink checks (§11) and old-file round-trip tests |
+| P4c | G1 scene probe passed | iPad multi-window: scene delegate glue, one document session per scene, "Open in New Window", per-scene state restoration (§6.4) | Two windows side by side in Split View and Stage Manager on simulator and one physical iPad. Independent undo per window. The same document in two windows follows the P4c rule without data loss |
+| P5 | — | Ink T1 (cross-platform), then T2/T3 bridge and a version-gated ink format | Capability-specific ink checks (§11) and old-file round-trip tests |
 | P6 | — | VoiceOver through AccessKit's iOS adapter (*unverified* in eframe today, see `ACCESSIBILITY.md:75-105`), Dynamic Type mapping, Reduce Motion, all locales | VoiceOver can open a document, navigate topics and edit text on device, or a gap list is published |
 | P7 | G5, G8 | Asset catalog, privacy manifest, entitlements, signing, the `ios-archive` job | Signing acceptance (§11) |
 | **A178** | P2, P3, P6, P7 | iPhone acceptance | The full §11 phone matrix on device, recorded |
-| **A179** | P2, P4, P5, P6, P7 | iPad acceptance | The full §11 iPad and ink matrix on device, recorded |
+| **A179** | P2, P4, P4c, P5, P6, P7 | iPad acceptance, including multi-window | The full §11 iPad, multi-window and ink matrix on device, recorded |
 | P8 | A178 and/or A179 | README/help/docs/WEB.md/PLAN/BACKLOG updates stating exactly what is verified | Claims match the acceptance records. No claim without evidence |
 
 The iPhone (#178) and iPad (#179) work runs in parallel after P2. **#178 can
-be accepted and released without #179's ink work**, because A178 does not
-depend on P4 or P5. Phone Pencil waits for iPhone Duo Pencil availability and
+be accepted and released without #179's ink or multi-window work**, because
+A178 does not depend on P4, P4c or P5. Track W (web-on-iOS device acceptance)
+is an approved interim deliverable (G9) and can be recorded independently. Phone Pencil waits for iPhone Duo Pencil availability and
 is not part of A178.
 
 ## 11. Quality assurance: simulator vs physical device
@@ -357,6 +416,10 @@ is not part of A178.
 | Multi-touch gestures, pinch, long-press | Partial (mouse emulation only) | ✔ required |
 | Soft keyboard/IME, CJK input | Partial | ✔ required (en, de, ja at minimum) |
 | Files/iCloud Drive, security-scoped reopen | Partial | ✔ required |
+| Local Documents visible in Files ("On My iPhone/iPad") | ✔ | ✔ required |
+| iCloud container: sync between two devices, offline edit, evicted-file download, version conflict surfaced | ✗ not meaningful (no reliable iCloud sync) | ✔ required, two devices on the same test Apple Account |
+| Both supported iOS majors (currently 26 and 27) | ✔ both runtimes where available | ✔ at least one device per major, or the gap is recorded as unverified |
+| iPad multi-window: two scenes, Split View, Stage Manager, per-scene restore | ✔ UI tests | ✔ required on one physical iPad |
 | R1: edit → background (Suspended flush) → kill → relaunch | ✔ (press Home or `simctl` to background, then `simctl terminate`) | ✔ required |
 | R2: edit → abrupt kill in foreground → relaunch | ✔ (`simctl terminate`) | ✔ required |
 | Cross-app plain-text copy/paste | ✔ | ✔ required |
@@ -415,14 +478,27 @@ Each manual run is recorded as a dated entry in a device-acceptance table in
 | Gate | Question | Recommendation |
 |---|---|---|
 | G1 | *Evidence gate, decided at the end of P1.* Does eframe/egui-winit on iOS meet the P1 bar on device: launch, render, IME, touch, lifecycle, **scene attachment with nonzero safe areas, Duo resize**? If not, choose between a winit patch/upgrade, a custom winit+egui-wgpu runner, or stopping Track N. | Run the P1 spike. A patch or runner is acceptable. Stop if the soft keyboard/IME cannot be made usable |
-| G2 | Bundle ID, minimum iOS version, host glue language (objc2-only vs Swift), and `apple/` project location | `dev.thinoda.*`, iOS 17+, objc2 first |
-| G3 | Document model: app container plus Files exposure, or edit in place only | Both: recents in the container, in-place editing via the picker |
+| G2 | Bundle ID, minimum iOS version, host glue language (objc2-only vs Swift), and `apple/` project location | **Min OS decided:** last two majors (§8). Open: `dev.thinoda.*`, objc2 first |
+| G3 | Document model: app container plus Files exposure, or edit in place only | **Decided:** local device storage and iCloud (§8) |
 | G4 | Cloud OAuth redirect: custom scheme or universal link. Provider re-registration | Universal link where providers allow it |
 | G5 | Which AI/cloud/stencil features ship in an App Store build, plus privacy labels | HTTP providers opt-in. No CLI. Data-only stencils |
 | G6 | CI runner label and minutes budget for macOS jobs | `ios-check` on every PR. Simulator tests nightly + PR label |
-| G7 | Is iPad multi-scene part of #179 acceptance? | No. Follow-up issue |
-| G8 | Distribution: TestFlight only, App Store, or both. Apple Developer account owner | TestFlight first |
-| G9 | Is Track W (web-on-iOS device acceptance) an acceptable interim deliverable? | Yes, run it in parallel |
+| G7 | Is iPad multi-scene part of #179 acceptance? | **Decided: yes** (§6.4, P4c) |
+| G8 | Distribution: TestFlight only, App Store, or both. Apple Developer account owner | **Partly decided:** owner account, environment `apple-ios-release` created (§8). Open: channel (TestFlight first recommended), bundle ID, test devices |
+| G9 | Is Track W (web-on-iOS device acceptance) an acceptable interim deliverable? | **Decided: yes** |
+
+### 12.1 Recorded owner decisions (2026-12-01, @AxelWol)
+
+1. Support the last two major iOS/iPadOS versions (currently 26 and 27).
+2. Support storage on the local device and in iCloud.
+3. iPad supports multi-window (part of #179 acceptance).
+4. Create GitHub environment settings for the Apple developer account. Done:
+   `apple-ios-release` (required reviewer, `main` and `v*` only). The owner
+   adds the secret and variable values listed in §8.
+5. Track W counts as an interim deliverable.
+
+Still open: G1 (evidence, end of P1), G2 bundle ID and glue language, G4, G5,
+G6, and the G8 distribution channel and test devices.
 
 ## 13. Risks
 
@@ -432,6 +508,9 @@ Each manual run is recorded as a dated entry in a device-acceptance table in
 | Pencil fidelity needs bridge code outside winit/egui | P5 slips | Tiered T0→T3. T1 helps every platform |
 | No Apple hardware/accounts available to the project | No device QA, no signing | G8. Without devices, nothing beyond "builds in simulator" is claimed |
 | App Review rejection (2.5.2, 4.2 minimum functionality) | Distribution blocked | Matrix §7. TestFlight first |
+| winit/eframe on iOS assume a single, scene-less window | iPad multi-window (G7) slips | P1 second-scene probe. A winit patch/upgrade or custom runner. P4c is sequenced after the single-window shell so #179 single-window work is not blocked |
+| iCloud sync conflicts and evicted files | Data loss or a stalled UI | `NSFileCoordinator`, `NSFileVersion` conflict UI, two-device QA (§11) |
+| Rolling two-major OS window | APIs newer than the floor break older-major users | CI on both runtimes. `@available`-style guards. Floor bumped only at a new major |
 | macOS CI minutes | Cost | Path-filtered jobs. Nightly simulator runs |
 | Native format change for ink channels | Compatibility | Version-gated, with round-trip tests. The draw.io/XMind import is unaffected |
 
@@ -471,3 +550,16 @@ All findings are retained as an audit trail.
 | RD20 | The recovery test did not exercise the Suspended flush. | §11 R1 (background→kill) and R2 (abrupt kill), with content comparison and an allowed loss window |
 | RD21 | The `nm` exclusion check is meaningless with LTO and strip. | §11: target-cfg exclusion verified by dependency/feature graph and compile-time tests |
 | RD22 | The update checker was mislabelled a self-updater that violates 2.5.2. It only reads metadata. | §4/§7: corrected. Exclusion is a product decision |
+
+**Owner-decision update (2026-12-01).** §12.1 changed the scope. The
+document was then re-checked for consistency:
+
+- **D1:** multi-window turns the "single window" assumption from a
+  simplification into a risk. Handled by the P1 second-scene probe, P4c
+  sequencing and the §13 risk row.
+- **D2:** the rolling two-major OS floor makes the simulator matrix
+  two-dimensional (§9, §11).
+- **D3:** iCloud acceptance cannot be proven on the simulator. It needs two
+  devices on the same test account (§11).
+- **D4:** the environment holds names only. No secret values are in the
+  repository or the issues.

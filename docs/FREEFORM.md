@@ -252,7 +252,7 @@ with the reason.
 | Bring forward / send backward / to front / to back | Adapt | Within layer bands (5.3) |
 | Group / ungroup | Adapt | Canvas objects and floating cards |
 | Lock / unlock | Adapt | Locked objects ignore drag and delete |
-| Align and distribute | Adapt | Selection-wide |
+| Align and distribute | Adapt | Selection-wide; Distribute as Matrix (rows first, columns first, auto) packs two or more floating items into a grid, and moving an item before re-running reassigns it |
 | Automatic layouts (tree, flow, radial, circle, organic) | Adapt | Selection-wide; connectors between selected items define the graph (see DRAWIO.md D11) |
 | Duplicate (Alt-drag, Alt-arrow) | Fits | Copy/paste with ID remapping |
 | Copy and paste style | Fits | Implemented for topics/cards and, within the same object kind, shapes, connectors and ink; locked selections remain protected |

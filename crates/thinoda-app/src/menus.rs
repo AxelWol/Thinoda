@@ -229,6 +229,10 @@ impl ThinodaApp {
             t("Alignment needs floating topics only; distribution spaces centers, not edges.")
                 .into(),
         ));
+        arrange.push(MenuEntry::Caption(
+            t("Matrix: rows follow vertical order, columns horizontal order; move an item, then distribute again to reassign it.")
+                .into(),
+        ));
         edit.push(submenu("Arrange", arrange));
         edit.push(MenuEntry::Separator);
         edit.extend(items([

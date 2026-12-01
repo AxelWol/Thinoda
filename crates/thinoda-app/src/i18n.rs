@@ -2486,6 +2486,10 @@ const DE: &[(&str, &str)] = &[
         "KI-Befehle benötigen einen konfigurierten Anbieter und können ausgewählte Themeninhalte an ihn senden. Anbietereinstellungen prüfen und vertrauliche Inhalte nicht ohne Erlaubnis übermitteln.",
     ),
     (
+        "AI on boards works on selected cards, shapes, connectors, containers and table cells. Only visible text, shape kinds and structure are sent; notes and attachments stay local. Every change is listed for review and applied only when you confirm; one Undo reverts it. FIM sheets are read-only for AI: Explain and Summarize show an answer without changing the document. Generate Diagram adds a new board sheet from your description, laid out by Thinoda.",
+        "KI auf Boards arbeitet mit ausgewählten Karten, Formen, Verbindern, Containern und Tabellenzellen. Nur sichtbarer Text, Formarten und Struktur werden gesendet; Notizen und Anhänge bleiben lokal. Jede Änderung wird zur Prüfung aufgelistet und erst nach Bestätigung angewendet; ein Rückgängig macht sie ungeschehen. FIM-Blätter sind für KI schreibgeschützt: Erklären und Zusammenfassen zeigen eine Antwort, ohne das Dokument zu ändern. Diagramm generieren fügt aus Ihrer Beschreibung ein neues Board-Blatt hinzu, das Thinoda anordnet.",
+    ),
+    (
         "Send Feedback opens the public GitHub issue chooser in your browser. It does not upload maps, settings or logs. Review anything you include before submitting an issue.",
         "Feedback senden öffnet die öffentliche GitHub-Issue-Auswahl im Browser. Maps, Einstellungen und Protokolle werden nicht hochgeladen. Alle Angaben vor dem Absenden prüfen.",
     ),
@@ -2616,6 +2620,26 @@ const DE: &[(&str, &str)] = &[
     (
         "Distribute Vertical Centers",
         "Mittelpunkte vertikal verteilen",
+    ),
+    (
+        "Distribute as Matrix (Rows First)",
+        "Als Matrix verteilen (zeilenweise)",
+    ),
+    (
+        "Distribute as Matrix (Columns First)",
+        "Als Matrix verteilen (spaltenweise)",
+    ),
+    (
+        "Distribute as Matrix (Auto)",
+        "Als Matrix verteilen (automatisch)",
+    ),
+    (
+        "Matrix: rows follow vertical order, columns horizontal order; move an item, then distribute again to reassign it.",
+        "Matrix: Zeilen folgen der vertikalen, Spalten der horizontalen Reihenfolge; verschieben Sie ein Element und verteilen Sie erneut, um es neu zuzuordnen.",
+    ),
+    (
+        crate::help::BOARD_MATRIX_GUIDE,
+        "Bearbeiten > Anordnen > Als Matrix verteilen ordnet zwei oder mehr ausgewählte freie Themen, Karten, Formen oder Gruppen in einem Raster an. Zeilenweise behält die vertikale Reihenfolge bei, spaltenweise die horizontale, und automatisch erzeugt ein nahezu quadratisches Raster. Verschieben Sie ein Element und verteilen Sie erneut, um es neu zuzuordnen; gesperrte Elemente bleiben an ihrem Platz.",
     ),
     ("Layout", "Layout"),
     ("Select by Tag", "Nach Tag auswählen"),
@@ -3225,6 +3249,68 @@ const DE: &[(&str, &str)] = &[
     ("Test Connection", "Verbindung testen"),
     ("Connected", "Verbunden"),
     ("Generate Map with AI", "Map mit KI erstellen"),
+    // AI on boards and objects (issue #180).
+    ("AI: Generate Diagram…", "KI: Diagramm erstellen…"),
+    ("AI Diagram", "KI-Diagramm"),
+    (
+        "Describe the diagram to create:",
+        "Beschreiben Sie das zu erstellende Diagramm:",
+    ),
+    (
+        "Only visible text, shape kinds and structure are sent. Notes and attachments stay local.",
+        "Nur sichtbarer Text, Formarten und Struktur werden gesendet. Notizen und Anhänge bleiben lokal.",
+    ),
+    (
+        "Some items were left out of the AI context.",
+        "Einige Elemente wurden im KI-Kontext ausgelassen.",
+    ),
+    (
+        "This answer is shown only and is not applied.",
+        "Diese Antwort wird nur angezeigt und nicht angewendet.",
+    ),
+    (
+        "Choose the changes to apply.",
+        "Wählen Sie die anzuwendenden Änderungen.",
+    ),
+    (
+        "Select at least one change.",
+        "Wählen Sie mindestens eine Änderung.",
+    ),
+    (
+        "The AI proposal was rejected",
+        "Der KI-Vorschlag wurde abgelehnt",
+    ),
+    (
+        "The selected item no longer exists",
+        "Das ausgewählte Element existiert nicht mehr",
+    ),
+    ("Change text", "Text ändern"),
+    ("Change table cell", "Tabellenzelle ändern"),
+    ("Change alt text", "Alternativtext ändern"),
+    ("Add sticky note", "Haftnotiz hinzufügen"),
+    ("Add text card", "Textkarte hinzufügen"),
+    ("Add shape", "Form hinzufügen"),
+    ("Add connector", "Verbinder hinzufügen"),
+    (
+        "Not available for board selections",
+        "Für Board-Auswahlen nicht verfügbar",
+    ),
+    (
+        "Not available for this selection",
+        "Für diese Auswahl nicht verfügbar",
+    ),
+    (
+        "Select a card, shape or connector first",
+        "Wählen Sie zuerst eine Karte, Form oder einen Verbinder",
+    ),
+    (
+        "The selected items are locked or formatted",
+        "Die ausgewählten Elemente sind gesperrt oder formatiert",
+    ),
+    (
+        "AI cannot change FIM sheets. Use Explain or Summarize to read them.",
+        "KI kann FIM-Blätter nicht ändern. Verwenden Sie Erklären oder Zusammenfassen, um sie zu lesen.",
+    ),
     (
         "Describe the topic of your mind map:",
         "Beschreiben Sie das Thema Ihrer Mindmap:",
@@ -6389,6 +6475,7 @@ mod tests {
             include_str!("sankey_ui.rs"),
             include_str!("ai.rs"),
             include_str!("ai/review.rs"),
+            include_str!("ai/board.rs"),
             include_str!("ai/chat.rs"),
             include_str!("ai/chat_history.rs"),
             include_str!("ai/prompts.rs"),

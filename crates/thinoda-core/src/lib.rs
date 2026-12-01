@@ -29,6 +29,7 @@ pub mod label_style;
 pub mod layout;
 pub mod link_policy;
 pub mod markers;
+pub mod matrix_layout;
 pub mod model;
 pub mod navigation;
 pub mod notes;

@@ -12,6 +12,7 @@ pub mod harness;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mock;
 pub mod outline;
+pub mod proposal;
 mod stream;
 pub mod tasks;
 #[cfg(target_arch = "wasm32")]
@@ -30,8 +31,9 @@ use serde_json::{Value, json};
 
 pub use embeddings::AiEmbeddingJob;
 pub use outline::{Outline, OutlineNode, parse_outline, strip_reasoning};
+pub use proposal::{Proposal, ProposalError, RequestPolicy, parse_proposal};
 pub use stream::{AiStreamEvent, AiStreamJob};
-pub use tasks::{AiTask, OutputKind, TopicContext, TransformAction};
+pub use tasks::{AiTask, OutputKind, ProposeAction, TopicContext, TransformAction};
 
 /// Default endpoint: LM Studio's local server.
 pub const DEFAULT_BASE_URL: &str = "http://127.0.0.1:1234/v1";
@@ -258,6 +260,16 @@ fn finish(task: &AiTask, text: &str, model: String) -> Result<AiResult> {
             }
             AiOutput::Text(t)
         }
+        OutputKind::Proposal => {
+            let t = strip_reasoning(text);
+            if t.is_empty() {
+                return Err(AiError::Empty);
+            }
+            if t.len() > proposal::MAX_REPLY_BYTES {
+                return Err(AiError::Parse("proposal exceeds 64 KiB".into()));
+            }
+            AiOutput::Text(t)
+        }
         OutputKind::Map | OutputKind::Sheet => {
             let o = parse_outline(text).into_map();
             if o.items.is_empty() && (kind == OutputKind::Map || o.title.is_none()) {
@@ -338,10 +350,14 @@ impl Client {
 
     /// One non-streaming chat completion; returns the assistant text.
     pub fn chat(&self, model: &str, messages: &[Message]) -> Result<String> {
-        if !self.cfg.provider.is_api() {
-            return harness::chat_blocking(&self.cfg, model, messages);
+        self.chat_with(&self.cfg, model, messages)
+    }
+
+    fn chat_with(&self, cfg: &AiConfig, model: &str, messages: &[Message]) -> Result<String> {
+        if !cfg.provider.is_api() {
+            return harness::chat_blocking(cfg, model, messages);
         }
-        let body = chat_body(&self.cfg, model, messages);
+        let body = chat_body(cfg, model, messages);
         let mut req = self.agent.post(self.url("chat/completions"));
         if let Some(k) = self.api_key() {
             req = req.header("Authorization", format!("Bearer {k}"));
@@ -352,7 +368,11 @@ impl Client {
     /// Runs a mind-map task end to end.
     pub fn run(&self, task: &AiTask) -> Result<AiResult> {
         let model = self.resolve_model()?;
-        let text = self.chat(&model, &task.messages_in(&self.cfg.reply_language))?;
+        let cfg = AiConfig {
+            max_tokens: task.max_tokens(self.cfg.max_tokens),
+            ..self.cfg.clone()
+        };
+        let text = self.chat_with(&cfg, &model, &task.messages_in(&cfg.reply_language))?;
         finish(task, &text, model)
     }
 }
