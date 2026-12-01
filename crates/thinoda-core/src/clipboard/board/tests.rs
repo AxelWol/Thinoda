@@ -16,6 +16,24 @@ fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
 }
 
 #[test]
+fn markup_board_clipboard_uses_version_47_and_round_trips() {
+    let mut source = hidden_sheet("Source", "Hidden anchor");
+    let topic = source.add_floating("**Markup**", Vec2::new(100.0, 100.0));
+    source.topics.get_mut(&topic).unwrap().title_syntax = Some(crate::markup::MarkupSyntax::gfm(
+        crate::markup::MarkupProfile::Inline,
+    ));
+
+    let payload = copy(&source, &[topic], &[]);
+    let encoded = encode_board_payload(&payload).unwrap();
+    assert!(encoded.starts_with("THINODA-BOARD-CLIPBOARD-47\n"));
+    assert_eq!(decode_board_payload(&encoded).unwrap(), payload);
+    let html = payload.markup_html().unwrap();
+    assert_eq!(html, "<p><strong>Markup</strong></p>");
+    let plain = source.add_floating("**Plain**", Vec2::new(300.0, 100.0));
+    assert!(copy(&source, &[plain], &[]).markup_html().is_none());
+}
+
+#[test]
 fn smart_object_clipboard_copies_table_and_remaps_all_stable_ids() {
     use crate::data_table::{
         Cell, Column, ColumnId, ColumnKind, DataTable, DataTableId, Row, RowId,
@@ -147,21 +165,72 @@ fn smart_object_clipboard_copies_table_and_remaps_all_stable_ids() {
 }
 
 #[test]
-fn markup_board_clipboard_uses_version_47_and_round_trips() {
+fn markup_and_smart_objects_together_need_board_clipboard_47() {
+    use crate::data_table::{
+        Cell, Column, ColumnId, ColumnKind, DataTable, DataTableId, Row, RowId,
+    };
+    use crate::smart_object::{SmartObjectRef, SmartViewRef};
+
     let mut source = hidden_sheet("Source", "Hidden anchor");
-    let topic = source.add_floating("**Markup**", Vec2::new(100.0, 100.0));
+    let mut table = DataTable::new(DataTableId(100));
+    table
+        .columns
+        .push(Column::new(ColumnId(101), "Revenue", ColumnKind::Number));
+    table
+        .rows
+        .push(Row::new(RowId(102), vec![Cell::Number(12.5)]));
+    let mut object = CanvasObject::shape(ShapeKind::Rectangle, rect(10.0, 20.0, 80.0, 40.0));
+    object.smart = Some(SmartObjectRef {
+        table: DataTableId(100),
+        view: SmartViewRef {
+            package: "thinoda.smart".into(),
+            definition: "chart.column".into(),
+            definition_hash: crate::smart_view::builtin_smart_view("thinoda.smart", "chart.column")
+                .unwrap()
+                .content_hash(),
+            package_resource: None,
+        },
+        edit_revision: 0,
+        bindings: BTreeMap::from([("values".into(), vec![ColumnId(101)])]),
+        elements: BTreeMap::new(),
+        options: BTreeMap::new(),
+        series_orientation: Default::default(),
+    });
+    let smart = source.add_smart_object(object, table).unwrap();
+    let topic = source.add_floating("**Markup**", Vec2::new(300.0, 100.0));
     source.topics.get_mut(&topic).unwrap().title_syntax = Some(crate::markup::MarkupSyntax::gfm(
         crate::markup::MarkupProfile::Inline,
     ));
 
-    let payload = copy(&source, &[topic], &[]);
+    // Each feature alone keeps its own minimum.
+    let smart_only = encode_board_payload(&copy(&source, &[], &[smart])).unwrap();
+    assert!(smart_only.starts_with("THINODA-BOARD-CLIPBOARD-46\n"));
+    let markup_only = encode_board_payload(&copy(&source, &[topic], &[])).unwrap();
+    assert!(markup_only.starts_with("THINODA-BOARD-CLIPBOARD-47\n"));
+
+    // Both together take the higher version, and 47 accepts both.
+    let payload = copy(&source, &[topic], &[smart]);
     let encoded = encode_board_payload(&payload).unwrap();
     assert!(encoded.starts_with("THINODA-BOARD-CLIPBOARD-47\n"));
-    assert_eq!(decode_board_payload(&encoded).unwrap(), payload);
-    let html = payload.markup_html().unwrap();
-    assert_eq!(html, "<p><strong>Markup</strong></p>");
-    let plain = source.add_floating("**Plain**", Vec2::new(300.0, 100.0));
-    assert!(copy(&source, &[plain], &[]).markup_html().is_none());
+    let decoded = decode_board_payload(&encoded).unwrap();
+    assert_eq!(decoded, payload);
+    let mut destination = hidden_sheet("Destination", "Another hidden anchor");
+    let result = paste_board_selection(&mut destination, &decoded, Vec2::ZERO).unwrap();
+    assert!(destination.has_smart_objects());
+    assert!(destination.has_text_markup());
+    assert_eq!(result.objects.len(), 1);
+    destination.validate().unwrap();
+
+    let downgraded = encoded.replacen(
+        "THINODA-BOARD-CLIPBOARD-47",
+        "THINODA-BOARD-CLIPBOARD-46",
+        1,
+    );
+    assert!(
+        decode_board_payload(&downgraded)
+            .unwrap_err()
+            .contains("version 47")
+    );
 }
 
 fn hidden_sheet(title: &str, anchor_title: &str) -> Sheet {

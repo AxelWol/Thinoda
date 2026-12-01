@@ -1449,6 +1449,22 @@ mod tests {
     }
 
     #[test]
+    fn markup_projection_section_keeps_the_rich_marker_readable() {
+        let rich = RichClipboard::Board("THINODA-BOARD-CLIPBOARD-47\n{}".into());
+        let mut html = make_html("Bold", &rich).unwrap();
+        let markup = thinoda_core::markup::parse(
+            "**&lt;pre x** <script> $a+b$",
+            thinoda_core::MarkupProfile::Label,
+        )
+        .html_projection();
+        assert!(!markup.contains("<script") && !markup.contains("<pre"));
+        html.push_str(&format!(
+            "<div data-thinoda-markup-projection=\"1\"><p>{markup}</p></div>"
+        ));
+        assert_eq!(read_html(&html).unwrap(), Some(rich));
+    }
+
+    #[test]
     fn spreadsheet_html_tables_copy_and_paste_as_safe_tsv() {
         let rows = vec![
             vec!["A & B".into(), "Column".into()],
@@ -1493,22 +1509,6 @@ mod tests {
             read_html(clipboard.html.as_deref().unwrap()).unwrap(),
             Some(RichClipboard::SmartTable(text.into()))
         );
-    }
-
-    #[test]
-    fn markup_projection_section_keeps_the_rich_marker_readable() {
-        let rich = RichClipboard::Board("THINODA-BOARD-CLIPBOARD-47\n{}".into());
-        let mut html = make_html("Bold", &rich).unwrap();
-        let markup = thinoda_core::markup::parse(
-            "**&lt;pre x** <script> $a+b$",
-            thinoda_core::MarkupProfile::Label,
-        )
-        .html_projection();
-        assert!(!markup.contains("<script") && !markup.contains("<pre"));
-        html.push_str(&format!(
-            "<div data-thinoda-markup-projection=\"1\"><p>{markup}</p></div>"
-        ));
-        assert_eq!(read_html(&html).unwrap(), Some(rich));
     }
 
     #[test]

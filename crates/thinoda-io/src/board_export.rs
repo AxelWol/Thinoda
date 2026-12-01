@@ -42,7 +42,7 @@ pub const NATIVE_FORMAT_VERSION: u64 = 58;
 /// 54 draw.io zone source IDs, 55 draw.io topic source IDs, and
 /// 56 draw.io group source IDs, 57 Smart Objects with sheet-owned typed tables,
 /// and 58 source-owned markup syntax metadata (including the remembered draw.io
-/// page math flag).
+/// page math flag). A 58 file may also carry Smart Objects.
 /// Workbooks without newer content keep their previous format version.
 pub fn required_native_version(book: &Workbook) -> u64 {
     if book.has_text_markup() || book.has_drawio_page_math() {
@@ -880,8 +880,8 @@ fn drawio_losses<'a>(sheets: impl IntoIterator<Item = &'a Sheet>) -> Vec<ExportL
     let mut grid_settings = 0;
     let mut background_appearance = 0;
     let mut card_appearance = 0;
-    let mut smart_objects = 0;
     let mut math_literal = 0;
+    let mut smart_objects = 0;
     for sheet in sheets {
         math_literal += crate::drawio::math_export_policy(sheet).1;
         sankey += usize::from(sheet.has_sankey());
@@ -1116,11 +1116,11 @@ fn drawio_losses<'a>(sheets: impl IntoIterator<Item = &'a Sheet>) -> Vec<ExportL
         ),
         (ExportLoss::TopicDetailsDropped, details),
         (ExportLoss::SlidesDropped, slides),
+        (ExportLoss::DrawioMathLiteral, math_literal),
         (
             ExportLoss::SmartObjectsFlattenedForOtherEditors,
             smart_objects,
         ),
-        (ExportLoss::DrawioMathLiteral, math_literal),
     ] {
         if count > 0 {
             out.push(loss(count));
