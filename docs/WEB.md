@@ -808,6 +808,7 @@ Keyboard shortcuts and visible zoom/Fit controls remain alternatives.
 | iPhone/iPad Safari and Android Chrome, browser/PWA | Shared WASM code compiles; real browser gesture delivery, pointer cancellation, text input, orientation and installed-PWA behavior remain open. No native iOS/Android package is implied. |
 | All UI surfaces and accessibility | Shared canvas tap/double-tap/hold, sheet/menu/Settings/Symbols-inspector swipes, Outline release safety and guarded Settings/Symbols actions have automated coverage. Device-delivered gestures, topic moves, remaining inspector properties, touch targets and AT/OS-reserved gestures still need the full acceptance matrix in PLAN. |
 | Browser zoom ownership | The viewport no longer caps or disables browser-controlled zoom. A pinch on the full-screen canvas belongs to map navigation; browser controls/keyboard zoom the page, and visible app controls zoom the map. Eframe prevents browser defaults for canvas touch events. Verify these paths in browser/device testing; map pinch alone is not page zoom or proof of low-vision acceptance. |
+| Mobile system safe areas | The web shell opts into `viewport-fit=cover`, reads all four CSS `safe-area-inset-*` values, and constrains egui content to the inset content rectangle. Insets are refreshed from computed CSS each frame and converted by egui UI zoom; the canvas and browser pointer coordinates remain full-viewport. `100dvh` tracks the dynamic viewport where supported. iOS Safari, installed iOS web app, Android Chrome and installed-PWA visual/hit-test acceptance remains pending. |
 
 See [the gesture workstream](PLAN.md#immediate-next-work) for official platform
 references and remaining tasks. Do not disable system accessibility gestures or
@@ -979,6 +980,10 @@ the raw error under **Technical details**:
 - The web entry point installs pointer feedback for enabled, hovered click-only
   controls, including custom tabs and buttons. Text, resize and drag cursors
   retain precedence; desktop cursor behavior is unchanged.
+- The browser canvas stays edge-to-edge so browser pointer coordinates remain
+  viewport-relative. The web app reads CSS safe-area environment values and
+  constrains its egui root UI to the resulting safe content rectangle. When the
+  browser supplies zero insets, this is a no-op for desktop layout.
 
 ## Testing
 - Use Node.js 24, selected by the repository root `.node-version` file. CI reads
@@ -989,8 +994,8 @@ the raw error under **Technical details**:
   checks real PNG dimensions/manifest scope, install/dismiss/error/standalone
   states, and offline worker cache/update isolation without installing software.
 - `cargo test -p xtask` checks opaque maskable safe zones, complete/versioned
-  shell generation and icon generation. `cargo xtask icons` regenerates PWA
-  assets together with the existing desktop icons.
+  shell generation and icon generation. `cargo xtask icons` regenerates PWA,
+  desktop and the native iOS/iPadOS asset catalog without signing.
 - `cargo test -p thinoda-web` exercises browser hover feedback on the shared
   widgets, including disabled controls, theme changes and specialized cursors.
 - `cargo test --workspace` covers the shared code, including the virtual file
