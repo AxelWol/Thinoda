@@ -2,12 +2,14 @@ _Last updated: 2026-12-01 13:40:01 UTC (non-binding repository metadata)._ <!-- 
 
 # Apple platforms feasibility contract — issues #178 (iOS) and #179 (iPadOS)
 
-Status: **P1 feasibility spike in progress.** The spike now has a Rust static
-library entry point, a minimal Xcode host, and a PR compile workflow. None has
-yet been built with Apple's SDK or launched on a simulator/device. No claim
-here means Thinoda currently ships or supports a native iOS/iPadOS app. Native
-Apple mobile targets stay **unsupported** until the acceptance gates in §12
-pass on physical devices.
+Status: **P1 implementation in progress.** The native app has a Rust static
+library entry point and minimal Xcode host, and has launched in local iPhone
+and iPad simulators. [CI run 46863186177](https://github.com/AxelWol/Thinoda/actions/runs/46863186177)
+successfully built the Xcode host for simulator and device targets; its
+simulator startup smoke steps were skipped. No claim here means Thinoda
+currently ships or supports a native iOS/iPadOS app. Native Apple mobile
+targets stay **unsupported** until the acceptance gates in §12 pass on physical
+devices.
 
 Snapshot: Thinoda 0.32.0, `main` at `93b4de29`. Evidence was gathered in
 November 2026.
@@ -590,10 +592,11 @@ image. The Any appearance is
 an opaque full-bleed icon, the Dark image supplies transparent foreground
 artwork, and the Tinted image is grayscale for system recoloring. Apple's
 current guidance does not require layered/Icon Composer assets for this
-iOS/iPadOS target. Unsigned simulator/device compilation and
-packaged metadata, Home Screen appearance and dark/tinted visual checks still
-need Mac/Xcode validation. Signing and App Store distribution remain outside
-this task.
+iOS/iPadOS target. CI run 46863186177 successfully compiled the Xcode host for
+simulator and device targets; the simulator startup smoke steps were skipped.
+Packaged metadata and Home Screen appearance, including dark/tinted visual
+checks, still need Mac/Xcode validation. Signing and App Store distribution
+remain outside this task.
 
 ## 16. Mobile web/WASM safe areas
 
