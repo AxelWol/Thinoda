@@ -20,8 +20,10 @@ Terminal on the Mac directly. Verify the SSH host key and enter any password
 at the prompt. This run used Windows PowerShell with Paramiko for
 noninteractive SSH and SFTP, with host-key verification against the existing
 `known_hosts`. Keep LAN login details and credentials out of Git. The Mac had
-a logged-in GUI session during this run; use it for manual interaction in
-Simulator.
+a logged-in GUI session during this run; use **Device Hub** for manual
+interaction with the iOS simulators. On this Mac the GUI tool is named
+Device Hub, not Simulator. The Xcode CLI and runtime names still use
+"Simulator".
 
 On the Mac, check the selected tools and available simulators:
 
@@ -88,13 +90,18 @@ xcodebuild -project crates/thinoda-ios/apple/ThinodaP1.xcodeproj -scheme Thinoda
 Check `"$ROOT/xcode.log"` for `BUILD SUCCEEDED`. `ARCHS=arm64` keeps
 Xcode from asking for an Intel slice that the Rust archive does not contain.
 
-## Install and launch in Simulator
+## Install and launch in Device Hub
 
-Use the UDID from `xcrun simctl list devices available` to select the desired
-model and runtime. Boot one simulator at a time: running two on this 8 GiB
-Mac caused heavy swapping and stalled simulator commands. First boot can
-take several minutes while the runtime migrates its data. In the same shell
-where `ROOT` is set:
+Open **Device Hub** from Xcode on the Mac and select the iPhone 18 Pro or
+iPad Pro 11-inch (M5) on iOS 27.2. Tap **Thinoda P1** on its Home Screen; it
+is already installed from the smoke test. Use the Mac's Terminal (not a shell
+on the Windows machine) for the `xcrun simctl` commands below.
+
+Alternatively, use the UDID from `xcrun simctl list devices available` to
+select the desired model and runtime. Boot one simulator at a time: running
+two on this 8 GiB Mac caused heavy swapping and stalled simulator commands.
+First boot can take several minutes while the runtime migrates its data. In
+the same shell where `ROOT` is set:
 
 ```sh
 SIM='<simulator-udid>'
@@ -116,9 +123,9 @@ xcrun simctl io "$SIM" screenshot "$ROOT/ThinodaP1-$SIM.png"
 ps -p "${launch##* }" -o pid=,etime=,comm=
 ```
 
-Use `open -a Simulator` from the Mac's graphical session to interact with
-the booted simulator. To diagnose a launch failure or a blank screen,
-inspect the screenshot, stderr, and recent simulator log:
+Use Device Hub to interact with the booted simulator. To diagnose a launch
+failure or a blank screen, inspect the screenshot, stderr, and recent
+simulator log:
 
 ```sh
 tail -n 40 "$ROOT/ThinodaP1-$SIM.stderr"
