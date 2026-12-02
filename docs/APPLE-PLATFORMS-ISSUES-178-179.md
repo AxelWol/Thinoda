@@ -574,45 +574,41 @@ document was then re-checked for consistency:
 - **D4:** the environment holds names only. No secret values are in the
   repository or the issues.
 
-## 15. Queued follow-up: complete native iOS app icons
+## 15. Native iOS app icons
 
 Owner request (2026-12-02): the installed app has no Home Screen icon.
-After the current safe-area correction, add complete native iOS/iPadOS icon
-support to the crate-local Xcode host using Thinoda's existing artwork.
-This is planned work, not implemented or validated support.
+The crate-local Xcode host now uses a generated asset catalog sourced from
+Thinoda's existing logo artwork. `cargo xtask icons` regenerates the normal,
+dark and grayscale tinted 1024x1024 variants without changing desktop or PWA
+artwork. Xcode generates the platform-specific rendered sizes from those
+single-size assets; iOS/iPadOS do not need separate legacy scale slots.
 
-- Inventory Apple's current app-icon requirements for both supported OS
-  majors, including iPhone/iPad Home Screen, Spotlight, Settings,
-  notifications and App Store/distribution sizes and scales.
-- Supply every required asset-catalog entry and supported appearance
-  (including default, dark and tinted variants where applicable), plus
-  layered/Icon Composer assets where required by the supported SDKs.
-  Avoid placeholders, transparent legacy marketing icons, and missing slots.
-- Wire the icon catalog into the Xcode target, preserving existing desktop
-  and web artwork. Confirm asset compilation and packaged icon metadata for
-  unsigned simulator and device builds.
-- Reinstall on both local simulators, inspect the Home Screen and available
-  appearance modes, and retain screenshots. Record device-only or signed
-  distribution checks as pending rather than claiming simulator evidence
-  covers them.
+The Xcode target compiles the catalog as an app icon. Apple's
+[asset-catalog guidance](https://developer.apple.com/documentation/xcode/configuring-your-app-icon/)
+allows Xcode to generate current iOS/iPadOS icon sizes from a single 1024-pixel
+image. The Any appearance is
+an opaque full-bleed icon, the Dark image supplies transparent foreground
+artwork, and the Tinted image is grayscale for system recoloring. Apple's
+current guidance does not require layered/Icon Composer assets for this
+iOS/iPadOS target. Unsigned simulator/device compilation and
+packaged metadata, Home Screen appearance and dark/tinted visual checks still
+need Mac/Xcode validation. Signing and App Store distribution remain outside
+this task.
 
-## 16. Queued follow-up: mobile web/WASM safe areas
+## 16. Mobile web/WASM safe areas
 
 Owner request (2026-12-02): the Rust WASM web app also overlaps the system
-status area on iOS and Android. Schedule this after the native icon task
-above; it is not part of the current native safe-area implementation.
+status area on iOS and Android. The web shell now opts into `viewport-fit=cover`,
+uses CSS `env(safe-area-inset-*)` values on all four edges, and passes those
+insets to egui in zoom-adjusted coordinates. The app root is constrained and
+clipped to egui's safe content rectangle while the canvas stays full viewport,
+preserving pointer coordinates. `100dvh` is used where supported so changing
+browser viewport height is reflected without fixed device-specific padding.
 
-- Inspect the web viewport metadata, canvas sizing and browser/PWA display
-  modes. Feed actual platform safe areas, including CSS
-  `env(safe-area-inset-*)` where supplied, into the web layout/input boundary.
-  Do not hard-code a phone-specific status-bar height.
-- Reserve the top system/status/camera region without double-padding when
-  browser chrome already constrains the viewport. Keep canvas coordinates,
-  pointer/touch positions and egui zoom consistent; include bottom and side
-  insets where needed.
-- Refresh the reserved area after orientation, viewport and display-mode
-  changes. Preserve desktop browser layout.
-- Verify iOS Safari and installed web-app mode, plus Android Chrome and
-  installed PWA mode, in portrait and landscape. Retain screenshots showing
-  the menu below system UI and check hit-testing near the inset boundary.
-  Record any device/browser modes not exercised as pending.
+Automated tests cover CSS inset metadata, pixel-length parsing, all-edge layout
+and zoom conversion, and the zero-inset desktop path. The browser reads computed
+insets on each frame to follow orientation and viewport/display-mode changes.
+Visual and hit-test confirmation on iOS Safari and installed iOS web-app mode,
+plus Android Chrome and installed PWA mode in portrait and landscape, remains
+pending; do not treat desktop Chromium or simulator screenshots as that device
+acceptance.

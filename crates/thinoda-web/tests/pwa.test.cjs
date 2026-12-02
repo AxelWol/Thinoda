@@ -21,8 +21,21 @@ test("mobile viewport metadata leaves browser zoom available", () => {
     }));
     assert.equal(directives.get("width"), "device-width");
     assert.equal(directives.get("initial-scale"), "1");
+    assert.equal(directives.get("viewport-fit"), "cover");
     assert.equal(directives.has("maximum-scale"), false);
     assert.equal(directives.has("user-scalable"), false);
+});
+
+test("the mobile canvas reads platform safe areas without fixed device offsets", () => {
+    const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+    for (const edge of ["top", "right", "bottom", "left"]) {
+        assert.match(
+            html,
+            new RegExp(`--thinoda-safe-area-${edge}: env\\(safe-area-inset-${edge}, 0px\\)`),
+        );
+    }
+    assert.match(html, /@supports \(height: 100dvh\)/);
+    assert.doesNotMatch(html, /safe-area-inset-top:\s*\d+px/);
 });
 
 test("startup loader announces real phases and respects reduced motion", () => {
