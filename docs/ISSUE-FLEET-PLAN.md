@@ -94,8 +94,11 @@ crate-local Xcode host under `crates/thinoda-ios/apple`, and an objc2
 safe-area bridge. Local iOS 27.2 iPhone and iPad simulators rendered the
 template chooser and stayed alive, with controls below the status bar. Scene
 attachment depends on a workspace `[patch.crates-io]` pinning one upstream
-winit 0.30.13 backport commit from a personal fork (`molenick/winit`). That
-commit changes only iOS code, but the patch applies to every platform and
+winit 0.30.13 build from the owner's fork (`AxelWol/winit` rev `2f65e97b`):
+the `molenick/winit` scene backport plus one commit that reports the full view
+from iOS `inner_size`/`inner_position`, fixing stretched rendering and touch
+offset on devices. Both commits change only iOS code, but the patch applies to
+every platform and
 resolves `dpi` 0.1.1 from git. Remove the patch once a compatible winit
 release includes scene support. G1 remains open for iOS 26, rotation,
 input/editing, lifecycle, Duo, second iPad scene and physical devices; signing
