@@ -347,10 +347,15 @@ impl ThinodaApp {
         submenus.push(self.view_menu(false));
         let mut clipboard = clipboard();
         clipboard.insert(2, cmd("Copy as draw.io", Cmd::CopyAsDrawio));
+        let mut properties = vec![self.format_menu(target)];
+        if self.selected_smart_object().is_some() {
+            properties.push(submenu("Data", vec![cmd("Edit data…", Cmd::EditSmartData)]));
+        }
+        properties.push(self.zones_menu());
         grouped(vec![
             create,
             clipboard,
-            vec![self.format_menu(target), self.zones_menu()],
+            properties,
             submenus,
             vec![cmd("Command Palette…", Cmd::Palette)],
             vec![canvas("Delete", Action::Delete)],

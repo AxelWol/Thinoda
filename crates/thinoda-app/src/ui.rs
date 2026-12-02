@@ -5377,6 +5377,11 @@ impl ThinodaApp {
                 }
             }
             if !topics {
+                if self.command_available(&Cmd::EditSmartData)
+                    && ui.button(t("Edit data…")).clicked()
+                {
+                    picked = Some(Cmd::EditSmartData);
+                }
                 for (label, action) in [
                     ("Copy", Action::Copy),
                     ("Duplicate", Action::Duplicate),
@@ -8495,11 +8500,11 @@ impl ThinodaApp {
     fn data_tab(&mut self, ui: &mut Ui) {
         self.sankey_properties(ui);
         let touch_allowed = widgets::touch_activation_allowed(ui.ctx());
-        // Object styling stays in Style; Data only edits the selected topic.
         if self
             .doc()
             .is_some_and(|doc| !doc.view.board_selection.is_empty())
         {
+            self.board_smart_properties(ui);
             self.board_semantic_properties(ui);
             return;
         }

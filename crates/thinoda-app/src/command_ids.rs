@@ -109,6 +109,7 @@ impl Cmd {
                 BoardTool::PixelEraser => "board.tool.pixel-eraser",
                 BoardTool::Lasso => "board.tool.lasso",
             },
+            Self::EditSmartData => "board.edit-smart-data",
             Self::BoardAction(action) => match action {
                 BoardAction::Group => "board.group",
                 BoardAction::Ungroup => "board.ungroup",

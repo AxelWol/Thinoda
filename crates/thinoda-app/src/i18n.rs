@@ -5233,6 +5233,10 @@ const DE: &[(&str, &str)] = &[
         "Smart Objects entfallen in der öffentlichen XMind-Projektion",
     ),
     ("Edit data…", "Daten bearbeiten…"),
+    (
+        "Apply or cancel the open Smart Object data draft first.",
+        "Übernimm oder verwirf zuerst den geöffneten Entwurf der Smart-Object-Daten.",
+    ),
     ("Horizontal timeline", "Horizontale Zeitachse"),
     ("Vertical timeline", "Vertikale Zeitachse"),
     ("Show timeline axis", "Zeitachsen anzeigen"),

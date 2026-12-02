@@ -383,9 +383,11 @@ object. It is never clamped.
 
 ## 5. Spreadsheet-like data editing contract (#184)
 
-Entry points: double-click a smart object, inspector "Edit data…", context menu,
-keyboard command. Opens a **data dialog** (resizable window; docked panel on
-narrow web viewports) with the live chart preview beside or below the grid.
+Select one Smart Object and choose **Edit data…** from the Format Panel’s
+**Data** tab, **Data** in the right-click menu, or **Actions** in the floating
+selection menu. Chart and timeline settings also live in the Format Panel’s
+**Data** tab. The editor is a resizable window with the live preview beside or
+below the grid; its body scrolls independently of **Apply** and **Cancel**.
 
 | Capability | Contract |
 |---|---|
@@ -401,7 +403,7 @@ narrow web viewports) with the live chart preview beside or below the grid.
 | Transaction | Dialog edits are a draft with live preview; **Apply** commits one undoable document edit; **Cancel** discards; in-dialog undo/redo is local to the draft |
 | Not in v1 | Formulas, fill handle, sort/filter UI (timeline has its own sort command §6.5), cell styling, merged cells, multiple sheets |
 
-Locked objects open the dialog read-only. Concurrent canvas mutation of the same
+Locked objects do not allow editing. Concurrent canvas mutation of the same
 object while the dialog is open (e.g. undo) invalidates the draft with an
 explicit "object changed" prompt; it never overwrites newer state silently.
 

@@ -160,10 +160,13 @@ those system-owned controls. WinGet publishing remains paused.
   high-DPI devices and external-viewer appearance still require exploratory QA.
 - **Smart Objects and Timelines (v1):** Insert > Smart Objects adds bounded,
   editable chart and event-timeline views to a board. Each object owns a typed
-  table; use **Edit data** for spreadsheet-like cell edits, row/column changes,
-  role bindings, diagnostics and a live draft preview. Chart definitions are
-  versioned and pinned in the document; timeline events use the same table and
-  link rules. Apply commits one undoable edit, and native files retain the data.
+  table. The Format Panel’s **Data** tab contains the chart or timeline settings.
+  Choose **Edit data…** there, under **Data** in the right-click menu, or under
+  **Actions** in the floating selection menu. The resizable editor supports cell
+  edits, row/column changes, role bindings, diagnostics and a live draft preview.
+  Chart definitions are versioned and pinned in the document; timeline events
+  use the same table and link rules. Apply commits one undoable edit, and native
+  files retain the data.
   SVG, raster, PDF and Office exports render a static view; hover details are
   unavailable there and export preflight identifies omitted timeline details
   and the captured local date for an enabled today marker. Thinoda's draw.io

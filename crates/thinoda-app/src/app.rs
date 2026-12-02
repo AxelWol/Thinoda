@@ -71,6 +71,7 @@ pub enum Cmd {
     Canvas(Action),
     BoardTool(BoardTool),
     BoardAction(BoardAction),
+    EditSmartData,
     BoardRoot(SheetRootMode),
     BoardGrid(GridKind),
     BoardSnap,
@@ -1049,6 +1050,17 @@ impl ThinodaApp {
             Cmd::Canvas(action) => self.canvas_action(ctx, action),
             Cmd::BoardTool(tool) => self.select_board_tool(ctx, tool),
             Cmd::BoardAction(action) => self.run_board_action(action),
+            Cmd::EditSmartData => {
+                let result = self
+                    .doc()
+                    .zip(self.selected_smart_object())
+                    .filter(|(doc, id)| !crate::board_smart_data::is_locked(doc.doc.sheet(), *id))
+                    .ok_or_else(|| t("Not possible here").to_owned())
+                    .and_then(|(doc, id)| crate::board_smart_data::open(ctx, doc, id));
+                if let Err(error) = result {
+                    self.toasts.warning(error);
+                }
+            }
             Cmd::BoardRoot(mode) => self.set_board_root(mode),
             Cmd::BoardGrid(grid) => self.set_board_grid(grid),
             Cmd::BoardSnap => self.toggle_board_snap(),
@@ -2143,6 +2155,10 @@ impl ThinodaApp {
                         .doc()
                         .is_some_and(|doc| !doc.doc.sheet().canvas.objects_with_tag(tag).is_empty())
             }
+            Cmd::EditSmartData => self
+                .doc()
+                .zip(self.selected_smart_object())
+                .is_some_and(|(doc, id)| !crate::board_smart_data::is_locked(doc.doc.sheet(), id)),
             Cmd::BoardZoomSelection => {
                 !self.any_modal_open()
                     && self.mode == CenterMode::Map
