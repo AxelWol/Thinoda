@@ -1,0 +1,18 @@
+[package]
+name = "thinoda-ios"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+thinoda-app.workspace = true
+thinoda-platform.workspace = true
+anyhow.workspace = true
+eframe.workspace = true
+egui.workspace = true

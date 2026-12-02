@@ -20,7 +20,7 @@ use crate::{
     sheet_clipboard::{PreparedSheet, SheetWrite},
 };
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 mod native;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -84,6 +84,7 @@ impl DocumentGuard {
     }
 }
 
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 pub(crate) struct PreparedCopy {
     pub(crate) text: String,
     pub(crate) html: String,
@@ -97,6 +98,7 @@ pub(crate) struct Snapshot {
     html: Option<String>,
 }
 
+#[cfg(any(not(target_os = "ios"), test))]
 fn verify_cut_snapshot(prepared: &PreparedCopy, snapshot: &Snapshot) -> Result<(), String> {
     if snapshot.text.len() > MAX_BOARD_CLIPBOARD_BYTES {
         return Err("clipboard text exceeds the size limit".into());
@@ -146,7 +148,7 @@ pub(crate) struct ClipboardBridge {
     generation: u64,
     #[cfg(target_os = "windows")]
     pending_sheet: Option<(u64, PreparedSheet)>,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     transport: native::Transport,
     #[cfg(target_arch = "wasm32")]
     transport: web::Transport,
@@ -166,7 +168,7 @@ impl ClipboardBridge {
 
     fn write(&mut self, ctx: &egui::Context, prepared: PreparedCopy) -> Option<Completion> {
         let generation = self.next_generation();
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         {
             let _ = ctx;
             let result = self.transport.write(&prepared);
@@ -174,6 +176,15 @@ impl ClipboardBridge {
                 generation,
                 prepared,
                 result,
+            })
+        }
+        #[cfg(target_os = "ios")]
+        {
+            let _ = ctx;
+            Some(Completion::Write {
+                generation,
+                prepared,
+                result: Err("native clipboard is not available on iOS yet".into()),
             })
         }
         #[cfg(target_arch = "wasm32")]
@@ -185,10 +196,16 @@ impl ClipboardBridge {
     /// Writes plain text, cancelling any pending cut from an earlier write.
     fn write_text(&mut self, ctx: &egui::Context, text: String) -> Result<(), String> {
         self.next_generation();
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         {
             let _ = ctx;
             self.transport.write_text(&text)
+        }
+        #[cfg(target_os = "ios")]
+        {
+            let _ = ctx;
+            let _ = text;
+            Err("native clipboard is not available on iOS yet".into())
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -205,11 +222,20 @@ impl ClipboardBridge {
             let _ = ctx;
             return None;
         }
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         {
             let _ = ctx;
             let result = self.transport.write_sheet(&prepared, None);
             Some(Completion::SheetWrite { generation, result })
+        }
+        #[cfg(target_os = "ios")]
+        {
+            let _ = ctx;
+            let _ = prepared;
+            Some(Completion::SheetWrite {
+                generation,
+                result: Err("sheet clipboard is not available on iOS yet".into()),
+            })
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -223,7 +249,7 @@ impl ClipboardBridge {
         guard: DocumentGuard,
         fallback: Option<String>,
     ) -> Option<Completion> {
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         {
             let _ = ctx;
             let result = self.transport.read(fallback.as_deref());
@@ -231,6 +257,15 @@ impl ClipboardBridge {
                 guard,
                 fallback,
                 result,
+            })
+        }
+        #[cfg(target_os = "ios")]
+        {
+            let _ = ctx;
+            Some(Completion::Read {
+                guard,
+                fallback,
+                result: Err("native clipboard is not available on iOS yet".into()),
             })
         }
         #[cfg(target_arch = "wasm32")]
@@ -250,7 +285,7 @@ impl ClipboardBridge {
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     pub(crate) fn headless() -> Self {
         Self {
             transport: native::Transport::headless(),
@@ -258,7 +293,12 @@ impl ClipboardBridge {
         }
     }
 
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg(target_os = "ios")]
+    pub(crate) fn headless() -> Self {
+        Self::default()
+    }
+
+    #[cfg(all(test, not(any(target_arch = "wasm32", target_os = "ios"))))]
     fn with_fake(fake: std::rc::Rc<std::cell::RefCell<native::FakeClipboard>>) -> Self {
         Self {
             transport: native::Transport::with_fake(fake),

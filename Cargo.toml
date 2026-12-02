@@ -8,6 +8,7 @@ members = [
     "crates/thinoda-canvas",
     "crates/thinoda-ai",
     "crates/thinoda-app",
+    "crates/thinoda-ios",
     "crates/thinoda-web",
     "xtask",
 ]

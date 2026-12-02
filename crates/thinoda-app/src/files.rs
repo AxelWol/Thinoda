@@ -138,7 +138,7 @@ pub fn pick_files(
     directory: Option<&Path>,
     multiple: bool,
 ) -> Option<Vec<PathBuf>> {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     {
         let _ = purpose;
         let mut dialog = rfd::FileDialog::new();
@@ -157,6 +157,11 @@ pub fn pick_files(
             dialog.pick_file().map(|path| vec![path])
         }
     }
+    #[cfg(target_os = "ios")]
+    {
+        let _ = (purpose, title, filters, directory, multiple);
+        None
+    }
     #[cfg(target_arch = "wasm32")]
     {
         let _ = directory;
@@ -174,7 +179,7 @@ pub fn save_target(
     directory: Option<&Path>,
     target: Target,
 ) -> Option<PathBuf> {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     {
         let _ = target;
         let mut dialog = rfd::FileDialog::new();
@@ -189,6 +194,11 @@ pub fn save_target(
             dialog = dialog.set_directory(directory);
         }
         dialog.save_file()
+    }
+    #[cfg(target_os = "ios")]
+    {
+        let _ = (title, filters, file_name, directory, target);
+        None
     }
     #[cfg(target_arch = "wasm32")]
     {

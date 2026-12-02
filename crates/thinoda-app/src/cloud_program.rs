@@ -999,7 +999,7 @@ impl ThinodaApp {
         let allowed = activation_allowed
             && widgets::touch_activation_allowed(ui.ctx())
             && !self.file_ops.inline();
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         widgets::page_section(ui, t("Local backups"), |ui| {
             widgets::caption(
                 ui,

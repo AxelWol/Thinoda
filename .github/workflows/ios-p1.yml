@@ -1,0 +1,42 @@
+name: iOS P1 compile spike
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-p1-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios-check:
+    name: iOS and simulator compile
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check iOS device and simulator targets
+        run: |
+          cargo check --locked -p thinoda-ios --target aarch64-apple-ios
+          cargo check --locked -p thinoda-ios --target aarch64-apple-ios-sim
+          cargo clippy --locked -p thinoda-ios --target aarch64-apple-ios -- -D warnings
+          cargo clippy --locked -p thinoda-ios --target aarch64-apple-ios-sim -- -D warnings
+      - name: Build Xcode host for simulator
+        run: |
+          cargo build --locked -p thinoda-ios --target aarch64-apple-ios-sim
+          xcodebuild -project apple/ThinodaP1.xcodeproj -scheme ThinodaP1 -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CARGO_TARGET_SUBDIR=aarch64-apple-ios-sim/debug CODE_SIGNING_ALLOWED=NO build
+      - name: Build Xcode host for device
+        run: |
+          cargo build --locked -p thinoda-ios --target aarch64-apple-ios
+          xcodebuild -project apple/ThinodaP1.xcodeproj -scheme ThinodaP1 -destination 'generic/platform=iOS' CARGO_TARGET_SUBDIR=aarch64-apple-ios/debug CODE_SIGNING_ALLOWED=NO build
