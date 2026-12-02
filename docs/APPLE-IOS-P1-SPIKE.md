@@ -21,16 +21,16 @@ release or a support claim.
 
 ## Validation and remaining gate
 
-On the current Windows host, formatting, `cargo check -p thinoda-ios
--p thinoda-app -p thinoda-platform`, and `cargo clippy -p thinoda-ios
---all-targets -- -D warnings` pass. Workflow YAML parses.
+[GitHub Actions](https://github.com/AxelWol/Thinoda/actions/runs/46743125407)
+passed Rust checks and Clippy on both ARM64 iOS targets and built the unsigned
+Xcode hosts for simulator and device.
 
-The Apple target check is blocked locally: `ring` needs `clang` and the Apple
-SDK, which are not available in this environment. No `xcodebuild`, simulator,
-or physical-device launch has been run. The new GitHub workflow must pass on
-macOS before interpreting compile/link feasibility; G1 remains open until the
-simulator and physical-device launch, rendering, touch, keyboard, scene and
-safe-area checks in the contract are recorded.
+The [local Mac smoke test](local-apple-usage.md) built and installed the iOS
+27.2 simulator app, but UIKit rejected launch before rendering because the
+app does not adopt the `UIScene` lifecycle. This is a runtime blocker that
+the unsigned CI builds do not detect. G1 remains open until scene-aware
+launch, rendering, touch, keyboard and safe-area checks in the contract pass
+on the simulator and a physical device.
 
 DP0 remains a later deliverable: it still needs the sample map, mobile
 interaction/layout work, local Files integration, recovery validation, signing
