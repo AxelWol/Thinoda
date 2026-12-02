@@ -5175,6 +5175,7 @@ dependencies = [
  "objc2-ui-kit 0.3.2",
  "thinoda-app",
  "thinoda-platform",
+ "winit",
 ]
 
 [[package]]

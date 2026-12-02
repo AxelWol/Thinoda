@@ -9,8 +9,11 @@ certificate, or provisioning profile is needed for the simulator.
 
 The local test Mac reports an Apple M2 (`Mac14,2`, ARM64) with 8 GiB RAM,
 macOS 27.2.1 (26B131), Xcode 27.2 (27B52), and the iOS and iOS Simulator 27.2
-SDKs. The available simulator runtimes were iOS 27.0 and 27.2 (including a
-separate iPhone Duo runtime); no iOS 26.x simulator was available. The host
+SDKs. At the initial smoke test, the available runtimes were iOS 27.0 and
+27.2 (including a separate iPhone Duo runtime); iOS 26.x was not installed
+then. The resumed inventory on 2026-12-02 also includes iOS **26.5** (23F73
+and 23F77) and 27.1. Use the actual runtime/build from each result bundle
+rather than assuming an OS from the simulator's display name. The host
 app's deployment floor remains iOS 26.0. Apple Git 2.54.0 and Rust/Cargo
 1.99.0 were installed, including `aarch64-apple-ios-sim` and
 `aarch64-apple-ios`.
@@ -199,9 +202,10 @@ regression test checks actual menu placement, changing insets and UI zoom,
 not only the reported inset values.
 
 eframe still logged that it could not find a directory for its own UI state.
-This is not G1 acceptance. iOS 26.x, touch and keyboard input,
+Those initial captures are not G1 acceptance. iOS 26.x, touch and keyboard input,
 background/resume, actual rotation, Duo resizing, iPad multi-window, and
-physical devices were not validated.
+physical devices were not validated in that initial run. The resumed
+interaction checks below supersede only the explicitly measured items.
 
 The [iOS P1 workflow](../.github/workflows/ios-p1.yml) can also collect
 unsigned startup screenshots and logs on the Apple runner. Enable
@@ -209,3 +213,221 @@ unsigned startup screenshots and logs on the Apple runner. Enable
 head commit message of a push. Normal PR and push builds do not run the
 simulator smoke check. Inspect the `ios-p1-smoke` artifact to confirm the
 app UI rendered; a surviving process alone is not sufficient.
+
+## Local XCTest interaction probes
+
+The shared `ThinodaP1` scheme includes a simulator-only `ThinodaP1UITests`
+target. Build the Rust archive first, as above. Then run one simulator at
+a time, selecting an available UDID:
+
+```sh
+SIM='<simulator-udid>'
+RESULT="$ROOT/interaction-$(date +%Y%m%d-%H%M%S).xcresult"
+xcodebuild -project crates/thinoda-ios/apple/ThinodaP1.xcodeproj \
+  -scheme ThinodaP1 -configuration Debug \
+  -destination "platform=iOS Simulator,id=$SIM" \
+  -derivedDataPath "$ROOT/xcode" -resultBundlePath "$RESULT" \
+  -parallel-testing-enabled NO ARCHS=arm64 \
+  CARGO_TARGET_SUBDIR=aarch64-apple-ios-sim/debug CODE_SIGNING_ALLOWED=NO \
+  clean test > "$ROOT/interaction.log" 2>&1
+```
+
+Use a unique `.xcresult` path on each run. After changing test sources, use
+`clean test`: an earlier incremental iteration executed old probe behavior
+despite compiling the new source. The cause was not established; a clean
+runner rebuild executed the new selectors and attachments.
+
+On the local test Mac, the resumed checkout is
+`$HOME/Thinoda-ios-resume-20261202`, based on `develop` at `1d85ffc5`.
+It leaves the older, dirty spike checkout untouched and reuses its Cargo
+cache. For that setup, pass
+`LIBRARY_SEARCH_PATHS="$HOME/Thinoda-ios-p1.DGWEq8GK/source/target/aarch64-apple-ios-sim/debug"`
+and use `-derivedDataPath "$HOME/Thinoda-ios-resume-xcode"`.
+Do not reset the older checkout or copy its uncommitted source over this one.
+
+Inspect the exit status and `TEST SUCCEEDED`/`TEST FAILED` summary. Export
+the screenshots and retain their manifest:
+
+```sh
+xcrun xcresulttool export attachments --path "$RESULT" \
+  --output-path "$ROOT/interaction-evidence"
+```
+
+The probes launch with a unique, temporary `THINODA_HOME`, terminate the app,
+and remove only their own temporary profile. They do not discard existing
+user recovery data. English labels and hidden format/topic inspectors are
+**test fixtures**, not a production mobile layout. The production phone
+shell still needs adaptive inspector/toolbars and keyboard avoidance.
+The extra blank Home Screen icon named `ThinodaP1UITes...` is the XCTest
+runner, not the `Thinoda P1` app icon.
+
+AccessKit controls can expose a usable frame while XCTest's normal tap
+computes `(-1, -1)`. These probes locate semantic labels and tap the center
+of that element's current frame. Some menu popup items are absent from the
+accessibility tree. This workaround is not VoiceOver/accessibility
+acceptance. Captures wait for UIKit transitions to settle; exported
+landscape images may retain portrait pixel dimensions with rotated content.
+
+### Keyboard and lifecycle limitations
+
+ASCII software-keyboard entry reaches the topic editor. The pinned winit
+UIKit `handle_insert_text` emits Return as a character key for `\n`, whereas
+egui-winit discards control text and expects a named Enter key. An egui raw
+input hook is too late to recover it.
+
+The owner chose a crate-local app workaround, not a new winit fork.
+`thinoda-ios/src/input.rs` wraps the supported `eframe::create_native`
+application handler and normalizes exact newline/carriage-return keys before
+eframe receives them. It forwards the existing events, including their
+pressed/released state, without synthesizing another pair. Already-named
+Enter, ordinary text, dead keys and multiline composition text are unchanged.
+Focused unit tests cover those boundaries. Remove this adapter once the
+pinned backend emits `NamedKey::Enter`. Do not mutate Cargo caches or swizzle
+UIKit. The existing UIScene backport is still required.
+
+The final clean matrix passed all three probes on each target (12/12):
+
+| Target/runtime | Retained result bundle under `$HOME` |
+|---|---|
+| iPhone 17 Pro / iOS 26.5 (23F77) | `Thinoda-ios-26-phone-background.xcresult` |
+| iPad Pro 11-inch (M5) / iOS 26.5 (23F77) | `Thinoda-ios-26-ipad-background.xcresult` |
+| iPhone 18 Pro / iOS 27.2 (24B8117) | `Thinoda-ios-27-phone-background.xcresult` |
+| iPad Pro 11-inch (M5) / iOS 27.2 (24B8117) | `Thinoda-ios-27-ipad-background.xcresult` |
+
+Matching `.log` files and `-evidence` directories retain the console output,
+attachment manifests, summary JSON and screenshots. Return/recovery verifies
+the editor value, presses software-keyboard Return, requires the editor to
+close and checks the committed title and restored snapshot. The icon probe
+explicitly selects Any, Dark and Tinted, then restores the original mode.
+Earlier four-simulator baseline runs used blur commit, so they are not
+evidence of the Return fix.
+
+Retain `Thinoda-ios-26-return-icons.xcresult` (runner termination before
+typing) and `Thinoda-ios-27-phone-final.xcresult` (exact background-state wait
+failed) as failed attempts, not passes. The latter's eventual state was not
+recorded; its cause is unproven. The final helper accepts and logs both
+background and background-suspended, but every final Home transition actually
+observed background (state 3). The tests do not demonstrate suspension.
+
+An idle snapshot followed by termination and restoration is distinct from
+the contract's R1 suspension-flush and R2 abrupt-loss tests. Do not infer
+an immediate background flush, a proven edit-loss bound, physical-device
+suspension behavior, IME/composition, autocorrect or hardware-keyboard
+acceptance from these simulator probes.
+
+## Physical-device and real-browser acceptance
+
+The owner selected Xcode automatic **development** signing through the fleet
+coordinator, using an Apple Development identity and a development profile
+for the paired devices. Keep the approved team as a command-line or local
+untracked override; do not commit private keys, profiles or account secrets.
+No signing asset or setting was changed during these unsigned probes.
+The owner's subsequent direct request authorizes development-signed installs
+on the connected iPhone and iPad. Execution still needs an available
+development identity/profile. TestFlight and App Store remain unapproved.
+
+Latest physical readiness inventory:
+
+| Device | OS/build | Blocking prerequisite |
+|---|---|---|
+| iPhone 12 Pro | iOS 27.2.1 / 24B156 | Developer Mode now enabled; wired connection; unlocked at the latest check |
+| iPad Pro 12.9-inch (5th generation) | iPadOS 27.2.1 / 24B156 | Developer Mode enabled; network connection; unlocked at the latest check |
+
+The host has a usable, compatible iOS developer disk image (27B52).
+`xcrun devicectl device info ddiServices --device <device-id> --auto-mount-ddis`
+initially failed on the iPad with CoreDeviceError 12040/10003 because it was
+locked. A later lock-state check reports both devices unlocked since boot
+with no passcode currently required. No Apple Development identity was
+present at that check. Device lock, trust and Developer Mode confirmations are owner actions,
+not checks to bypass. A connected device is not a successful app run.
+
+For each owner-assisted run, record the Thinoda revision/URL, device model,
+OS/browser version, display mode, orientation and screenshot, plus the
+actual interaction result:
+
+| Target | Required checks |
+|---|---|
+| Native iPhone/iPad | Launch, portrait/landscape editing, keyboard opening/closing, Return, IME/composition and autocorrect. On iPad also use a real hardware keyboard. Verify background/resume and the R1/R2 recovery cases with content comparison. |
+| Home Screen icons | Select Any, Dark and Tinted appearances explicitly. Capture the installed native app icon in each mode on simulators and physical devices; system light/dark appearance alone does not establish the selected Home Screen icon mode. |
+| iOS Safari | Portrait/landscape with browser bars expanded and collapsed. Tap app controls next to every safe edge and confirm the intended control receives the tap. |
+| iOS standalone web app | Install from Safari, launch from Home Screen, then repeat orientation and edge-hit checks. Record standalone mode separately from a Safari tab. |
+| Android Chrome / installed PWA | Repeat both display modes and orientations on an actual Android device, including gesture-navigation edges and changing browser bars. |
+
+Use a throwaway document and capture before/after edge interactions.
+Desktop Chromium, responsive emulation and native simulator screenshots
+cannot substitute for these real mobile-browser checks.
+
+### Owner-run browser/PWA evidence checklist
+
+The published URL is <https://axelwol.github.io/Thinoda/>. **Do not use
+its current deployment for this acceptance:** the fetched HTML still lacks
+`viewport-fit=cover` and uses the old unbounded canvas CSS. The coordinator
+selected a **temporary Mac-hosted HTTPS preview**, built from an unmodified
+checkout of exactly `1d85ffc5105e9588e0280c5ecc3a3a8872e879ee`. Do not publish
+this test build to Pages or `main`. Use the live URL, build time/identity and
+expiry from the coordinator handoff, not a stale URL copied from a prior run.
+
+1. Record the approved URL, source revision, device model, OS/browser versions
+   and loaded build identity. With Web Inspector/devtools, read
+   `document.querySelector('meta[name="thinoda-build"]')?.content`
+   (`<version>:<16-hex content revision>`). This identifies loaded assets,
+   not the active service worker. If absent or stale, stop and obtain the
+   intended deployment; do not clear site data to force an update.
+2. Save/download any important documents before changing display/storage
+   contexts. Create a throwaway map with a distinctive title. Test **four
+   separate contexts**: iOS Safari tab; iOS Home Screen standalone app added
+   from Safari; Android Chrome tab; installed Android PWA. Confirm standalone
+   mode separately; an ordinary browser shortcut is not a PWA-mode pass.
+3. In each context, capture portrait and landscape with the full screen
+   visible, including status/notch/camera, browser bars and home/gesture area.
+   In browser tabs repeat with bars expanded and collapsed; in installed
+   apps record that browser bars are absent.
+4. At each orientation/bar state, tap the nearest app control or canvas target
+   beside **each of the four safe edges**. Capture before/after and record the
+   expected action and actual result (for example opening and closing a menu,
+   selecting a tab, or selecting the edge-adjacent test topic). Also edit text
+   near an edge with the keyboard open, close it, and repeat the tap.
+5. **Pass:** controls, text and overlays stay inside the usable safe rectangle;
+   the intended target receives each tap with no shifted coordinates, clipping,
+   unreachable control or system-area overlap after rotation, bar changes and
+   keyboard dismissal. Otherwise record **fail** with the exact context,
+   orientation, action and screenshots. An unexercised edge/context is
+   **not tested**, not pass. Return the evidence with the loaded build identity.
+
+### Temporary web preview operations
+
+The owner approved installing Trunk, the `wasm32-unknown-unknown` Rust target
+and cloudflared on the Mac. The installed tools report Trunk 0.21.14 and
+cloudflared 2026.10.0. No tunnel account, login or secret is required.
+Homebrew automatic updates and unrelated dependent upgrades were disabled
+for this scoped tool installation; existing projects were not reset.
+
+The clean checkout is `$HOME/Thinoda-web-safearea-1d85ffc5`. Confirm the full
+revision above and an empty `git status --porcelain`, then run:
+
+```sh
+export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=1
+cd "$HOME/Thinoda-web-safearea-1d85ffc5/crates/thinoda-web"
+trunk build --release --locked
+```
+
+Do not run this memory-intensive build concurrently with the simulator
+matrix on the 8-GiB Mac. Retain the build log, UTC build time and generated
+`thinoda-build` identity; verify the checkout stayed unmodified. Keep at
+least 4 GiB free during the build and stop/report if the budget is unsafe.
+
+Serve **only the generated `dist`**, with a Python static server bound to
+`127.0.0.1`, never the checkout, home directory or app profile. Reject symlinks
+and directory listing. Expose that loopback URL using an account-free
+[Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/);
+anyone with its random HTTPS URL can fetch the public test app.
+Use an empty tunnel config rather than modifying an existing account config.
+
+Verify the external HTTPS HTML is byte-for-byte identical to `dist/index.html`,
+contains `viewport-fit=cover` and `100dvh`, and has the expected generated build
+identity before handing it to the owner. Record the supervisor/tunnel PIDs
+and exact expiry privately. The supervisor must close its HTTP listener and
+terminate its own tunnel on stop or after **24 hours**, whichever comes first;
+stop earlier when the owner reports results. Do not stop unrelated processes.
+Export throwaway test documents before the temporary origin disappears.
