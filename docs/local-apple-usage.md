@@ -315,6 +315,35 @@ an immediate background flush, a proven edit-loss bound, physical-device
 suspension behavior, IME/composition, autocorrect or hardware-keyboard
 acceptance from these simulator probes.
 
+### Duo and advertised generic resizing
+
+The separate probe retains `Thinoda-duo-resize-20261202` under `$HOME`
+(mirrored into this session's `ios-duo-resize` evidence). It is not part of
+the four-target, 12/12 XCTest result above.
+
+Use `simctl io <device> enumerate` to discover actual display names/IDs before
+capturing. This runtime advertised two integrated displays and a `Resizable`
+display. `simctl io <device> screenConfig --help` is not a valid help command;
+the resulting exit 117 was command usage, not an app crash.
+
+After confirming Thinoda is foreground, `xcrun devicectl device appResize
+start --device <device> --preferred-size 800x600` starts a session that must
+remain alive while another command runs `device appResize set --device
+<device> --preferred-size <width>x<height>`. Interrupt only that owned session
+to restore the original display. Capture the advertised resizable display
+explicitly and compare actual PNG dimensions, not just the requested size.
+This tests generic scene resizing, not a physical fold/hinge transition.
+
+The initial 800x600 session reported success but captured black at 7680x4320;
+retain it as a failure. Later requests rendered at 1500x2400 (500x800 request)
+and 3000x2100 (1000x700 request), and the same app survived returning to its
+primary display. Primary-screen screenshots visibly show the right-side
+camera/status capsule overlapping chooser content. Reserved-region
+acceptance therefore fails despite successful launch and partial resizing.
+Do not count black captures, surviving PIDs or successful CLI requests as
+rendering passes. See the contract's Duo findings for limits and remaining
+bridge/layout work.
+
 ## Physical-device and real-browser acceptance
 
 The owner selected Xcode automatic **development** signing through the fleet

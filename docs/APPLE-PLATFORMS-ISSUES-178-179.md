@@ -718,3 +718,28 @@ the failed attempts separately from the four final passing result bundles.
 `create_native` retains eframe's renderer/lifecycle implementation but uses
 its external-loop wrapper; close/error behavior is not identical to the
 previous `run_native` process-exit wrapper and needs continued lifecycle QA.
+
+### Duo simulator: launch and partial resize evidence
+
+The local iOS 27.2 Duo simulator launches and renders the template chooser
+after explicit foreground activation. The initial launch PID and Home Screen
+capture alone did not prove rendering. Its advertised integrated displays
+were 1398x2034 and 2007x2853 pixels; only the primary display rendered the app
+in this probe, while the other capture was black. These are simulator
+observations, not verified physical-device specifications or fold behavior.
+
+The advertised `Resizable` display supports `devicectl device appResize`.
+The session reported an 800x600 initial scene, but the first capture remained
+a black 7680x4320 framebuffer: **initial resize is not accepted**. Subsequent
+500x800 and 1000x700 requests produced rendered 1500x2400 and 3000x2100
+captures with visibly reflowed template grids. The same app process survived
+the session and rendered again after it ended. Process survival and two
+working geometries do not turn the initial blank frame into a pass.
+
+The primary Duo capture also exposes a **reserved-region failure**: the
+right-side camera/status capsule overlaps chooser content. Do not claim Duo
+safe-area acceptance from the normal-phone inset tests or add model-specific
+padding. P2's reserved-region bridge/layout work and fold/display-transition
+QA remain necessary. Root causes of the blank initial resize and reserved
+overlap are not established by these screenshots. Fixtures still hide desktop
+inspectors; input, edge hit-testing and multi-window are not accepted here.
