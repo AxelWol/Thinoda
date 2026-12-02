@@ -1,6 +1,8 @@
 //! Native iOS entry point. The Xcode host calls this function from `main`;
 //! eframe/winit then owns `UIApplicationMain` and the UIKit event loop.
 
+#[cfg(any(target_os = "ios", all(test, not(target_arch = "wasm32"))))]
+mod input;
 mod safe_area;
 
 #[cfg(target_os = "ios")]
@@ -37,7 +39,9 @@ fn run() -> anyhow::Result<()> {
         ..Default::default()
     };
 
-    eframe::run_native(
+    let event_loop =
+        winit::event_loop::EventLoop::<eframe::UserEvent>::with_user_event().build()?;
+    let app = eframe::create_native(
         "Thinoda",
         options,
         Box::new(move |cc| {
@@ -46,8 +50,10 @@ fn run() -> anyhow::Result<()> {
                 thinoda_app::ThinodaApp::launch(startup, &[]),
             )))
         }),
-    )
-    .map_err(|error| anyhow::anyhow!("{error}"))
+        &event_loop,
+    );
+    event_loop.run_app(&mut input::IosInput(app))?;
+    Ok(())
 }
 
 #[cfg(all(target_os = "ios", target_abi = "sim"))]

@@ -13,13 +13,14 @@
 			productRefGroup = 000000000000000000000004;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (000000000000000000000005 /* ThinodaP1 */, );
+			targets = (000000000000000000000005 /* ThinodaP1 */, 000000000000000000000101 /* ThinodaP1UITests */, );
 		};
 		000000000000000000000003 /* mainGroup */ = {
 			isa = PBXGroup;
 			children = (
 				000000000000000000000009 /* Sources */,
 				000000000000000000000039 /* Assets.xcassets */,
+				000000000000000000000102 /* ThinodaP1UITests.m */,
 				000000000000000000000008 /* Frameworks */,
 				000000000000000000000004 /* Products */,
 			);
@@ -27,7 +28,7 @@
 		};
 		000000000000000000000004 /* Products */ = {
 			isa = PBXGroup;
-			children = (000000000000000000000010 /* ThinodaP1.app */, );
+			children = (000000000000000000000010 /* ThinodaP1.app */, 000000000000000000000103 /* ThinodaP1UITests.xctest */, );
 			name = Products;
 			sourceTree = "<group>";
 		};
@@ -67,6 +68,62 @@
 			productReference = 000000000000000000000010 /* ThinodaP1.app */;
 			productType = "com.apple.product-type.application";
 		};
+		000000000000000000000101 /* ThinodaP1UITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000000000000000000000104;
+			buildPhases = (000000000000000000000105, 000000000000000000000106, );
+			buildRules = ();
+			dependencies = (000000000000000000000112, );
+			name = ThinodaP1UITests;
+			productName = ThinodaP1UITests;
+			productReference = 000000000000000000000103;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		000000000000000000000102 = { isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ThinodaP1UITests/ThinodaP1UITests.m; sourceTree = "<group>"; };
+		000000000000000000000103 = { isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ThinodaP1UITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000000104 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (000000000000000000000108, 000000000000000000000109, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		000000000000000000000105 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000107, ); runOnlyForDeploymentPostprocessing = 0; };
+		000000000000000000000106 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		000000000000000000000107 = { isa = PBXBuildFile; fileRef = 000000000000000000000102; };
+		000000000000000000000108 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.axelwol.thinoda.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = ThinodaP1;
+			};
+			name = Debug;
+		};
+		000000000000000000000109 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.axelwol.thinoda.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = ThinodaP1;
+			};
+			name = Release;
+		};
+		000000000000000000000111 = { isa = PBXContainerItemProxy; containerPortal = 000000000000000000000001; proxyType = 1; remoteGlobalIDString = 000000000000000000000005; remoteInfo = ThinodaP1; };
+		000000000000000000000112 = { isa = PBXTargetDependency; target = 000000000000000000000005; targetProxy = 000000000000000000000111; };
 		000000000000000000000019 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
