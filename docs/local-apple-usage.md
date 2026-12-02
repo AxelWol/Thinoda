@@ -20,8 +20,10 @@ Terminal on the Mac directly. Verify the SSH host key and enter any password
 at the prompt. This run used Windows PowerShell with Paramiko for
 noninteractive SSH and SFTP, with host-key verification against the existing
 `known_hosts`. Keep LAN login details and credentials out of Git. The Mac had
-a logged-in GUI session during this run; use it for manual interaction in
-Simulator.
+a logged-in GUI session during this run; use **Device Hub** for manual
+interaction with the iOS simulators. On this Mac the GUI tool is named
+Device Hub, not Simulator. The Xcode CLI and runtime names still use
+"Simulator".
 
 On the Mac, check the selected tools and available simulators:
 
@@ -88,13 +90,18 @@ xcodebuild -project crates/thinoda-ios/apple/ThinodaP1.xcodeproj -scheme Thinoda
 Check `"$ROOT/xcode.log"` for `BUILD SUCCEEDED`. `ARCHS=arm64` keeps
 Xcode from asking for an Intel slice that the Rust archive does not contain.
 
-## Install and launch in Simulator
+## Install and launch in Device Hub
 
-Use the UDID from `xcrun simctl list devices available` to select the desired
-model and runtime. Boot one simulator at a time: running two on this 8 GiB
-Mac caused heavy swapping and stalled simulator commands. First boot can
-take several minutes while the runtime migrates its data. In the same shell
-where `ROOT` is set:
+Open **Device Hub** from Xcode on the Mac and select the iPhone 18 Pro or
+iPad Pro 11-inch (M5) on iOS 27.2. Tap **Thinoda P1** on its Home Screen; it
+is already installed from the smoke test. Use the Mac's Terminal (not a shell
+on the Windows machine) for the `xcrun simctl` commands below.
+
+Alternatively, use the UDID from `xcrun simctl list devices available` to
+select the desired model and runtime. Boot one simulator at a time: running
+two on this 8 GiB Mac caused heavy swapping and stalled simulator commands.
+First boot can take several minutes while the runtime migrates its data. In
+the same shell where `ROOT` is set:
 
 ```sh
 SIM='<simulator-udid>'
@@ -116,9 +123,9 @@ xcrun simctl io "$SIM" screenshot "$ROOT/ThinodaP1-$SIM.png"
 ps -p "${launch##* }" -o pid=,etime=,comm=
 ```
 
-Use `open -a Simulator` from the Mac's graphical session to interact with
-the booted simulator. To diagnose a launch failure or a blank screen,
-inspect the screenshot, stderr, and recent simulator log:
+Use Device Hub to interact with the booted simulator. To diagnose a launch
+failure or a blank screen, inspect the screenshot, stderr, and recent
+simulator log:
 
 ```sh
 tail -n 40 "$ROOT/ThinodaP1-$SIM.stderr"
@@ -172,11 +179,29 @@ logs are under `render-confirmation/` in the Mac workspace above. An iPhone
 relaunch without reinstalling also rendered. Both simulators were shut down
 after the test; `Thinoda P1` remains installed on them.
 
-The status bar overlaps the app toolbar on both screens, and eframe logged
-that it could not find a directory for its own UI state. This is a startup
-and rendering smoke test, not G1 acceptance. Safe-area measurements, iOS
-26.x, touch and keyboard input, background/resume, Duo resizing, iPad
-multi-window, and physical devices were not validated.
+Those initial screenshots showed the status bar overlapping the toolbar.
+The native iOS shell now refreshes UIKit's safe-area insets each frame and
+constrains its content to egui's safe rectangle, rather than the full-screen
+root UI. Insets are converted from UIKit points to egui points at the
+current UI zoom; no fixed device-specific status-bar height is used.
+
+On 2026-12-02, the corrected build was installed on the same iPhone and iPad
+27.2 simulators. Both processes stayed alive, and the retained portrait
+screenshots show the system status bar above, not over, Thinoda's toolbar.
+Evidence and build/Clippy logs are in `safe-area-confirmation/` in the Mac
+workspace. The iPad already had an unsaved-work recovery dialog; its data
+was not discarded. The rebuilt app remains installed.
+
+Self-critique: setting input insets alone did not move the menu because
+egui 0.37's root UI covers the full viewport. The iOS shell also constrains
+the app's layout and clipping to the safe content rectangle. The focused
+regression test checks actual menu placement, changing insets and UI zoom,
+not only the reported inset values.
+
+eframe still logged that it could not find a directory for its own UI state.
+This is not G1 acceptance. iOS 26.x, touch and keyboard input,
+background/resume, actual rotation, Duo resizing, iPad multi-window, and
+physical devices were not validated.
 
 The [iOS P1 workflow](../.github/workflows/ios-p1.yml) can also collect
 unsigned startup screenshots and logs on the Apple runner. Enable

@@ -1,6 +1,8 @@
 //! Native iOS entry point. The Xcode host calls this function from `main`;
 //! eframe/winit then owns `UIApplicationMain` and the UIKit event loop.
 
+mod safe_area;
+
 #[cfg(target_os = "ios")]
 #[unsafe(no_mangle)]
 pub extern "C" fn start_thinoda_ios() -> i32 {
@@ -40,7 +42,9 @@ fn run() -> anyhow::Result<()> {
         options,
         Box::new(move |cc| {
             thinoda_app::install_context(&cc.egui_ctx);
-            Ok(Box::new(thinoda_app::ThinodaApp::launch(startup, &[])))
+            Ok(Box::new(safe_area::IosApp(
+                thinoda_app::ThinodaApp::launch(startup, &[]),
+            )))
         }),
     )
     .map_err(|error| anyhow::anyhow!("{error}"))

@@ -573,3 +573,46 @@ document was then re-checked for consistency:
   devices on the same test account (§11).
 - **D4:** the environment holds names only. No secret values are in the
   repository or the issues.
+
+## 15. Queued follow-up: complete native iOS app icons
+
+Owner request (2026-12-02): the installed app has no Home Screen icon.
+After the current safe-area correction, add complete native iOS/iPadOS icon
+support to the crate-local Xcode host using Thinoda's existing artwork.
+This is planned work, not implemented or validated support.
+
+- Inventory Apple's current app-icon requirements for both supported OS
+  majors, including iPhone/iPad Home Screen, Spotlight, Settings,
+  notifications and App Store/distribution sizes and scales.
+- Supply every required asset-catalog entry and supported appearance
+  (including default, dark and tinted variants where applicable), plus
+  layered/Icon Composer assets where required by the supported SDKs.
+  Avoid placeholders, transparent legacy marketing icons, and missing slots.
+- Wire the icon catalog into the Xcode target, preserving existing desktop
+  and web artwork. Confirm asset compilation and packaged icon metadata for
+  unsigned simulator and device builds.
+- Reinstall on both local simulators, inspect the Home Screen and available
+  appearance modes, and retain screenshots. Record device-only or signed
+  distribution checks as pending rather than claiming simulator evidence
+  covers them.
+
+## 16. Queued follow-up: mobile web/WASM safe areas
+
+Owner request (2026-12-02): the Rust WASM web app also overlaps the system
+status area on iOS and Android. Schedule this after the native icon task
+above; it is not part of the current native safe-area implementation.
+
+- Inspect the web viewport metadata, canvas sizing and browser/PWA display
+  modes. Feed actual platform safe areas, including CSS
+  `env(safe-area-inset-*)` where supplied, into the web layout/input boundary.
+  Do not hard-code a phone-specific status-bar height.
+- Reserve the top system/status/camera region without double-padding when
+  browser chrome already constrains the viewport. Keep canvas coordinates,
+  pointer/touch positions and egui zoom consistent; include bottom and side
+  insets where needed.
+- Refresh the reserved area after orientation, viewport and display-mode
+  changes. Preserve desktop browser layout.
+- Verify iOS Safari and installed web-app mode, plus Android Chrome and
+  installed PWA mode, in portrait and landscape. Retain screenshots showing
+  the menu below system UI and check hit-testing near the inset boundary.
+  Record any device/browser modes not exercised as pending.
