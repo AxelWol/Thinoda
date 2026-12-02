@@ -68,7 +68,9 @@ desktop inspector and keyboard avoidance still need the adaptive shell.
 DP0 remains a later deliverable: the simulator can edit the sample map, but
 mobile interaction/layout, local Files integration, full lifecycle/recovery
 acceptance and physical-device runs are still missing. The owner selected
-development signing through the coordinator; account/identity readiness
-and a development profile are still prerequisites. Both paired devices now
-report Developer Mode enabled and no passcode currently required.
+development signing through the coordinator. The first automatic development
+build failed with "User interaction is not allowed" and no matching iOS App
+Development profile; local Xcode/account/Keychain interaction is needed.
+Both paired devices report Developer Mode enabled and no passcode currently
+required. No signed app has been installed by this attempt.
 Distribution remains unapproved.

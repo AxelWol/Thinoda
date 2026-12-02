@@ -321,7 +321,7 @@ The owner selected Xcode automatic **development** signing through the fleet
 coordinator, using an Apple Development identity and a development profile
 for the paired devices. Keep the approved team as a command-line or local
 untracked override; do not commit private keys, profiles or account secrets.
-No signing asset or setting was changed during these unsigned probes.
+No signing asset or setting was changed during the unsigned simulator probes.
 The owner's subsequent direct request authorizes development-signed installs
 on the connected iPhone and iPad. Execution still needs an available
 development identity/profile. TestFlight and App Store remain unapproved.
@@ -337,9 +337,30 @@ The host has a usable, compatible iOS developer disk image (27B52).
 `xcrun devicectl device info ddiServices --device <device-id> --auto-mount-ddis`
 initially failed on the iPad with CoreDeviceError 12040/10003 because it was
 locked. A later lock-state check reports both devices unlocked since boot
-with no passcode currently required. No Apple Development identity was
-present at that check. Device lock, trust and Developer Mode confirmations are owner actions,
-not checks to bypass. A connected device is not a successful app run.
+with no passcode currently required. The initial empty signing-identity
+inventory is stale: the host subsequently reports four valid signing
+identities.
+
+The authorized automatic development build, with the team passed only on the
+command line, failed with **"User interaction is not allowed"** and **no
+matching iOS App Development provisioning profile**. Its output is unsigned
+and was not installed. The full log remains private on the Mac at
+`$HOME/Thinoda-ios-development-signing.log`. This does not establish which
+account/Keychain interaction failed.
+
+The owner must check Xcode > Settings > Accounts locally, then run the
+development build from a Terminal in the Mac GUI session and approve genuine
+Xcode/codesign prompts for the intended account and Apple Development
+identity. Keep `CODE_SIGN_STYLE=Automatic`, `CODE_SIGN_IDENTITY='Apple Development'`,
+`-allowProvisioningUpdates` and the team as a command-line override; select
+each connected device with `-destination "platform=iOS,id=<device-udid>"`.
+Keep the existing Rust archive search path shown above. Never send account
+passwords, unlock/export keys remotely, or install an unsigned fallback.
+After a signed build succeeds, `xcrun devicectl device install app` updates
+the app without uninstalling it; `device process launch` starts it.
+Device lock, trust and Developer Mode confirmations are owner actions, not
+checks to bypass. A connected device or successful install is not rendering
+or interaction acceptance.
 
 For each owner-assisted run, record the Thinoda revision/URL, device model,
 OS/browser version, display mode, orientation and screenshot, plus the
@@ -399,6 +420,22 @@ expiry from the coordinator handoff, not a stale URL copied from a prior run.
 The owner approved installing Trunk, the `wasm32-unknown-unknown` Rust target
 and cloudflared on the Mac. The installed tools report Trunk 0.21.14 and
 cloudflared 2026.10.0. No tunnel account, login or secret is required.
+
+The pinned release completed on **2026-12-02 at 13:25:32 UTC** with generated
+content identity **`0.32.0:602a2efacdd8c74f`**. The clean source checkout stayed
+unmodified. External HTTPS returned status 200 and the exact built HTML
+(SHA-256 `e9efaa9304679d4c7b8faf88701c5c9e68f0ebb7dbd4b71a0aaf209a1310c68c`),
+including `viewport-fit=cover` and `100dvh`. Initial tunnel DNS propagation
+required retries before verification succeeded.
+
+The temporary URL and expiry are in the private owner handoff, not a
+production publication. Its supervisor enforces both wall-clock and monotonic
+24-hour deadlines, checking wall-clock expiry after sleep as well as elapsed
+runtime. The Mac must stay awake and connected for
+the URL to remain reachable. Desktop app rendering was not confirmed because
+browser access was not approved; the owner must first verify actual startup
+and then perform the real-device checklist above. HTTP success and a matching
+build marker alone are not mobile runtime acceptance.
 Homebrew automatic updates and unrelated dependent upgrades were disabled
 for this scoped tool installation; existing projects were not reset.
 

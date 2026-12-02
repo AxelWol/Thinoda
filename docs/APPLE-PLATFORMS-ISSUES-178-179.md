@@ -675,17 +675,25 @@ closed, and P2+ is not silently advanced past G1/G4:
   (5th generation), on 27.2.1/24B156. The initial iPhone Developer Mode and
   iPad lock blockers have been cleared: both now report Developer Mode
   enabled and no passcode currently required. The owner's direct install
-  request authorizes development-signed installs; execution still needs an
-  account/identity/profile setup. No Apple Development identity was present
-  at the latest inventory.
-  No signing asset was created or changed. TestFlight/App Store are not
-  authorized.
+  request authorizes development-signed installs. A later host inventory
+  reports four valid signing identities, superseding the earlier empty
+  inventory. The authorized automatic development-signing attempt failed
+  with "User interaction is not allowed" and no matching iOS App Development
+  profile. The output remains unsigned and was not installed. The owner
+  must resolve genuine Xcode/account/Keychain interaction locally; no
+  password or key export is requested. Team selection was command-line
+  only. TestFlight/App Store are not authorized.
 - Browser/PWA checks are owner-run. The published Pages HTML is currently
   older than the safe-area implementation. The owner selected a temporary
   Mac-hosted HTTPS Quick Tunnel, with no account or credential, serving only
-  a clean release `dist` from exactly `1d85ffc5`. The approved Trunk,
-  wasm target and cloudflared installs are complete; the preview must be
-  verified before handoff and stopped on owner results or after 24 hours.
+  a clean release `dist` from exactly `1d85ffc5`. The release finished at
+  2026-12-02 13:25:32 UTC with content identity
+  `0.32.0:602a2efacdd8c74f`; the source checkout remained clean.
+  External HTTPS returned the exact built HTML, including the safe-area
+  markers. The loopback-only server and account-free tunnel are supervised
+  with both wall-clock and monotonic 24-hour limits and stop on owner
+  results. Desktop rendering was not confirmed because browser access was
+  not approved; actual device/PWA startup and interaction remain owner-run.
   No production Pages or `main` publication is authorized.
 
 Self-critique: earlier probes hit invalid accessibility hit points, captured
