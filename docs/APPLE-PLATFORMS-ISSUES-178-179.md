@@ -686,9 +686,14 @@ closed, and P2+ is not silently advanced past G1/G4:
 - Browser/PWA checks are owner-run. The published Pages HTML is currently
   older than the safe-area implementation. The owner selected a temporary
   Mac-hosted HTTPS Quick Tunnel, with no account or credential, serving only
-  a clean release `dist` from exactly `1d85ffc5`. The approved Trunk,
-  wasm target and cloudflared installs are complete; the preview must be
-  verified before handoff and stopped on owner results or after 24 hours.
+  a clean release `dist` from exactly `1d85ffc5`. The release finished at
+  2026-12-02 13:25:32 UTC with content identity
+  `0.32.0:602a2efacdd8c74f`; the source checkout remained clean.
+  External HTTPS returned the exact built HTML, including the safe-area
+  markers. The loopback-only server and account-free tunnel are supervised
+  with both wall-clock and monotonic 24-hour limits and stop on owner
+  results. Desktop rendering was not confirmed because browser access was
+  not approved; actual device/PWA startup and interaction remain owner-run.
   No production Pages or `main` publication is authorized.
 
 Self-critique: earlier probes hit invalid accessibility hit points, captured
