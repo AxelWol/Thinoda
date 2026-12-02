@@ -314,9 +314,19 @@ fn icons() -> anyhow::Result<()> {
         .collect::<anyhow::Result<_>>()?;
     image::codecs::ico::IcoEncoder::new(&mut ico).encode_images(&frames)?;
     std::fs::write(dir.join("icon.icns"), build_icns()?)?;
-    let app_icon =
-        root().join("crates/thinoda-ios/apple/ThinodaP1/Assets.xcassets/AppIcon.appiconset");
+    let asset_catalog = root().join("crates/thinoda-ios/apple/ThinodaP1/Assets.xcassets");
+    let app_icon = asset_catalog.join("AppIcon.appiconset");
     std::fs::create_dir_all(&app_icon)?;
+    std::fs::write(
+        asset_catalog.join("Contents.json"),
+        r#"{
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}
+"#,
+    )?;
     render_style(IconStyle::Ios, 1024)?.save(app_icon.join("AppIcon.png"))?;
     render_style(IconStyle::IosDark, 1024)?.save(app_icon.join("AppIcon-Dark.png"))?;
     ios_tinted_icon(1024)?.save(app_icon.join("AppIcon-Tinted.png"))?;
