@@ -294,14 +294,12 @@ pub trait CloudCredentialStore {
 #[derive(Default)]
 pub struct ProviderCredentialStore;
 
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    any(
-        target_os = "windows",
-        target_os = "macos",
-        target_os = "linux",
-        target_os = "ios"
-    )
+#[cfg(any(
+    target_arch = "wasm32",
+    target_os = "windows",
+    target_os = "macos",
+    target_os = "linux",
+    target_os = "ios"
 ))]
 fn decode_credential(raw: &str, provider: CloudAccountType) -> Result<CloudCredential> {
     if raw.len() > MAX_BODY {
