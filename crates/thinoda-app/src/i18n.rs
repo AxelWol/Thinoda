@@ -2621,6 +2621,26 @@ const DE: &[(&str, &str)] = &[
         "Distribute Vertical Centers",
         "Mittelpunkte vertikal verteilen",
     ),
+    (
+        "Distribute as Matrix (Rows First)",
+        "Als Matrix verteilen (zeilenweise)",
+    ),
+    (
+        "Distribute as Matrix (Columns First)",
+        "Als Matrix verteilen (spaltenweise)",
+    ),
+    (
+        "Distribute as Matrix (Auto)",
+        "Als Matrix verteilen (automatisch)",
+    ),
+    (
+        "Matrix: rows follow vertical order, columns horizontal order; move an item, then distribute again to reassign it.",
+        "Matrix: Zeilen folgen der vertikalen, Spalten der horizontalen Reihenfolge; verschieben Sie ein Element und verteilen Sie erneut, um es neu zuzuordnen.",
+    ),
+    (
+        crate::help::BOARD_MATRIX_GUIDE,
+        "Bearbeiten > Anordnen > Als Matrix verteilen ordnet zwei oder mehr ausgewählte freie Themen, Karten, Formen oder Gruppen in einem Raster an. Zeilenweise behält die vertikale Reihenfolge bei, spaltenweise die horizontale, und automatisch erzeugt ein nahezu quadratisches Raster. Verschieben Sie ein Element und verteilen Sie erneut, um es neu zuzuordnen; gesperrte Elemente bleiben an ihrem Platz.",
+    ),
     ("Layout", "Layout"),
     ("Select by Tag", "Nach Tag auswählen"),
     (
