@@ -1,5 +1,10 @@
+/// Shared with the lifecycle handler, which runs on the same UIKit main thread
+/// between frames and persists recovery data when the app leaves the foreground.
 #[cfg(target_os = "ios")]
-pub(crate) struct IosApp(pub(crate) thinoda_app::ThinodaApp);
+pub(crate) type SharedApp = std::rc::Rc<std::cell::RefCell<thinoda_app::ThinodaApp>>;
+
+#[cfg(target_os = "ios")]
+pub(crate) struct IosApp(pub(crate) SharedApp);
 
 #[cfg(target_os = "ios")]
 impl eframe::App for IosApp {
@@ -9,15 +14,15 @@ impl eframe::App for IosApp {
         if let Some(insets) = window_insets() {
             input.safe_area_insets = Some(egui_insets(insets, ctx.zoom_factor()));
         }
-        self.0.raw_input_hook(ctx, input);
+        self.0.borrow_mut().raw_input_hook(ctx, input);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        show_safe_content(ui, |ui| self.0.ui(ui, frame));
+        show_safe_content(ui, |ui| self.0.borrow_mut().ui(ui, frame));
     }
 
     fn on_exit(&mut self) {
-        self.0.on_exit();
+        self.0.borrow_mut().on_exit();
     }
 }
 

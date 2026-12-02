@@ -187,6 +187,13 @@ guard in `crates/thinoda-ui/src/widgets.rs:9-42`. The phone needs a dedicated
   for open documents.
 - Treat every background transition as a potential kill (§3). The desktop
   crash path (`crash.rs`) stays for panics.
+- **Implemented (§17, R1/R2):** the `thinoda-ios` application handler forwards
+  `Suspended` (UIKit `willResignActive`) to `ThinodaApp::persist_for_background`.
+  That writes a recovery snapshot for every open document, ignoring the idle
+  interval, then flushes the recovery store. The recovery lock is kept, not
+  released: it is an OS lock that dies with the process, and releasing it
+  would break the background flusher. File autosave on Suspended and
+  security-scoped revalidation remain P2 bridge work.
 - Documents edited in place via Files need `NSFileCoordinator` and
   security-scoped access. This is bridge work.
 
@@ -666,8 +673,9 @@ closed, and P2+ is not silently advanced past G1/G4:
   `NamedKey::Enter`; retain the existing UIScene backport meanwhile.
   IME/autocorrect and real hardware-keyboard evidence remain missing.
 - Restoration after an idle snapshot does **not** prove R1's immediate
-  background flush or R2's abrupt edit-loss bound. Simulator process
-  backgrounding is not physical-device suspension acceptance.
+  background flush or R2's abrupt edit-loss bound. Dedicated R1/R2 probes
+  are recorded below. Simulator process backgrounding is not physical-device
+  suspension acceptance.
 - Duo resizing, per-document second-scene routing, default compact layout,
   keyboard avoidance, accessibility and physical icon appearance checks
   remain open. Floating phone controls can overflow the available canvas.
@@ -743,3 +751,47 @@ padding. P2's reserved-region bridge/layout work and fold/display-transition
 QA remain necessary. Root causes of the blank initial resize and reserved
 overlap are not established by these screenshots. Fixtures still hide desktop
 inspectors; input, edge hit-testing and multi-window are not accepted here.
+
+### R1/R2 recovery probes (simulator)
+
+The branch was synced to `develop` `8d419f85` first. Two XCTest probes
+implement the §11 recovery criteria against the Suspended flush (§5.4):
+
+- **R1** creates a map and waits for its first snapshot. It retypes the root
+  as `R1 flushed on Home` and commits with Return, then presses Home
+  immediately. It polls the recovery store, kills the app, relaunches and
+  restores. It must find the edited title in the restored tab.
+- **R2** commits a title and waits 5 s in the foreground. It asserts that
+  a snapshot exists, then kills, relaunches and restores.
+
+| Simulator | Runtime | R1 | R2 | Home→snapshot |
+|---|---|---|---|---|
+| iPhone 17 Pro | iOS 26.5 | pass | pass | 0.00 s; 0.02 s in the full-suite run |
+| iPad Pro 11-inch (M5) | iOS 26.5 | pass | pass | 0.00 s |
+| iPhone 18 Pro | iOS 27.2 | pass | pass | 0.00 s |
+| iPad Pro 11-inch (M5) | iOS 27.2 | failed once, then pass on rerun | pass | 0.00 s |
+
+The full five-test suite then passed on iPhone 17 Pro (iOS 26.5). This
+regression-checks the shared retry helper. Screenshots show the
+recovery dialog and the restored `R1 flushed on Home` and
+`R2 foreground kill` maps.
+
+**What this does and does not prove.** The simulator does not suspend a
+backgrounded app under XCTest, so the ordinary 2 s idle snapshot *also* saves
+the edit. A negative control with the hook disabled still passed R1, with the
+snapshot appearing 0.35–0.89 s after Home. With the hook, the snapshot appears
+together with the Home press (0.00–0.02 s on every run). R1 therefore asserts
+that no snapshot existed before Home and that the edit is recovered, and logs
+the timing. The timing, not the pass/fail result, is what identifies the
+flush. Physical-device R1/R2 under real suspension remains required for G1.
+
+**Retained failures.**
+
+- Slow simulators dropped coordinate taps. One example: the "Restore All" tap
+  on iPad 27.2, where the dialog had correctly offered `R1 flushed on Home`.
+- Another run reported the canvas as missing.
+- Taps that open the template, canvas or keyboard now use a bounded 3×10 s
+  retry; so does the tap that restores a tab.
+- The final iPad 27.2 R1 failure was a 10 s wait for the new map tab during
+  a 140 s run with accessibility-server timeouts. That wait is now 30 s. The
+  focused rerun passed; the failure remains recorded, not relabeled.
