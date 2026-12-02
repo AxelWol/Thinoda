@@ -41,9 +41,13 @@ jobs:
         run: |
           cargo build --locked -p thinoda-ios --target aarch64-apple-ios-sim
           xcodebuild -project crates/thinoda-ios/apple/ThinodaP1.xcodeproj -scheme ThinodaP1 -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ios-p1-xcode" ARCHS=arm64 CARGO_TARGET_SUBDIR=aarch64-apple-ios-sim/debug CODE_SIGNING_ALLOWED=NO build
+      - name: Build Xcode host for device
+        run: |
+          cargo build --locked -p thinoda-ios --target aarch64-apple-ios
+          xcodebuild -project crates/thinoda-ios/apple/ThinodaP1.xcodeproj -scheme ThinodaP1 -destination 'generic/platform=iOS' CARGO_TARGET_SUBDIR=aarch64-apple-ios/debug CODE_SIGNING_ALLOWED=NO build
       - name: Smoke-test iPhone and iPad simulator startup
         if: inputs.simulator_smoke || contains(github.event.head_commit.message, '[ios-p1-smoke]')
-        timeout-minutes: 15
+        timeout-minutes: 25
         shell: bash
         run: |
           app="$RUNNER_TEMP/ios-p1-xcode/Build/Products/Debug-iphonesimulator/ThinodaP1.app"
@@ -70,7 +74,7 @@ jobs:
                 --stdout="$output/$model.stdout" --stderr="$output/$model.stderr" \
                 "$udid" "$bundle")
               echo "$launch"
-              sleep 10
+              sleep 45
               xcrun simctl io "$udid" screenshot "$output/$model.png"
               xcrun simctl spawn "$udid" log show --last 2m --style compact \
                 --predicate 'process == "ThinodaP1"' > "$output/$model.log"
@@ -95,7 +99,3 @@ jobs:
         with:
           name: ios-p1-smoke
           path: ${{ runner.temp }}/ios-p1-smoke
-      - name: Build Xcode host for device
-        run: |
-          cargo build --locked -p thinoda-ios --target aarch64-apple-ios
-          xcodebuild -project crates/thinoda-ios/apple/ThinodaP1.xcodeproj -scheme ThinodaP1 -destination 'generic/platform=iOS' CARGO_TARGET_SUBDIR=aarch64-apple-ios/debug CODE_SIGNING_ALLOWED=NO build

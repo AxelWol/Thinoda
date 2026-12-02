@@ -49,10 +49,11 @@ If the Rust simulator target is missing, run
 
 ## Build the unsigned ARM64 simulator app
 
-The commands use an isolated checkout and write logs beside it. They pin the
-revision used for the local test; use a different commit explicitly to test
-newer code. Keep `IPHONEOS_DEPLOYMENT_TARGET=26.0` set during Cargo builds so
-native dependencies use the same OS floor as the Xcode host.
+The commands use an isolated checkout and write logs beside it. Use a
+revision that includes the `UIScene` manifest, the pinned winit backport,
+and the simulator-specific wgpu limit adjustment.
+Keep `IPHONEOS_DEPLOYMENT_TARGET=26.0` set during Cargo builds so native
+dependencies use the same OS floor as the Xcode host.
 
 ```sh
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
@@ -63,7 +64,7 @@ ROOT=$(mktemp -d "$HOME/Thinoda-ios-p1.XXXXXXXX")
 git clone --single-branch --branch axelwol-apple-platforms-concept \
   https://github.com/AxelWol/Thinoda.git "$ROOT/source"
 cd "$ROOT/source"
-git checkout --detach 084ded638de4a7b4a0b664364abe7597ea58f661
+git rev-parse --short HEAD
 
 unset CARGO_TARGET_DIR
 cargo build --locked -p thinoda-ios --target aarch64-apple-ios-sim \
@@ -77,7 +78,7 @@ unset so the archive lands in the checkout's `target` directory, where the
 Xcode project looks for it.
 
 ```sh
-xcodebuild -project apple/ThinodaP1.xcodeproj -scheme ThinodaP1 \
+xcodebuild -project crates/thinoda-ios/apple/ThinodaP1.xcodeproj -scheme ThinodaP1 \
   -configuration Debug -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath "$ROOT/xcode" ARCHS=arm64 \
   CARGO_TARGET_SUBDIR=aarch64-apple-ios-sim/debug CODE_SIGNING_ALLOWED=NO \
@@ -104,20 +105,23 @@ file "$APP/ThinodaP1"
 xcrun vtool -show-build "$APP/ThinodaP1"
 xcrun simctl bootstatus "$SIM" -b
 xcrun simctl install "$SIM" "$APP"
-launch=$(xcrun simctl launch "$SIM" "$BUNDLE") || exit 1
+launch=$(SIMCTL_CHILD_RUST_BACKTRACE=1 \
+  SIMCTL_CHILD_RUST_LOG=eframe=debug,egui_wgpu=debug xcrun simctl launch \
+  --terminate-running-process \
+  --stdout="$ROOT/ThinodaP1-$SIM.stdout" \
+  --stderr="$ROOT/ThinodaP1-$SIM.stderr" "$SIM" "$BUNDLE") || exit 1
 printf '%s\n' "$launch"
-sleep 8
+sleep 45
 xcrun simctl io "$SIM" screenshot "$ROOT/ThinodaP1-$SIM.png"
 ps -p "${launch##* }" -o pid=,etime=,comm=
 ```
 
 Use `open -a Simulator` from the Mac's graphical session to interact with
-the booted simulator. For repeat runs, use `simctl launch` again; add
-`--terminate-running-process` before the UDID if you specifically want a
-fresh process. To diagnose a launch failure or a blank screen, inspect the
-screenshot and the app's recent simulator log:
+the booted simulator. To diagnose a launch failure or a blank screen,
+inspect the screenshot, stderr, and recent simulator log:
 
 ```sh
+tail -n 40 "$ROOT/ThinodaP1-$SIM.stderr"
 xcrun simctl spawn "$SIM" log show --last 5m --style compact \
   --predicate 'process == "ThinodaP1"'
 /usr/libexec/PlistBuddy -c 'Print :UIApplicationSceneManifest' "$APP/Info.plist"
@@ -125,11 +129,15 @@ xcrun simctl spawn "$SIM" log show --last 5m --style compact \
 
 `simctl launch` returning a PID is not a pass by itself. Verify the process
 is still running and the screenshot shows Thinoda, not the Home Screen.
+An earlier screenshot can be black while the app starts. If it stays blank,
+`sample "${launch##* }" 2 -file "$ROOT/ThinodaP1-$SIM.sample"` can capture a
+live stack, and `~/Library/Logs/DiagnosticReports` may contain a crash report
+if the process exited.
 
 When finished, `xcrun simctl shutdown "$SIM"` stops the selected simulator
 without erasing it. No simulator data reset is required.
 
-## Results on the local Mac (2026-12-02)
+## Baseline before the scene fix (2026-12-02)
 
 Cargo and Xcode built `084ded63` successfully. `file` identified an ARM64
 Mach-O executable and `vtool` reported `IOSSIMULATOR`, minimum OS 26.0, SDK
@@ -143,9 +151,36 @@ exited before rendering and the screenshot showed the Home Screen. Both
 
 > Application failed to launch: UIScene life cycle is required for apps built with this SDK.
 
-The built `Info.plist` has no `UIApplicationSceneManifest`. Adopt the scene
-lifecycle and verify that winit attaches its window to a `UIWindowScene`
-before retesting launch and rendering. The iOS 26 runtime, touch and
-keyboard, safe-area measurements, iPhone Duo resizing, iPad multi-window,
-and physical devices were not validated. Both test simulators were shut down
-without erasing the installed app.
+The baseline `Info.plist` did not have `UIApplicationSceneManifest`. The
+fix declares a single `UIWindowScene` in the host and uses the pinned
+[winit 0.30.13 backport](https://github.com/molenick/winit/commit/94d6a23c425023810a0879aa7a03abb2e4f1decc)
+to attach the Rust window to that scene. Keep multiple scenes disabled
+until the app can route each window to its own scene and document session.
+
+## Startup after scene adoption
+
+The scene-aware host got past the UIKit rejection but still exited.
+Local iPhone stderr and the [hosted startup probe](https://github.com/AxelWol/Thinoda/actions/runs/46842389356)
+both captured `Limit 'max_inter_stage_shader_variables' value 16 is better than allowed 15`.
+The simulator now caps just that wgpu device request at the selected
+adapter's limit. The device build keeps eframe's default renderer settings.
+
+On 2026-12-02, the unsigned build with both fixes stayed alive and rendered
+Thinoda's template chooser on the local **iPhone 18 Pro** and **iPad Pro
+11-inch (M5)** simulators, both on 27.2. The 45-second screenshots and stderr
+logs are under `render-confirmation/` in the Mac workspace above. An iPhone
+relaunch without reinstalling also rendered. Both simulators were shut down
+after the test; `Thinoda P1` remains installed on them.
+
+The status bar overlaps the app toolbar on both screens, and eframe logged
+that it could not find a directory for its own UI state. This is a startup
+and rendering smoke test, not G1 acceptance. Safe-area measurements, iOS
+26.x, touch and keyboard input, background/resume, Duo resizing, iPad
+multi-window, and physical devices were not validated.
+
+The [iOS P1 workflow](../.github/workflows/ios-p1.yml) can also collect
+unsigned startup screenshots and logs on the Apple runner. Enable
+`simulator_smoke` on manual dispatch, or include `[ios-p1-smoke]` in the
+head commit message of a push. Normal PR and push builds do not run the
+simulator smoke check. Inspect the `ios-p1-smoke` artifact to confirm the
+app UI rendered; a surviving process alone is not sufficient.
