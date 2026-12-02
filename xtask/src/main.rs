@@ -12,7 +12,7 @@ mod web_pwa;
 const USAGE: &str = "cargo xtask <command>
 
 commands:
-    icons                     regenerate assets/icon-*.png and assets/icon.ico from the built-in SVG
+    icons                     regenerate desktop, web and native Apple icons from the built-in SVG
     web-pwa                   generate the offline shell in Trunk's staging directory
     package [--target T] [--formats F,..]
                               build a release binary and create installers with cargo-packager
@@ -33,6 +33,10 @@ pub enum IconStyle {
     MacOs,
     /// Apple grid with the small-size artwork (16/32 px slots of the `.icns`).
     MacOsSmall,
+    /// Full-bleed artwork for an iOS/iPadOS app icon.
+    Ios,
+    /// Transparent foreground artwork for the iOS/iPadOS dark appearance.
+    IosDark,
 }
 
 struct Geometry {
@@ -82,9 +86,12 @@ pub fn icon_svg(style: IconStyle) -> String {
     let g = match style {
         IconStyle::Standard | IconStyle::MacOs => &STANDARD,
         IconStyle::Small | IconStyle::MacOsSmall => &SMALL,
+        IconStyle::Ios | IconStyle::IosDark => &STANDARD,
     };
     let mac = matches!(style, IconStyle::MacOs | IconStyle::MacOsSmall);
-    let body = 1024.0 - 2.0 * g.inset;
+    let ios = matches!(style, IconStyle::Ios | IconStyle::IosDark);
+    let ios_dark = style == IconStyle::IosDark;
+    let body = if ios { 1024.0 } else { 1024.0 - 2.0 * g.inset };
     let (r, sw, sx, sy, sr, hy, hr) = (
         g.radius, g.stroke, g.side_x, g.side_y, g.side_r, g.hub_y, g.hub_r,
     );
@@ -92,7 +99,7 @@ pub fn icon_svg(style: IconStyle) -> String {
     let half = g.shape / 2.0;
     let (sx0, sy0, scy) = (512.0 - half, g.shape_cy - half, g.shape_cy);
     let srx = g.shape * 0.28;
-    let hole = if g.hole_r > 0.0 {
+    let hole = if g.hole_r > 0.0 && !ios_dark {
         format!(
             r##"<circle cx="512" cy="{hy}" r="{}" fill="#4F63F2"/>"##,
             g.hole_r
@@ -100,9 +107,19 @@ pub fn icon_svg(style: IconStyle) -> String {
     } else {
         String::new()
     };
+    let background = if ios_dark {
+        String::new()
+    } else {
+        format!(
+            r##"<rect x="{i}" y="{i}" width="{body}" height="{body}" rx="{r}" fill="url(#bg)"/>"##,
+            i = if ios { 0.0 } else { g.inset },
+            body = body,
+            r = if ios { 0.0 } else { g.radius },
+        )
+    };
     let art = format!(
-        r##"<rect x="{i}" y="{i}" width="{body}" height="{body}" rx="{r}" fill="url(#bg)"/>
-  <rect x="{i}" y="{i}" width="{body}" height="{body}" rx="{r}" fill="url(#hl)"/>
+        r##"{background}
+  {highlight}
   <g stroke="#FFFFFF" stroke-width="{sw}" stroke-linecap="round" fill="none">
     <path d="M{sx} {sy} C {a} {b} {c} {hy} 512 {hy} C {d} {hy} {e} {b} {rx} {sy}"/>
     <path d="M512 {hy} L512 {scy}"/>
@@ -113,7 +130,16 @@ pub fn icon_svg(style: IconStyle) -> String {
     <rect x="{sx0}" y="{sy0}" width="{w}" height="{w}" rx="{srx}" transform="rotate(45 512 {scy})"/>
   </g>
   {hole}"##,
-        i = g.inset,
+        highlight = if ios_dark {
+            String::new()
+        } else {
+            format!(
+                r##"<rect x="{i}" y="{i}" width="{body}" height="{body}" rx="{r}" fill="url(#hl)"/>"##,
+                i = if ios { 0.0 } else { g.inset },
+                body = if ios { 1024.0 } else { body },
+                r = if ios { 0.0 } else { g.radius },
+            )
+        },
         a = sx + 98.0,
         b = sy - 72.0,
         c = 420.0,
@@ -130,7 +156,9 @@ pub fn icon_svg(style: IconStyle) -> String {
     </radialGradient>
     <filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="14"/></filter>
   </defs>"##;
-    let content = if mac {
+    let content = if ios_dark {
+        art
+    } else if mac {
         let k = 824.0 / body;
         let t = 100.0 - g.inset * k;
         format!(
@@ -212,6 +240,18 @@ pub fn render_style(style: IconStyle, size: u32) -> anyhow::Result<image::RgbaIm
     image::RgbaImage::from_raw(size, size, data).context("image")
 }
 
+fn ios_tinted_icon(size: u32) -> anyhow::Result<image::RgbaImage> {
+    let mut image = render_style(IconStyle::Ios, size)?;
+    for pixel in image.pixels_mut() {
+        let [red, green, blue, _] = pixel.0;
+        let gray =
+            ((u32::from(red) * 2126 + u32::from(green) * 7152 + u32::from(blue) * 722 + 5000)
+                / 10000) as u8;
+        pixel.0 = [gray, gray, gray, 255];
+    }
+    Ok(image)
+}
+
 fn png_bytes(img: &image::RgbaImage) -> anyhow::Result<Vec<u8>> {
     let mut out = std::io::Cursor::new(Vec::new());
     img.write_to(&mut out, image::ImageFormat::Png)?;
@@ -274,6 +314,54 @@ fn icons() -> anyhow::Result<()> {
         .collect::<anyhow::Result<_>>()?;
     image::codecs::ico::IcoEncoder::new(&mut ico).encode_images(&frames)?;
     std::fs::write(dir.join("icon.icns"), build_icns()?)?;
+    let app_icon =
+        root().join("crates/thinoda-ios/apple/ThinodaP1/Assets.xcassets/AppIcon.appiconset");
+    std::fs::create_dir_all(&app_icon)?;
+    render_style(IconStyle::Ios, 1024)?.save(app_icon.join("AppIcon.png"))?;
+    render_style(IconStyle::IosDark, 1024)?.save(app_icon.join("AppIcon-Dark.png"))?;
+    ios_tinted_icon(1024)?.save(app_icon.join("AppIcon-Tinted.png"))?;
+    std::fs::write(
+        app_icon.join("Contents.json"),
+        r#"{
+  "images" : [
+    {
+      "filename" : "AppIcon.png",
+      "idiom" : "universal",
+      "platform" : "ios",
+      "size" : "1024x1024"
+    },
+    {
+      "appearances" : [
+        {
+          "appearance" : "luminosity",
+          "value" : "dark"
+        }
+      ],
+      "filename" : "AppIcon-Dark.png",
+      "idiom" : "universal",
+      "platform" : "ios",
+      "size" : "1024x1024"
+    },
+    {
+      "appearances" : [
+        {
+          "appearance" : "luminosity",
+          "value" : "tinted"
+        }
+      ],
+      "filename" : "AppIcon-Tinted.png",
+      "idiom" : "universal",
+      "platform" : "ios",
+      "size" : "1024x1024"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}
+"#,
+    )?;
     println!("icons written to {}", dir.display());
     Ok(())
 }
@@ -396,10 +484,30 @@ mod tests {
             super::IconStyle::Small,
             super::IconStyle::MacOs,
             super::IconStyle::MacOsSmall,
+            super::IconStyle::Ios,
+            super::IconStyle::IosDark,
         ] {
             let img = super::render_style(style, 128).unwrap();
-            assert_eq!(img.get_pixel(64, 40).0[3], 255, "{style:?}");
+            assert!(
+                img.pixels().any(|pixel| pixel.0[3] > 0),
+                "{style:?} should render visible artwork"
+            );
         }
+    }
+
+    #[test]
+    fn ios_icons_cover_all_appearances_without_transparent_marketing_art() {
+        let regular = super::render_style(super::IconStyle::Ios, 1024).unwrap();
+        let dark = super::render_style(super::IconStyle::IosDark, 1024).unwrap();
+        let tinted = super::ios_tinted_icon(1024).unwrap();
+
+        assert_eq!(regular.dimensions(), (1024, 1024));
+        assert!(regular.pixels().all(|pixel| pixel.0[3] == 255));
+        assert_eq!(dark.get_pixel(0, 0).0[3], 0);
+        assert!(dark.pixels().any(|pixel| pixel.0[3] == 255));
+        assert!(tinted.pixels().all(|pixel| {
+            pixel.0[3] == 255 && pixel.0[0] == pixel.0[1] && pixel.0[1] == pixel.0[2]
+        }));
     }
 
     #[test]
