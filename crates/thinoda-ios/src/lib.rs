@@ -4,6 +4,7 @@
 #[cfg(target_os = "ios")]
 #[unsafe(no_mangle)]
 pub extern "C" fn start_thinoda_ios() -> i32 {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     match run() {
         Ok(()) => 0,
         Err(error) => {
@@ -29,6 +30,8 @@ fn run() -> anyhow::Result<()> {
             .with_app_id("io.github.axelwol.thinoda"),
         renderer: eframe::Renderer::Wgpu,
         persist_window: false,
+        #[cfg(target_abi = "sim")]
+        wgpu_options: simulator_wgpu_options(),
         ..Default::default()
     };
 
@@ -41,6 +44,27 @@ fn run() -> anyhow::Result<()> {
         }),
     )
     .map_err(|error| anyhow::anyhow!("{error}"))
+}
+
+#[cfg(all(target_os = "ios", target_abi = "sim"))]
+fn simulator_wgpu_options() -> eframe::WgpuConfiguration {
+    use eframe::egui_wgpu::{WgpuSetup, WgpuSetupCreateNew};
+    use std::sync::Arc;
+
+    let mut setup = WgpuSetupCreateNew::without_display_handle();
+    let default_descriptor = setup.device_descriptor;
+    setup.device_descriptor = Arc::new(move |adapter| {
+        let mut descriptor = default_descriptor(adapter);
+        // Simulator Metal can expose only 15 shader varyings; egui requests 16 by default.
+        let limit = &mut descriptor.required_limits.max_inter_stage_shader_variables;
+        *limit = (*limit).min(adapter.limits().max_inter_stage_shader_variables);
+        descriptor
+    });
+
+    eframe::WgpuConfiguration {
+        wgpu_setup: WgpuSetup::CreateNew(setup),
+        ..Default::default()
+    }
 }
 
 pub fn p1_status() -> &'static str {

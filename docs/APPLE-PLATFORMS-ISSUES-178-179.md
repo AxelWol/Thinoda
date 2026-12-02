@@ -66,7 +66,7 @@ Both paths are kept, in this order:
 | iPhone Duo exists. It is Apple's first foldable iPhone, with a 7.6″ inner and a 5.4″ outer display of the same aspect ratio, runs iOS 27, and gets Apple Pencil (USB-C) support "later this year". | Apple Newsroom, 2026-09-09, <https://www.apple.com/newsroom/2026/09/apple-unveils-iphone-duo/> | A requirement, not speculation. Pencil on the phone is a *future* capability: design for it, but do not gate the phone release on it. |
 | Fit depends on the SDK version. With the iOS 26 SDK the app is centered and letterboxed. With the iOS 27 SDK it fills most of the display but avoids the status bar. With the iOS 27.1 SDK it is full display. Avoid `UIScreen.main`, re-read size on every change, and do not lay out by idiom or orientation. Any size-class combination can occur on iPhone. | <https://developer.apple.com/iphone-duo/prepare/>, <https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo> | Build with the Xcode 27.1+ SDK. Never infer "tablet" from regular width. |
 | The fold ("division") and cameras ("occlusions") are exposed as **reserved regions** via `UIView.reservedRegions(kind:options:)`. Divisions matter when partially folded. The outer camera always occludes. The inner camera occludes when active. Apple's guidance assumes scene-based window creation. | Same Apple pages | egui knows nothing about reserved regions. A native bridge must read them, refresh them on region changes and not only on resize, and feed them into layout (§5.3). |
-| winit 0.30.13 creates its `UIWindow` with `initWithFrame:`, not `initWithWindowScene:`. egui-winit reads safe areas only from connected window scenes and returns zero otherwise. | `winit-0.30.13/src/platform_impl/ios/window.rs:76-85`; `egui-winit-0.37.0/src/safe_area.rs:29-57` | **Feasibility risk.** Scene attachment, nonzero safe areas and real Duo resizing must be proven in P1 (G1). This may need a winit patch or upgrade, which is window-integration work, not app-layout work. |
+| Released winit 0.30.13 creates its `UIWindow` with `initWithFrame:` without attaching it to a scene. egui-winit only reads safe areas from connected window scenes. | `winit-0.30.13/src/platform_impl/ios/window.rs:76-85`; `egui-winit-0.37.0/src/safe_area.rs:29-57`; [local SDK 27.2 smoke results](local-apple-usage.md) | The host declares a single `UIWindowScene` and pins the [0.30.13 backport](https://github.com/molenick/winit/commit/94d6a23c425023810a0879aa7a03abb2e4f1decc) to attach the window. The 27.2 simulators render the startup UI; safe-area handling and Duo resizing remain open for G1. |
 | eframe 0.37 has an iOS path: `run_wgpu` skips `run_and_return` on iOS and uses `run_and_exit`. Both eframe 0.37 and egui 0.37 declare `rust-version = "1.95"`. | `eframe-0.37.0/src/native/run.rs:497-518`; `eframe-0.37.0/Cargo.toml:14`; `egui-0.37.0/Cargo.toml:14` | A custom runner is *not* required up front. The effective toolchain floor is 1.95, above the workspace's declared 1.89. |
 | Apple Pencil (USB-C) has **no pressure sensitivity** and no double-tap or squeeze. | <https://www.apple.com/apple-pencil/> (comparison) | Ink acceptance must be capability-specific (§11). |
 | Rust `aarch64-apple-ios`, `aarch64-apple-ios-sim` and `x86_64-apple-ios` are Tier 2 targets without host tools. They need the Xcode SDK. `IPHONEOS_DEPLOYMENT_TARGET` sets the minimum OS. Tests need a simulator or device. | <https://doc.rust-lang.org/rustc/platform-support/apple-ios.html> | iOS builds only on macOS. Compile checks are cheap; tests need a simulator runner. |
@@ -102,7 +102,7 @@ unverified.
 | Multi-viewport windows | `crates/thinoda-app/src/app.rs:318,693-731` | iOS has one window per scene | Use sheets/navigation on iPhone. iPad multi-window through scenes is in scope (§6.4, P4c). |
 | Native menu, single instance, printing | `crates/thinoda-platform/src/lib.rs:53-74` | Not applicable | Menu becomes the iPadOS menu bar/`UIKeyCommand` via the bridge (P4). Single instance is dropped. Printing later moves to the share/print sheet. |
 | Crash/recovery | Panic hook writes recovery and logs (`crates/thinoda-platform/src/crash.rs:7-43`) | Panic hook works. Kills are silent | Also autosave recovery on Suspended and on a periodic timer. |
-| Startup | Desktop startup uses `eframe::run_native`, min size 720×480, single-instance forward and a per-OS icon (`crates/thinoda-app/src/native_main.rs:90-131`) | `thinoda-ios` now exports `start_thinoda_ios`; `apple/ThinodaP1.xcodeproj` calls it. The entry invokes `run_native` with no desktop min size, single-instance forwarding or icon. Neither device nor simulator build has run yet | Run the `ios-p1.yml` build on macOS, then prove scene attachment, safe areas, input and rendering on simulator and device for G1. |
+| Startup | Desktop startup uses `eframe::run_native`, min size 720×480, single-instance forward and a per-OS icon (`crates/thinoda-app/src/native_main.rs:90-131`) | The host at `crates/thinoda-ios/apple/ThinodaP1.xcodeproj` calls `start_thinoda_ios`. The entry invokes `run_native` without desktop minimum size, single-instance forwarding or icon. Unsigned simulator and device links passed before the scene change. | Verify scene-aware launch, safe areas, input and rendering on simulator and device for G1. |
 | Toolchain | Workspace declares `rust-version = "1.89"` (`Cargo.toml:27`), while locked eframe/egui need 1.95 | Declared MSRV is not the effective floor | P1 and iOS CI use Rust ≥ 1.95 (stable). Fixing the declared MSRV is a separate, workspace-wide decision. |
 
 ## 5. Shared Apple foundation and phone (#178) concept
@@ -127,9 +127,10 @@ flowchart LR
 - **One universal binary** for iPhone and iPad (`TARGETED_DEVICE_FAMILY=1,2`).
   The two issues share P0–P2, P6 and P7 and differ only in P3/P4/P5.
 - **A new `thinoda-ios` crate** of type staticlib that exports the entry point.
-  The **Xcode host project** lives under `apple/` (G2). Rust↔UIKit glue uses
-  `objc2`/`objc2-ui-kit`, which egui-winit already pulls in on iOS. This adds
-  no new Swift toolchain dependency unless G2 chooses Swift glue.
+  The **Xcode host project** lives under `crates/thinoda-ios/apple/` (G2).
+  Native bridge code stays in the Rust crate and uses `objc2`/`objc2-ui-kit`,
+  which egui-winit already pulls in on iOS. The Objective-C `main` only
+  forwards to the Rust entry point; no Swift bridge is needed.
 - `thinoda-platform` gains `cfg(target_os = "ios")` modules for files,
   credentials, OAuth, system, and lifecycle hooks. All existing desktop/wasm
   modules keep their APIs, so the core crates stay platform-free.
@@ -230,12 +231,11 @@ Manager and Split View with two Thinoda windows, and state restoration for
 each scene. It is delivered as **P4c**, after the single-window regular shell
 works.
 
-- **Feasibility risk:** winit 0.30.13 creates `UIWindow`s without a window
+- **Feasibility risk:** the P1 backport attaches to the first connected window
   scene (§3). eframe's multi-viewport support on iOS is *unverified*.
-  Multi-scene therefore needs `UISceneDelegate`/
-  `requestSceneSessionActivation` glue in the host app, plus winit
-  scene-attachment support (a patch or upgrade). Its feasibility is proven in
-  the P1 spike as part of G1 (attach one scene first, then a second).
+  Multi-scene will need `UISceneDelegate`/`requestSceneSessionActivation` glue
+  and explicit selection of the destination scene for each window. Probe a
+  second attachment separately as part of G1.
 - **Per-scene state:** each scene owns its own document session, undo stack
   and recovery snapshot. Two scenes on the same document either share one
   model or the second opens read-only. This is decided in P4c design, with
@@ -389,8 +389,8 @@ gates A178/A179.
 
 | Phase | Needs (authorization) | Deliverable | Exit checks (evidence) |
 |---|---|---|---|
-| P0 | — | Owner answers recorded on the issues. Minimum OS, G3, G7 and G9 were decided on 2026-12-01 (§12). The bundle ID (G2) was decided the same day. Still open: G2 glue language, G6, G8 channel/devices | Answers recorded. G1 stays open until P1 ends |
-| P1 | G2, G8 (a device and a team exist) | iOS arms in `build.rs`. rfd/arboard/print/menu/update/harness gated. Keyring `apple-native` enabled for iOS. Staticlib, minimal Xcode host (deployment target 26.0), and `.github/workflows/ios-p1.yml` are implemented; macOS compile/link result is pending | On the simulator **and** one physical iPhone: launch, render a sample map, accept touch and soft-keyboard text. The window is attached to a scene with **nonzero safe areas**, and the iPhone Duo simulator resizes the window. A second-scene attach probe on the iPad simulator (input to P4c). The result decides **G1** |
+| P0 | — | G2, G3, G7 and G9 decisions are recorded (§12). Still open: G6 recurring simulator cadence/budget and G8 device access/final distribution scope. | Answers recorded. G1 stays open until P1 ends |
+| P1 | G2, G8 (a device and a team exist) | iOS arms in `build.rs`. rfd/arboard/print/menu/update/harness gated. Keyring `apple-native` enabled for iOS. Staticlib, single-scene Xcode host (deployment target 26.0), and `.github/workflows/ios-p1.yml`. See the [P1 status](APPLE-IOS-P1-SPIKE.md) for compile and runtime evidence. | On the simulator **and** one physical iPhone: launch, render a sample map, accept touch and soft-keyboard text. The window is attached to a scene with **nonzero safe areas**, and the iPhone Duo simulator resizes the window. A second-scene attach probe on the iPad simulator (input to P4c). The result decides **G1** |
 | P2 | G1 = continue, G4 | The objc2 bridge: document picker plus bookmarks, local Documents container exposed in Files, iCloud Documents ubiquity container with `NSFileCoordinator` and conflict UI, ASWebAuthenticationSession, `UIApplication.open`, plain-text UIPasteboard, Suspended autosave, reservedRegions, safe-area feed. The coverage report (§9) | Open/edit/save a file on device storage, in Thinoda's iCloud container and elsewhere in iCloud Drive. An iCloud conflict is surfaced, not silently resolved. Cross-app text copy/paste. Recovery tests R1/R2 (§11). Sign in to one provider |
 | P3 | — | Compact shell, bottom sheets, gestures, keyboard avoidance, fold- and occlusion-aware layout | Simulator UI tests for compact and Duo inner/outer/partially folded states. Gesture checks on one physical iPhone |
 | P4 | — | Regular shell, Split View/Stage Manager, shortcuts, pointer, then the menu bar (P4b) | Simulator UI tests for iPad sizes. Keyboard and pointer checks on one physical iPad |
@@ -480,7 +480,7 @@ Each manual run is recorded as a dated entry in a device-acceptance table in
 | Gate | Question | Recommendation |
 |---|---|---|
 | G1 | *Evidence gate, decided at the end of P1.* Does eframe/egui-winit on iOS meet the P1 bar on device: launch, render, IME, touch, lifecycle, **scene attachment with nonzero safe areas, Duo resize**? If not, choose between a winit patch/upgrade, a custom winit+egui-wgpu runner, or stopping Track N. | Run the P1 spike. A patch or runner is acceptable. Stop if the soft keyboard/IME cannot be made usable |
-| G2 | Bundle ID, minimum iOS version, host glue language (objc2-only vs Swift), and `apple/` project location | **Decided:** min OS is the last two majors (§8). Bundle ID is `io.github.axelwol.thinoda` (§12.1). Open: glue language (objc2 first) and project location |
+| G2 | Bundle ID, minimum iOS version, bridge language, and Xcode project location | **Decided:** last two major OS versions, `io.github.axelwol.thinoda`, Rust `objc2` UIKit bindings, and the bridge and host project inside `crates/thinoda-ios` (§12.1). |
 | G3 | Document model: app container plus Files exposure, or edit in place only | **Decided:** local device storage and iCloud (§8) |
 | G4 | Cloud OAuth redirect: custom scheme or universal link. Provider re-registration | Universal link where providers allow it |
 | G5 | Which AI/cloud/stencil features ship in an App Store build, plus privacy labels | HTTP providers opt-in. No CLI. Data-only stencils |
@@ -504,9 +504,11 @@ Each manual run is recorded as a dated entry in a device-acceptance table in
    - It is registered as an explicit iOS App ID with the iCloud capability.
    - The iCloud container is `iCloud.io.github.axelwol.thinoda`.
    - `IOS_BUNDLE_ID` in `apple-ios-release` holds this value.
+7. On 2026-12-02, the owner chose Rust `objc2` UIKit bindings and located
+   both the native bridge and the Xcode host inside `crates/thinoda-ios`.
 
-Still open: G1 (evidence, end of P1), G2 glue language and `apple/` project
-location, G4, G5, G6, and the G8 distribution channel and test devices.
+Still open: G1 (evidence, end of P1), G4, G5, G6, and G8 device access/final
+distribution scope.
 
 ## 13. Risks
 

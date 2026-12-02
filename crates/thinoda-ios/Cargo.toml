@@ -16,3 +16,6 @@ thinoda-platform.workspace = true
 anyhow.workspace = true
 eframe.workspace = true
 egui.workspace = true
+
+[target.'cfg(target_os = "ios")'.dependencies]
+env_logger.workspace = true

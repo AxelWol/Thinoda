@@ -121,7 +121,7 @@
 				CARGO_TARGET_SUBDIR = "aarch64-apple-ios/debug";
 				INFOPLIST_FILE = ThinodaP1/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/../target/$(CARGO_TARGET_SUBDIR)";
+				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/../../../target/$(CARGO_TARGET_SUBDIR)";
 				OTHER_LDFLAGS = ("$(inherited)", "-lthinoda_ios");
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.axelwol.thinoda;
 				PRODUCT_NAME = ThinodaP1;
@@ -138,7 +138,7 @@
 				CARGO_TARGET_SUBDIR = "aarch64-apple-ios/release";
 				INFOPLIST_FILE = ThinodaP1/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/../target/$(CARGO_TARGET_SUBDIR)";
+				LIBRARY_SEARCH_PATHS = "$(SRCROOT)/../../../target/$(CARGO_TARGET_SUBDIR)";
 				OTHER_LDFLAGS = ("$(inherited)", "-lthinoda_ios");
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.axelwol.thinoda;
 				PRODUCT_NAME = ThinodaP1;

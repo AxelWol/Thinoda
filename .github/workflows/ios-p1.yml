@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      simulator_smoke:
+        description: Launch the unsigned host in iPhone and iPad simulators
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,7 +21,7 @@ jobs:
   ios-check:
     name: iOS and simulator compile
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: ${{ (inputs.simulator_smoke || contains(github.event.head_commit.message, '[ios-p1-smoke]')) && 60 || 45 }}
     env:
       IPHONEOS_DEPLOYMENT_TARGET: "26.0"
     steps:
@@ -35,8 +40,62 @@ jobs:
       - name: Build Xcode host for simulator
         run: |
           cargo build --locked -p thinoda-ios --target aarch64-apple-ios-sim
-          xcodebuild -project apple/ThinodaP1.xcodeproj -scheme ThinodaP1 -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CARGO_TARGET_SUBDIR=aarch64-apple-ios-sim/debug CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -project crates/thinoda-ios/apple/ThinodaP1.xcodeproj -scheme ThinodaP1 -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ios-p1-xcode" ARCHS=arm64 CARGO_TARGET_SUBDIR=aarch64-apple-ios-sim/debug CODE_SIGNING_ALLOWED=NO build
       - name: Build Xcode host for device
         run: |
           cargo build --locked -p thinoda-ios --target aarch64-apple-ios
-          xcodebuild -project apple/ThinodaP1.xcodeproj -scheme ThinodaP1 -destination 'generic/platform=iOS' CARGO_TARGET_SUBDIR=aarch64-apple-ios/debug CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -project crates/thinoda-ios/apple/ThinodaP1.xcodeproj -scheme ThinodaP1 -destination 'generic/platform=iOS' CARGO_TARGET_SUBDIR=aarch64-apple-ios/debug CODE_SIGNING_ALLOWED=NO build
+      - name: Smoke-test iPhone and iPad simulator startup
+        if: inputs.simulator_smoke || contains(github.event.head_commit.message, '[ios-p1-smoke]')
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          app="$RUNNER_TEMP/ios-p1-xcode/Build/Products/Debug-iphonesimulator/ThinodaP1.app"
+          output="$RUNNER_TEMP/ios-p1-smoke"
+          bundle=io.github.axelwol.thinoda
+          mkdir -p "$output"
+          devices=$(xcrun simctl list devices available --json)
+          failed=0
+          for model in iPhone iPad; do
+            udid=$(jq -er --arg model "$model" '
+              .devices | to_entries
+              | map(select(.key | test("\\.iOS-27-[0-9]+$")))
+              | sort_by(.key | split("-")[-1] | tonumber) | reverse
+              | map(.value[] | select(.name | startswith($model + " ")))
+              | first.udid
+            ' <<< "$devices")
+            set +e
+            (
+              set -e
+              trap 'xcrun simctl shutdown "$udid"' EXIT
+              xcrun simctl bootstatus "$udid" -b
+              xcrun simctl install "$udid" "$app"
+              launch=$(SIMCTL_CHILD_RUST_BACKTRACE=1 xcrun simctl launch \
+                --stdout="$output/$model.stdout" --stderr="$output/$model.stderr" \
+                "$udid" "$bundle")
+              echo "$launch"
+              sleep 45
+              xcrun simctl io "$udid" screenshot "$output/$model.png"
+              xcrun simctl spawn "$udid" log show --last 2m --style compact \
+                --predicate 'process == "ThinodaP1"' > "$output/$model.log"
+              if ! ps -p "${launch##* }" -o pid=,etime=,comm=; then
+                tail -n 40 "$output/$model.stderr"
+                exit 1
+              fi
+            )
+            result=$?
+            set -e
+            if [ "$result" -ne 0 ]; then
+              echo "::error::$model simulator startup failed"
+              failed=1
+            fi
+          done
+          find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 2 -name 'ThinodaP1*.ips' \
+            -exec cp {} "$output/" \; 2>/dev/null || true
+          exit "$failed"
+      - name: Save simulator smoke evidence
+        if: always() && (inputs.simulator_smoke || contains(github.event.head_commit.message, '[ios-p1-smoke]'))
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-p1-smoke
+          path: ${{ runner.temp }}/ios-p1-smoke

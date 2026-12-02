@@ -74,6 +74,10 @@ js-sys = "0.3.103"
 web-sys = "0.3.103"
 pulldown-cmark = { version = "0.13", default-features = false }
 
+[patch.crates-io]
+# iOS 27 requires UIScene. Remove this 0.30.13 backport once a compatible winit release has it.
+winit = { git = "https://github.com/molenick/winit.git", rev = "94d6a23c425023810a0879aa7a03abb2e4f1decc" }
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

@@ -2,15 +2,20 @@ _Last updated: 2026-12-01 13:24:16 UTC (non-binding repository metadata)._ <!-- 
 
 # Apple iOS P1 feasibility spike
 
-P1 is **in progress**. This is native iOS compile scaffolding, not a developer
-release or a support claim.
+P1 is **in progress**. The native host launches and renders in local iPhone
+and iPad simulators. This is not a developer release or a support claim.
 
 ## Implemented
 
 - `crates/thinoda-ios` exports `start_thinoda_ios` and invokes Thinoda through
   eframe's iOS `run_native` path without desktop window assumptions.
-- `apple/ThinodaP1.xcodeproj` is a minimal Objective-C host that links the Rust
-  static library for both iPhone and iPad at the agreed 26.0 deployment floor.
+- `crates/thinoda-ios/apple/ThinodaP1.xcodeproj` links the Rust static library
+  for iPhone and iPad at the agreed 26.0 deployment floor. It declares a
+  single `UIWindowScene` and uses a pinned winit 0.30.13 backport to attach the
+  window. The host's Objective-C `main` only calls the Rust entry point;
+  native bridge code belongs in `thinoda-ios` and uses Rust `objc2` bindings.
+- Simulator builds cap the requested inter-stage shader variables at the
+  Metal adapter's limit. Device builds keep eframe's defaults.
 - iOS excludes `rfd` and `arboard`; file picking/saving and cross-app clipboard
   return explicit unavailable errors until their UIKit bridges are implemented.
 - `thinoda-platform` selects an iOS print stub rather than the desktop FFI and
@@ -25,12 +30,12 @@ release or a support claim.
 passed Rust checks and Clippy on both ARM64 iOS targets and built the unsigned
 Xcode hosts for simulator and device.
 
-The [local Mac smoke test](local-apple-usage.md) built and installed the iOS
-27.2 simulator app, but UIKit rejected launch before rendering because the
-app does not adopt the `UIScene` lifecycle. This is a runtime blocker that
-the unsigned CI builds do not detect. G1 remains open until scene-aware
-launch, rendering, touch, keyboard and safe-area checks in the contract pass
-on the simulator and a physical device.
+The [local Mac smoke test](local-apple-usage.md) confirmed that the unsigned
+app rendered the template chooser and stayed alive on iPhone 18 Pro and iPad
+Pro 11-inch (M5) simulators on 27.2. Both screenshots show toolbar overlap with
+the system status bar. G1 remains open: the iOS 26 runtime, sample-map editing,
+input, lifecycle, safe areas, Duo resize, a second iPad scene, and acceptance
+on a physical device are unverified.
 
 DP0 remains a later deliverable: it still needs the sample map, mobile
 interaction/layout work, local Files integration, recovery validation, signing
