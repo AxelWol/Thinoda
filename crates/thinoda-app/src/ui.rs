@@ -1196,6 +1196,13 @@ pub(crate) fn selection_menu_layout(
         .or_else(compact)
 }
 
+/// Below this width the inspector pane opens from a right-edge rail one tab at a time.
+const COMPACT_INSPECTOR_WIDTH: f32 = 600.0;
+
+pub(crate) fn compact_inspector_layout(width: f32) -> bool {
+    width < COMPACT_INSPECTOR_WIDTH
+}
+
 pub(crate) fn compact_selection_menu_open(ctx: &Context) -> bool {
     format_menu::compact_open(ctx)
 }
@@ -2728,9 +2735,15 @@ impl ThinodaApp {
                             self.ai_chat_panel(ui);
                         });
                 } else if self.settings.show_format_panel {
-                    egui::Panel::right("thinoda_format")
-                        .default_size(280.0)
-                        .size_range(240.0..=420.0)
+                    let width = ctx.content_rect().width();
+                    let panel = egui::Panel::right("thinoda_format");
+                    let panel = if compact_inspector_layout(width) {
+                        // Leave room for the left toolbox and the right inspector rail.
+                        panel.exact_size((width - 128.0).clamp(200.0, 320.0))
+                    } else {
+                        panel.default_size(280.0).size_range(240.0..=420.0)
+                    };
+                    panel
                         .frame(
                             egui::Frame::new()
                                 .fill(Palette::of(&ctx).surface)
@@ -2918,6 +2931,15 @@ impl ThinodaApp {
             Self::close_ink_option_popups(&ctx, self.current_viewport);
             (None, None, None)
         };
+        if show_doc
+            && compact_inspector_layout(ctx.content_rect().width())
+            && !self.zen
+            && !self.ai.chat.open
+            && !self.any_modal_open()
+            && !self.dialogs.settings
+        {
+            self.compact_inspector_rail(&ctx, center.response.rect);
+        }
 
         if show_doc
             && self.mode == CenterMode::Map
@@ -3267,8 +3289,8 @@ impl ThinodaApp {
             let full_actions_width = 5.0 * action_slot
                 + ui.spacing().interact_size.x.max(Tokens::ICON_BUTTON)
                 + ui.spacing().item_spacing.x;
-            let show_actions =
-                header_width >= 600.0 && ui.available_width() >= min_tabs_width + 3.0 * action_slot;
+            let show_actions = !compact_inspector_layout(header_width)
+                && ui.available_width() >= min_tabs_width + 3.0 * action_slot;
             let show_extra_actions = show_actions
                 && !compact_header
                 && ui.available_width() >= min_tabs_width + full_actions_width;
@@ -8074,11 +8096,37 @@ impl ThinodaApp {
     // ----- format panel -------------------------------------------------------------------------
 
     fn sidebar(&mut self, ui: &mut Ui) {
+        if compact_inspector_layout(ui.ctx().content_rect().width()) {
+            let title = match self.sidebar_family {
+                SidebarFamily::Symbols => t("Symbols"),
+                SidebarFamily::Format => match self.format_tab {
+                    FormatTab::Style => t("Style"),
+                    FormatTab::Data => t("Data"),
+                    FormatTab::Map => t("Map"),
+                    FormatTab::Stencils => t("Stencils"),
+                    FormatTab::Fim => "FIM",
+                },
+            };
+            ui.horizontal(|ui| {
+                ui.heading(title);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if widgets::icon_button(ui, icons::CLOSE, t("Close panel"), false).clicked()
+                        && widgets::touch_activation_allowed(ui.ctx())
+                    {
+                        self.settings.show_format_panel = false;
+                        self.save_settings();
+                    }
+                });
+            });
+            ui.add_space(8.0);
+        }
         match self.sidebar_family {
             SidebarFamily::Format => self.format_panel(ui),
             SidebarFamily::Symbols => {
-                ui.heading(t("Symbols"));
-                ui.add_space(8.0);
+                if !compact_inspector_layout(ui.ctx().content_rect().width()) {
+                    ui.heading(t("Symbols"));
+                    ui.add_space(8.0);
+                }
                 egui::ScrollArea::vertical()
                     .id_salt("symbols_scroll")
                     .show(ui, |ui| {
@@ -8144,7 +8192,9 @@ impl ThinodaApp {
             (FormatTab::Stencils, t("Stencils")),
             (FormatTab::Fim, "FIM"),
         ];
-        widgets::segmented(ui, &mut tab, &tabs[..4 + usize::from(has_fim)]);
+        if !compact_inspector_layout(ui.ctx().content_rect().width()) {
+            widgets::segmented(ui, &mut tab, &tabs[..4 + usize::from(has_fim)]);
+        }
         if self.format_tab != tab {
             let result = self
                 .doc_mut()
@@ -8598,7 +8648,7 @@ impl ThinodaApp {
                 }
                 r
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let toggles: [(&str, &str, bool, StyleToggle); 4] = [
                     (icons::BOLD, "Bold", resolved.bold, |s, v| s.bold = Some(v)),
                     (icons::ITALIC, "Italic", resolved.italic, |s, v| {

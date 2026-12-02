@@ -795,3 +795,50 @@ flush. Physical-device R1/R2 under real suspension remains required for G1.
 - The final iPad 27.2 R1 failure was a 10 s wait for the new map tab during
   a 140 s run with accessibility-server timeouts. That wait is now 30 s. The
   focused rerun passed; the failure remains recorded, not relabeled.
+
+### Physical-device findings: touch offset and phone inspector (2026-12-03)
+
+The owner ran development-signed builds on the iPhone 12 Pro and iPad Pro
+(iPadOS/iOS 27.2.1) and reported two defects.
+
+1. **Vertical touch/pointer offset** on both devices. Taps and trackpad or
+   Bluetooth mouse clicks hit a nearby toolbar control instead of the
+   intended one. The cause was not Thinoda's top safe-area spacing. The
+   pinned winit backend returned the *safe-area* rectangle from
+   `inner_size`/`inner_position`, so eframe sized the wgpu surface to the
+   safe area. UIKit then stretched that surface over the full view, while
+   touches are reported in full-view coordinates. The offset grew with the
+   inset.
+   - **Fix:** `AxelWol/winit` rev `2f65e97b` adds one commit on top of the
+     `molenick/winit@94d6a23` UIScene backport. `inner_size` and
+     `inner_position` now report the full view, and egui keeps applying
+     safe-area insets itself.
+   - This supersedes the decision 8 note "no new winit fork" for this
+     defect only. The Return-key workaround stays crate-local. Remove the
+     patch once a winit release includes both UIScene support and
+     full-view sizing.
+   - Simulator check: the R1, rotation and software-keyboard probes pass
+     on iPhone 17 Pro. The rail probe below taps rail icons by their
+     accessibility frames and opens the intended pane.
+   - **Still open:** an owner rerun on both physical devices with finger,
+     trackpad and mouse taps on small toolbar targets.
+2. **The phone inspector could not be closed.** At widths below 600 pt the
+   header Format/Symbols toggles are hidden, and the right pane covered the
+   canvas with no close control.
+   - Compact widths now draw a right-side rail that mirrors the left
+     toolbox. It holds Style, Data, Map, Stencils, and FIM when the sheet has
+     FIM.
+   - The open pane shows only the active tab's name and a close (×)
+     button. Tapping the active rail icon again also closes it.
+   - The pane is exactly `(width − 128).clamp(200, 320)` pt wide, so the
+     toolbox and rail stay visible. Wider layouts (iPhone landscape, iPad)
+     keep the desktop header toggles.
+   - The first simulator run exposed a Style-tab overflow. The Text
+     toggle row (7 icons and a divider, about 261 pt) exceeded the 242 pt
+     content width. egui then right-anchored the pane, clipped its left
+     edge and shifted the rail. That row now wraps.
+   - `compact_inspector_tabs_fit_the_phone_width` (390×800, all four tabs)
+     guards against regressions. The XCTest `testCompactInspectorRail`
+     passes on iPhone 17 Pro and is skipped on iPad Pro 13 (wide layout).
+     Screenshots were reviewed for the closed, Data, Style and closed-again
+     states.
