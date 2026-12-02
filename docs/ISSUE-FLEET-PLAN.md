@@ -77,15 +77,23 @@ privacy boundaries and deterministic offline tests. AI output is untrusted.
 
 ### Implementation status and approved decisions
 
-The concepts for #180, #183 and #184/#185 are merged into the integration
-branch. Implementation runs in each concept workspace's own branch; no other
-workspace implements the same issue:
+The concepts and implementations for #180, #183 and #184/#185 are merged into
+the integration branch, including the Smart Object editor follow-up
+`5189f0ef`. Manual acceptance gaps remain tracked on their issues.
+#181 and #182 are integrated into both the fleet and `develop` and are closed.
+Each workstream retains its own implementation branch:
 
 | Issue | Workspace branch | Approved decisions |
 |---|---|---|
 | #180 | `axelwol-improved-broccoli` | D1 no delete/move/style operations in v1; D2 no model geometry; D3 FIM read-only; D4 notes excluded from model context; D5 structured outputs optional per provider after a capability probe |
-| #183 | `axelwol-markup-concept-183` | Contract defaults; the draw.io `math=1` import warning in `drawio.rs` waits for owner approval |
+| #183 | `axelwol-markup-concept-183` | Contract defaults; owner approved a draw.io `math=1` import warning |
 | #184/#185 | `axelwol-smart-objects-timeline-contracts` | Contract defaults U1–U7 until the owner overrides them |
+
+The Apple unsigned compile/link spike and simulator runbook are integrated.
+Simulator launch remains blocked by the UIKit scene lifecycle; compile success
+is not runtime acceptance. The owner selected objc2 bindings and native glue
+under `crates/thinoda-ios`; the Apple workspace is addressing that blocker.
+Physical-device QA, signing and distribution are not complete.
 
 Serial version allocation, from the integration tree at native format 56 and
 board clipboard 45:
@@ -94,7 +102,7 @@ board clipboard 45:
 |---|---|---|
 | #184/#185 Smart Objects | 57 | `THINODA-BOARD-CLIPBOARD-46` |
 | #183 markup (if needed) | 58 | `THINODA-BOARD-CLIPBOARD-47` |
-| #180 AI (if needed) | 59 | `THINODA-BOARD-CLIPBOARD-48` |
+| #180 AI (reserved, unused) | 59 | `THINODA-BOARD-CLIPBOARD-48` |
 
 Each workspace uses only its own pair and keeps reading every lower version. If
 branches merge in a different order than these numbers, the coordinator fixes
