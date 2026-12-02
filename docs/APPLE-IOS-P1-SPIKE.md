@@ -64,6 +64,10 @@ suspension flush and bounded abrupt-loss recovery are not accepted. Duo resize, 
 scene, physical icon-mode checks and physical-device acceptance remain
 open. Some floating phone controls overflow the available canvas; the default
 desktop inspector and keyboard avoidance still need the adaptive shell.
+The Duo simulator renders after foreground activation and reflows at two
+generic resizable geometries, but its right-side camera/status capsule
+overlaps the chooser and the initial resize capture was black. Those are
+retained failures, not Duo safe-area/fold acceptance.
 
 DP0 remains a later deliverable: the simulator can edit the sample map, but
 mobile interaction/layout, local Files integration, full lifecycle/recovery
