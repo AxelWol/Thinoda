@@ -4,6 +4,7 @@
 #[cfg(target_os = "ios")]
 #[unsafe(no_mangle)]
 pub extern "C" fn start_thinoda_ios() -> i32 {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     match run() {
         Ok(()) => 0,
         Err(error) => {

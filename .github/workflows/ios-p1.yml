@@ -51,6 +51,7 @@ jobs:
           bundle=io.github.axelwol.thinoda
           mkdir -p "$output"
           devices=$(xcrun simctl list devices available --json)
+          failed=0
           for model in iPhone iPad; do
             udid=$(jq -er --arg model "$model" '
               .devices | to_entries
@@ -59,19 +60,35 @@ jobs:
               | map(.value[] | select(.name | startswith($model + " ")))
               | first.udid
             ' <<< "$devices")
+            set +e
             (
+              set -e
               trap 'xcrun simctl shutdown "$udid"' EXIT
               xcrun simctl bootstatus "$udid" -b
               xcrun simctl install "$udid" "$app"
-              launch=$(xcrun simctl launch "$udid" "$bundle")
+              launch=$(SIMCTL_CHILD_RUST_BACKTRACE=1 xcrun simctl launch \
+                --stdout="$output/$model.stdout" --stderr="$output/$model.stderr" \
+                "$udid" "$bundle")
               echo "$launch"
               sleep 10
               xcrun simctl io "$udid" screenshot "$output/$model.png"
               xcrun simctl spawn "$udid" log show --last 2m --style compact \
                 --predicate 'process == "ThinodaP1"' > "$output/$model.log"
-              ps -p "${launch##* }" -o pid=,etime=,comm=
+              if ! ps -p "${launch##* }" -o pid=,etime=,comm=; then
+                tail -n 40 "$output/$model.stderr"
+                exit 1
+              fi
             )
+            result=$?
+            set -e
+            if [ "$result" -ne 0 ]; then
+              echo "::error::$model simulator startup failed"
+              failed=1
+            fi
           done
+          find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 2 -name 'ThinodaP1*.ips' \
+            -exec cp {} "$output/" \; 2>/dev/null || true
+          exit "$failed"
       - name: Save simulator smoke evidence
         if: always() && (inputs.simulator_smoke || contains(github.event.head_commit.message, '[ios-p1-smoke]'))
         uses: actions/upload-artifact@v7

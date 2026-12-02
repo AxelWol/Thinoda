@@ -5166,6 +5166,7 @@ dependencies = [
  "anyhow",
  "eframe",
  "egui",
+ "env_logger",
  "thinoda-app",
  "thinoda-platform",
 ]
