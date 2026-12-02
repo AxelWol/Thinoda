@@ -296,6 +296,25 @@
     [self capture:@"snapshot-restored"];
 }
 
+// Portrait phones open one inspector tab from the right rail and close it again.
+- (void)testCompactInspectorRail {
+    XCUIApplication *app = self.app;
+    [self createMapTitled:@"Rail QA"];
+    XCTSkipIf(app.frame.size.width >= 600, @"Wide layouts keep the header panel toggles.");
+    [self capture:@"rail-closed"];
+    XCUIElement *close = [[app descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label == %@", @"Close panel"]].firstMatch;
+    [self tap:[self elementIn:app labels:@[@"Data panel"]] doubleTap:NO until:close];
+    [self capture:@"rail-data-open"];
+    [self tap:[self elementIn:app labels:@[@"Style panel"]]];
+    [self capture:@"rail-style-open"];
+    [self tap:close];
+    NSPredicate *gone = [NSPredicate predicateWithFormat:@"exists == NO"];
+    [self expectationForPredicate:gone evaluatedWithObject:close handler:nil];
+    [self waitForExpectationsWithTimeout:10 handler:nil];
+    [self capture:@"rail-closed-again"];
+}
+
 - (void)testHomeScreenIcon {
     [self.app launch];
     XCTAssertTrue([self.app waitForState:XCUIApplicationStateRunningForeground timeout:45]);

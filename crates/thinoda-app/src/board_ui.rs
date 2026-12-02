@@ -1210,6 +1210,74 @@ impl ThinodaApp {
         }
     }
 
+    /// Phone-width replacement for the header Format/Symbols toggles: a right-edge rail that
+    /// opens one inspector tab at a time, or closes the pane when its active tab is chosen again.
+    pub(crate) fn compact_inspector_rail(&mut self, ctx: &Context, canvas: Rect) {
+        use crate::app::{FormatTab, SidebarFamily};
+
+        let has_fim = self.doc().is_some_and(|doc| doc.doc.sheet().fim.is_some());
+        let open = self.settings.show_format_panel && self.sidebar_family == SidebarFamily::Format;
+        let active = self.format_tab;
+        let rows = 4.0 + f32::from(u8::from(has_fim));
+        // Too-short canvases keep the rail off the context strip; the pane header still closes.
+        if canvas.height() < BOARD_TOOLBAR_TOP_INSET + 20.0 + rows * 20.0 {
+            return;
+        }
+        let row_height =
+            ((canvas.height() - BOARD_TOOLBAR_TOP_INSET - 20.0) / rows).clamp(20.0, 34.0);
+        let mut chosen = None;
+        egui::Area::new(egui::Id::unique("thinoda_compact_inspector_rail"))
+            .order(egui::Order::Middle)
+            .pivot(egui::Align2::RIGHT_TOP)
+            .fixed_pos(canvas.right_top() + vec2(-8.0, BOARD_TOOLBAR_TOP_INSET))
+            .constrain_to(canvas)
+            .movable(false)
+            .show(ctx, |ui| {
+                widgets::card(ui).show(ui, |ui| {
+                    ui.set_width(34.0);
+                    let tabs = [
+                        (FormatTab::Style, icons::TOPIC_STYLE, "Style panel"),
+                        (FormatTab::Data, icons::TABLE, "Data panel"),
+                        (FormatTab::Map, icons::MAP, "Map panel"),
+                        (FormatTab::Stencils, icons::BOARD_SHAPES, "Stencils panel"),
+                        (FormatTab::Fim, icons::STACK, "FIM panel"),
+                    ];
+                    for (tab, icon, label) in &tabs[..4 + usize::from(has_fim)] {
+                        if board_tool_button(
+                            ui,
+                            (*icon).into(),
+                            label,
+                            open && active == *tab,
+                            true,
+                            row_height,
+                        )
+                        .1
+                        {
+                            chosen = Some(*tab);
+                        }
+                    }
+                });
+            });
+        let Some(tab) = chosen else {
+            return;
+        };
+        if open && active == tab {
+            self.settings.show_format_panel = false;
+        } else {
+            let result = self
+                .doc_mut()
+                .map_or(Ok(()), |doc| doc.flush_inspector_edit(ctx));
+            if let Err(error) = result {
+                self.toasts.error(error);
+                return;
+            }
+            self.sidebar_family = SidebarFamily::Format;
+            self.format_tab = tab;
+            self.settings.show_format_panel = true;
+        }
+        self.save_settings();
+    }
+
     pub(crate) fn board_toolbar(
         &mut self,
         ctx: &Context,

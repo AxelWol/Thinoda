@@ -166,6 +166,10 @@ fix declares a single `UIWindowScene` in the host and uses the pinned
 [winit 0.30.13 backport](https://github.com/molenick/winit/commit/94d6a23c425023810a0879aa7a03abb2e4f1decc)
 to attach the Rust window to that scene. Keep multiple scenes disabled
 until the app can route each window to its own scene and document session.
+The workspace now pins `AxelWol/winit` rev `2f65e97b`. That fork is the same
+backport plus one commit that reports the full view from
+`inner_size`/`inner_position`. Without it, physical-device taps land offset
+from their targets; see the contract's physical-device findings.
 
 ## Startup after scene adoption
 
@@ -423,6 +427,10 @@ identity. Keep `CODE_SIGN_STYLE=Automatic`, `CODE_SIGN_IDENTITY='Apple Developme
 each connected device with `-destination "platform=iOS,id=<device-udid>"`.
 Keep the existing Rust archive search path shown above. Never send account
 passwords, unlock/export keys remotely, or install an unsigned fallback.
+SSH sessions cannot use the login Keychain for `codesign`
+(`errSecInternalComponent`). Build the library over SSH with
+`cargo build -p thinoda-ios --target aarch64-apple-ios`, then press Run in
+the Xcode GUI to sign and install it.
 After a signed build succeeds, `xcrun devicectl device install app` updates
 the app without uninstalling it; `device process launch` starts it.
 Device lock, trust and Developer Mode confirmations are owner actions, not
