@@ -89,11 +89,17 @@ Each workstream retains its own implementation branch:
 | #183 | `axelwol-markup-concept-183` | Contract defaults; owner approved a draw.io `math=1` import warning |
 | #184/#185 | `axelwol-smart-objects-timeline-contracts` | Contract defaults U1–U7 until the owner overrides them |
 
-The Apple unsigned compile/link spike and simulator runbook are integrated.
-Simulator launch remains blocked by the UIKit scene lifecycle; compile success
-is not runtime acceptance. The owner selected objc2 bindings and native glue
-under `crates/thinoda-ios`; the Apple workspace is addressing that blocker.
-Physical-device QA, signing and distribution are not complete.
+The Apple unsigned P1 spike is integrated with UIKit scene adoption, the
+crate-local Xcode host under `crates/thinoda-ios/apple`, and an objc2
+safe-area bridge. Local iOS 27.2 iPhone and iPad simulators rendered the
+template chooser and stayed alive, with controls below the status bar. Scene
+attachment depends on a workspace `[patch.crates-io]` pinning one upstream
+winit 0.30.13 backport commit from a personal fork (`molenick/winit`). That
+commit changes only iOS code, but the patch applies to every platform and
+resolves `dpi` 0.1.1 from git. Remove the patch once a compatible winit
+release includes scene support. G1 remains open for iOS 26, rotation,
+input/editing, lifecycle, Duo, second iPad scene and physical devices; signing
+and distribution are not started.
 
 Serial version allocation, from the integration tree at native format 56 and
 board clipboard 45:
