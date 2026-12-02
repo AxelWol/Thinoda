@@ -20,16 +20,20 @@ fn normalize_return(key: &mut Key, text: Option<&str>) {
 }
 
 #[cfg(target_os = "ios")]
-pub(crate) struct IosInput<'a>(pub(crate) eframe::EframeWinitApplication<'a>);
+pub(crate) struct IosInput<'a> {
+    pub(crate) eframe: eframe::EframeWinitApplication<'a>,
+    /// Set by the app creator once eframe builds the app on the first `resumed`.
+    pub(crate) app: std::rc::Rc<std::cell::OnceCell<crate::safe_area::SharedApp>>,
+}
 
 #[cfg(target_os = "ios")]
 impl ApplicationHandler<eframe::UserEvent> for IosInput<'_> {
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
-        self.0.new_events(event_loop, cause);
+        self.eframe.new_events(event_loop, cause);
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        self.0.resumed(event_loop);
+        self.eframe.resumed(event_loop);
     }
 
     fn window_event(
@@ -43,11 +47,11 @@ impl ApplicationHandler<eframe::UserEvent> for IosInput<'_> {
             // Remove once winit emits NamedKey::Enter; retain the existing press/release pair.
             normalize_return(&mut event.logical_key, event.text.as_deref());
         }
-        self.0.window_event(event_loop, window_id, event);
+        self.eframe.window_event(event_loop, window_id, event);
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: eframe::UserEvent) {
-        self.0.user_event(event_loop, event);
+        self.eframe.user_event(event_loop, event);
     }
 
     fn device_event(
@@ -56,23 +60,31 @@ impl ApplicationHandler<eframe::UserEvent> for IosInput<'_> {
         device_id: DeviceId,
         event: DeviceEvent,
     ) {
-        self.0.device_event(event_loop, device_id, event);
+        self.eframe.device_event(event_loop, device_id, event);
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        self.0.about_to_wait(event_loop);
+        self.eframe.about_to_wait(event_loop);
     }
 
     fn suspended(&mut self, event_loop: &ActiveEventLoop) {
-        self.0.suspended(event_loop);
+        // winit maps UIApplicationWillResignActive here. iOS may later kill the
+        // backgrounded process without `on_exit`, so persist recovery data now.
+        if let Some(app) = self.app.get() {
+            match app.try_borrow_mut() {
+                Ok(mut app) => app.persist_for_background(),
+                Err(_) => eprintln!("Thinoda: recovery not persisted, app busy during suspend"),
+            }
+        }
+        self.eframe.suspended(event_loop);
     }
 
     fn exiting(&mut self, event_loop: &ActiveEventLoop) {
-        self.0.exiting(event_loop);
+        self.eframe.exiting(event_loop);
     }
 
     fn memory_warning(&mut self, event_loop: &ActiveEventLoop) {
-        self.0.memory_warning(event_loop);
+        self.eframe.memory_warning(event_loop);
     }
 }
 

@@ -3604,6 +3604,23 @@ impl ThinodaApp {
         }
     }
 
+    /// Persists recovery snapshots before a mobile OS may terminate the backgrounded
+    /// process without `on_exit`: snapshots every document regardless of the idle
+    /// interval and writes them synchronously. The session lock stays held; the OS
+    /// releases it if the process is killed, so the next launch offers recovery.
+    pub fn persist_for_background(&mut self) {
+        let Some(recovery) = self.services.recovery.clone() else {
+            return;
+        };
+        for doc in &mut self.docs {
+            doc.snapshot(&recovery);
+        }
+        if let Err(error) = recovery.flush() {
+            log::warn!("background recovery flush failed: {error}");
+            self.update_recovery_warning(Some(&error.to_string()));
+        }
+    }
+
     pub fn restore_orphans(&mut self, index: Option<usize>) {
         let sessions = std::mem::take(&mut self.dialogs.recovery);
         let mut keep = Vec::new();
@@ -5038,6 +5055,27 @@ mod tests {
             .edit_sheet("Edit", |sheet| sheet.set_title(sheet.root, title))
             .unwrap();
         doc.snapshot(recovery);
+    }
+
+    #[test]
+    fn background_persistence_writes_edits_before_the_recovery_interval() {
+        let (_dir, recovery, mut app) = recovery_fixture();
+        app.doc_mut()
+            .unwrap()
+            .doc
+            .edit_sheet("Edit", |sheet| sheet.set_title(sheet.root, "Backgrounded"))
+            .unwrap();
+        assert!(!app.docs[0].recovery_due(30.0));
+        let path = snapshot_path(&recovery, &app.docs[0].key);
+        assert!(!path.exists());
+
+        app.persist_for_background();
+
+        let snapshot = std::fs::read_to_string(&path).unwrap();
+        assert!(snapshot.contains("Backgrounded"));
+        assert!(!recovery.has_unflushed_snapshots());
+        assert!(app.recovery_warning.is_none());
+        recovery.finish().unwrap();
     }
 
     #[test]

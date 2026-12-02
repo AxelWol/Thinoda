@@ -315,6 +315,44 @@ an immediate background flush, a proven edit-loss bound, physical-device
 suspension behavior, IME/composition, autocorrect or hardware-keyboard
 acceptance from these simulator probes.
 
+### R1/R2 recovery probes
+
+`testR1BackgroundFlushRecoversImmediateEdit` and
+`testR2ForegroundKillLosesAtMostFiveSeconds` cover the contract's R1/R2.
+On the test Mac, `$HOME/Thinoda-r1r2/run.sh <udid> <name> [test ...]` wraps
+the `xcodebuild` command above. Pass bare test method names; the script adds
+the `ThinodaP1UITests/ThinodaP1UITests/` prefix. A full prefixed argument
+silently runs **0 tests** and still exits 0.
+
+The script writes `<name>.log`, `<name>.xcresult` and the exported
+`<name>-att/` (with `manifest.json`), then shuts the simulator down:
+
+```sh
+~/Thinoda-r1r2/run.sh '<udid>' ipad-ios27 testR1BackgroundFlushRecoversImmediateEdit
+grep THINODA_R1 ~/Thinoda-r1r2/ipad-ios27.log
+```
+
+The remote shell is zsh: an unquoted `$VAR` holding several words does not
+split. Pass test names as separate arguments, or use `set -- ${=VAR}`.
+
+R1 logs `THINODA_R1_SNAPSHOT_BEFORE_HOME`, `HOME_AT`, `SNAPSHOT_AT` and
+`HOME_TO_SNAPSHOT` (seconds since the Return commit). In the simulator, the
+idle timer also saves the edit while the app runs in the background. A pass
+alone therefore does not prove the Suspended hook; the timing does.
+
+**Negative control.** Temporarily replace the `persist_for_background()` call
+in `crates/thinoda-ios/src/input.rs` on the Mac checkout, rebuild the Rust
+archive and run R1. Then restore the file and rebuild.
+
+- Expect R1 to still pass, but with `HOME_TO_SNAPSHOT` of about 0.35–0.9 s.
+- With the hook, it is 0.00–0.02 s.
+- Confirm the restored source before any further evidence run.
+
+Slow simulators can drop coordinate taps. Template, canvas, keyboard and
+restore taps therefore use a bounded retry (3×10 s), and map creation waits
+up to 30 s for the committed tab. A failure after those bounds is a real
+failure and must be retained, not rerun into a pass silently.
+
 ### Duo and advertised generic resizing
 
 The separate probe retains `Thinoda-duo-resize-20261202` under `$HOME`

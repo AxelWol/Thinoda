@@ -19,6 +19,18 @@
     [[element coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)] tap];
 }
 
+// Slow simulators can drop a coordinate tap during a busy frame; retry until `expected` appears.
+- (void)tap:(XCUIElement *)element doubleTap:(BOOL)twice until:(XCUIElement *)expected {
+    for (int attempt = 0; attempt < 3; attempt++) {
+        XCUICoordinate *point = [element coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)];
+        twice ? [point doubleTap] : [point tap];
+        if ([expected waitForExistenceWithTimeout:10]) {
+            return;
+        }
+    }
+    XCTFail(@"%@ did not appear", expected);
+}
+
 - (void)setUp {
     [super setUp];
     self.continueAfterFailure = NO;
@@ -66,6 +78,120 @@
     XCTAssertEqual([XCTWaiter waitForExpectations:@[expectation] timeout:15], XCTWaiterResultCompleted,
         @"Unexpected app state after Home: %lu", (unsigned long)self.app.state);
     NSLog(@"THINODA_BACKGROUND_STATE=%lu", (unsigned long)self.app.state);
+}
+
+- (BOOL)snapshotHasTitle:(NSString *)title {
+    NSError *error = nil;
+    NSArray<NSString *> *paths = [NSFileManager.defaultManager subpathsOfDirectoryAtPath:self.profile error:&error];
+    XCTAssertNotNil(paths, @"%@", error);
+    for (NSString *path in paths) {
+        if (![path.pathExtension isEqualToString:@"json"] ||
+            ![path.stringByDeletingLastPathComponent.lastPathComponent isEqualToString:@"docs"]) {
+            continue;
+        }
+        NSData *data = [NSData dataWithContentsOfFile:[self.profile stringByAppendingPathComponent:path]];
+        if (data == nil) {
+            continue;
+        }
+        NSDictionary *snapshot = [NSJSONSerialization JSONObjectWithData:data options:0 error:&error];
+        XCTAssertNotNil(snapshot, @"%@", error);
+        if ([snapshot[@"meta"][@"title"] containsString:title]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+// Creates a mind map whose root topic is `title`, committed with Return.
+- (XCUIElement *)createMapTitled:(NSString *)title {
+    XCUIApplication *app = self.app;
+    [app launch];
+    XCTAssertTrue([app waitForState:XCUIApplicationStateRunningForeground timeout:45]);
+    XCUIElement *template = [self elementIn:app labels:@[@"Mind Map", @"Mindmap"]];
+    XCUIElement *canvas = [[app descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label == %@", @"Mind map canvas"]].firstMatch;
+    [self tap:template doubleTap:YES until:canvas];
+    [self tap:canvas doubleTap:YES until:app.keyboards.firstMatch];
+    XCUIElement *keyboardIntro = app.buttons[@"Continue"];
+    if (keyboardIntro.exists) {
+        [self tap:keyboardIntro];
+    }
+    [app typeText:[title stringByAppendingString:@"\n"]];
+    XCUIElement *tab = [app.switches matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label ENDSWITH %@", title]].firstMatch;
+    // The iPad 27.2 simulator has taken over 10 s to commit the first edit after a cold launch.
+    XCTAssertTrue([tab waitForExistenceWithTimeout:30]);
+    return tab;
+}
+
+- (void)relaunchAndRestore:(XCUIElement *)tab name:(NSString *)name {
+    XCUIApplication *app = self.app;
+    [app launch];
+    XCTAssertTrue([app waitForState:XCUIApplicationStateRunningForeground timeout:45]);
+    XCTAssertFalse(tab.exists);
+    XCUIElement *restore = [self elementIn:app labels:@[@"Restore All"]];
+    [self capture:[name stringByAppendingString:@"-recovery-offered"]];
+    [self tap:restore doubleTap:NO until:tab];
+    [self capture:[name stringByAppendingString:@"-restored"]];
+}
+
+// R1 (§11): an edit made immediately before Home survives a kill in the background.
+- (void)testR1BackgroundFlushRecoversImmediateEdit {
+    XCUIApplication *app = self.app;
+    NSString *title = @"R1 before";
+    [self createMapTitled:title];
+    XCTAssertTrue([self waitForSnapshotTitle:title timeout:15]);
+    // Edit again and press Home inside the 2 s idle interval of the ordinary snapshot.
+    NSString *edited = @"R1 flushed on Home";
+    XCUIElement *canvas = [self elementIn:app labels:@[@"Mind map canvas"]];
+    [[canvas coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)] doubleTap];
+    XCTAssertTrue([app.keyboards.firstMatch waitForExistenceWithTimeout:10]);
+    [app typeText:[@"" stringByPaddingToLength:20 withString:XCUIKeyboardKeyDelete startingAtIndex:0]];
+    [app typeText:[edited stringByAppendingString:@"\n"]];
+    NSDate *committed = NSDate.date;
+    BOOL before = [self snapshotHasTitle:edited];
+    [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
+    NSTimeInterval home = -committed.timeIntervalSinceNow;
+    NSTimeInterval appeared = -1;
+    while (-committed.timeIntervalSinceNow < 10) {
+        if ([self snapshotHasTitle:edited]) {
+            appeared = -committed.timeIntervalSinceNow;
+            break;
+        }
+        [NSThread sleepForTimeInterval:0.05];
+    }
+    // Simulator apps keep ticking in the background, so the idle timer also saves the edit later;
+    // the Suspended flush is identified by a snapshot that appears together with the Home press.
+    NSLog(@"THINODA_R1_SNAPSHOT_BEFORE_HOME=%d HOME_AT=%.2f SNAPSHOT_AT=%.2f HOME_TO_SNAPSHOT=%.2f",
+        before, home, appeared, appeared - home);
+    XCTAssertFalse(before, @"The ordinary snapshot won the race; R1 did not exercise the flush");
+    XCTAssertGreaterThanOrEqual(appeared, 0, @"The edit never reached the recovery store");
+    [app terminate];
+    XCUIElement *tab = [app.switches matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label CONTAINS %@", edited]].firstMatch;
+    [self relaunchAndRestore:tab name:@"r1"];
+}
+
+- (BOOL)waitForSnapshotTitle:(NSString *)title timeout:(NSTimeInterval)timeout {
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeout];
+    while (deadline.timeIntervalSinceNow > 0) {
+        if ([self snapshotHasTitle:title]) {
+            return YES;
+        }
+        [NSThread sleepForTimeInterval:0.25];
+    }
+    return NO;
+}
+
+// R2 (§11): a foreground kill loses at most the 5 s bound proposed for P2.
+- (void)testR2ForegroundKillLosesAtMostFiveSeconds {
+    NSString *title = @"R2 foreground kill";
+    XCUIElement *tab = [self createMapTitled:title];
+    [NSThread sleepForTimeInterval:5];
+    XCTAssertEqual(self.app.state, XCUIApplicationStateRunningForeground);
+    XCTAssertTrue([self snapshotHasTitle:title], @"No snapshot within 5 s of the edit");
+    [self.app terminate];
+    [self relaunchAndRestore:tab name:@"r2"];
 }
 
 - (void)testRotationAndForeground {
@@ -166,8 +292,7 @@
     XCTAssertTrue([app waitForState:XCUIApplicationStateRunningForeground timeout:45]);
     XCUIElement *restore = [self elementIn:app labels:@[@"Restore All"]];
     [self capture:@"snapshot-recovery-offered"];
-    [self tap:restore];
-    XCTAssertTrue([tab waitForExistenceWithTimeout:10]);
+    [self tap:restore doubleTap:NO until:tab];
     [self capture:@"snapshot-restored"];
 }
 

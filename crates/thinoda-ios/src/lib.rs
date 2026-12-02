@@ -41,18 +41,26 @@ fn run() -> anyhow::Result<()> {
 
     let event_loop =
         winit::event_loop::EventLoop::<eframe::UserEvent>::with_user_event().build()?;
-    let app = eframe::create_native(
+    let shared = std::rc::Rc::new(std::cell::OnceCell::new());
+    let creator_shared = shared.clone();
+    let eframe = eframe::create_native(
         "Thinoda",
         options,
         Box::new(move |cc| {
             thinoda_app::install_context(&cc.egui_ctx);
-            Ok(Box::new(safe_area::IosApp(
-                thinoda_app::ThinodaApp::launch(startup, &[]),
-            )))
+            let app = std::rc::Rc::new(std::cell::RefCell::new(thinoda_app::ThinodaApp::launch(
+                startup,
+                &[],
+            )));
+            let _ = creator_shared.set(app.clone());
+            Ok(Box::new(safe_area::IosApp(app)))
         }),
         &event_loop,
     );
-    event_loop.run_app(&mut input::IosInput(app))?;
+    event_loop.run_app(&mut input::IosInput {
+        eframe,
+        app: shared,
+    })?;
     Ok(())
 }
 
