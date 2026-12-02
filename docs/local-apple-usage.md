@@ -321,7 +321,7 @@ The owner selected Xcode automatic **development** signing through the fleet
 coordinator, using an Apple Development identity and a development profile
 for the paired devices. Keep the approved team as a command-line or local
 untracked override; do not commit private keys, profiles or account secrets.
-No signing asset or setting was changed during these unsigned probes.
+No signing asset or setting was changed during the unsigned simulator probes.
 The owner's subsequent direct request authorizes development-signed installs
 on the connected iPhone and iPad. Execution still needs an available
 development identity/profile. TestFlight and App Store remain unapproved.
@@ -337,9 +337,30 @@ The host has a usable, compatible iOS developer disk image (27B52).
 `xcrun devicectl device info ddiServices --device <device-id> --auto-mount-ddis`
 initially failed on the iPad with CoreDeviceError 12040/10003 because it was
 locked. A later lock-state check reports both devices unlocked since boot
-with no passcode currently required. No Apple Development identity was
-present at that check. Device lock, trust and Developer Mode confirmations are owner actions,
-not checks to bypass. A connected device is not a successful app run.
+with no passcode currently required. The initial empty signing-identity
+inventory is stale: the host subsequently reports four valid signing
+identities.
+
+The authorized automatic development build, with the team passed only on the
+command line, failed with **"User interaction is not allowed"** and **no
+matching iOS App Development provisioning profile**. Its output is unsigned
+and was not installed. The full log remains private on the Mac at
+`$HOME/Thinoda-ios-development-signing.log`. This does not establish which
+account/Keychain interaction failed.
+
+The owner must check Xcode > Settings > Accounts locally, then run the
+development build from a Terminal in the Mac GUI session and approve genuine
+Xcode/codesign prompts for the intended account and Apple Development
+identity. Keep `CODE_SIGN_STYLE=Automatic`, `CODE_SIGN_IDENTITY='Apple Development'`,
+`-allowProvisioningUpdates` and the team as a command-line override; select
+each connected device with `-destination "platform=iOS,id=<device-udid>"`.
+Keep the existing Rust archive search path shown above. Never send account
+passwords, unlock/export keys remotely, or install an unsigned fallback.
+After a signed build succeeds, `xcrun devicectl device install app` updates
+the app without uninstalling it; `device process launch` starts it.
+Device lock, trust and Developer Mode confirmations are owner actions, not
+checks to bypass. A connected device or successful install is not rendering
+or interaction acceptance.
 
 For each owner-assisted run, record the Thinoda revision/URL, device model,
 OS/browser version, display mode, orientation and screenshot, plus the
