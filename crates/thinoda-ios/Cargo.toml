@@ -19,3 +19,6 @@ egui.workspace = true
 
 [target.'cfg(target_os = "ios")'.dependencies]
 env_logger.workspace = true
+objc2 = "0.6.4"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSThread"] }
+objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "UIApplication", "UIGeometry", "UIResponder", "UIScene", "UISceneDefinitions", "UIView", "UIWindow", "UIWindowScene"] }

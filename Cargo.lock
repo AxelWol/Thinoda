@@ -5167,6 +5167,9 @@ dependencies = [
  "eframe",
  "egui",
  "env_logger",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "objc2-ui-kit 0.3.2",
  "thinoda-app",
  "thinoda-platform",
 ]
