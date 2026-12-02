@@ -72,6 +72,7 @@ pub(crate) fn command_glyph(command: &Cmd) -> CommandIcon {
         Cmd::RemoveFromZone => (I::ZONES, Some(I::REMOVE), T::Edit),
         Cmd::RemoveZone => (I::ZONES, Some(I::TRASH), T::Danger),
         Cmd::BoardTool(tool) => return board_tool_glyph(*tool),
+        Cmd::EditSmartData => (I::TABLE, Some(I::EDIT), T::Edit),
         Cmd::BoardAction(action) => match action {
             thinoda_canvas::BoardAction::Move(_) => (I::MOVE_UP, None, T::Edit),
             thinoda_canvas::BoardAction::Resize(_) => (I::BOARD_FRAME, Some(I::FORMAT), T::Edit),

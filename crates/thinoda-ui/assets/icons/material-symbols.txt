@@ -77,6 +77,7 @@ home
 horizontal_distribute
 image
 info
+insights
 ink_eraser
 ink_highlighter
 input

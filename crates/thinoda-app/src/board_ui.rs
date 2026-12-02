@@ -1351,7 +1351,8 @@ impl ThinodaApp {
                         );
                         board_tool_popup(
                             ui,
-                            CommandIcon::from(icons::TABLE).with_tone(ribbon::IconTone::Create),
+                            CommandIcon::from(icons::SMART_OBJECTS)
+                                .with_tone(ribbon::IconTone::Create),
                             "Smart Objects",
                             collapsed,
                             false,
@@ -1669,13 +1670,13 @@ impl ThinodaApp {
                 if let Err(error) = self.edit_board_label(&target) {
                     self.toasts.warning(error);
                 }
-                if let Some(command) = command {
-                    Self::close_connector_popups(ctx, viewport);
-                    self.exec(ctx, command);
-                }
             }
             Some(ContextAction::FormatPanel) => self.exec(ctx, Cmd::ToggleFormatPanel),
             None => {}
+        }
+        if let Some(command) = command {
+            Self::close_connector_popups(ctx, viewport);
+            self.exec(ctx, command);
         }
         let toolbar_focused = ctx
             .memory(|memory| memory.focused())
@@ -3689,6 +3690,61 @@ impl ThinodaApp {
         true
     }
 
+    pub(crate) fn selected_smart_object(&self) -> Option<CanvasObjectId> {
+        let doc = self.doc()?;
+        let &[id] = doc.view.board_selection.as_slice() else {
+            return None;
+        };
+        (doc.view.selection.is_empty()
+            && doc.view.selected_object.is_none()
+            && doc.doc.sheet().canvas.object(id)?.smart.is_some())
+        .then_some(id)
+    }
+
+    pub(crate) fn board_smart_properties(&mut self, ui: &mut Ui) {
+        let Some(id) = self.selected_smart_object() else {
+            return;
+        };
+        let Some(doc) = self.doc_mut() else { return };
+        let sheet = doc.doc.sheet();
+        let Some(original) = sheet
+            .canvas
+            .object(id)
+            .and_then(|object| object.smart.as_ref())
+        else {
+            return;
+        };
+        let locked = crate::board_smart_data::is_locked(sheet, id);
+        let mut edited = original.clone();
+        let open = ui
+            .add_enabled(!locked, egui::Button::new(t("Edit data…")))
+            .clicked()
+            && widgets::touch_activation_allowed(ui.ctx());
+        if locked {
+            widgets::caption(ui, t("Locked"));
+        }
+        ui.add_enabled_ui(!locked, |ui| smart_object_properties(ui, &mut edited));
+        if edited != *original {
+            let result = doc.commit_canvas_drafts().and_then(|()| {
+                doc.doc
+                    .update_canvas_object("Board properties", id, |object| {
+                        if let Some(smart) = &mut object.smart {
+                            smart.elements = edited.elements;
+                            smart.options = edited.options;
+                        }
+                    })
+                    .map_err(|error| error.to_string())
+            });
+            if let Err(error) = result {
+                self.toasts.error(error);
+                return;
+            }
+        }
+        if open {
+            self.exec(ui.ctx(), Cmd::EditSmartData);
+        }
+    }
+
     pub(crate) fn board_object_properties(&mut self, ui: &mut Ui) -> bool {
         let table = self.board_table_properties(ui);
         if self.board_container_properties(ui) {
@@ -3729,7 +3785,6 @@ impl ThinodaApp {
         let gesture_active = doc.view.has_active_canvas_gesture();
         let mut edited = original.clone();
         let mut clear_waypoints = false;
-        let mut open_smart_data = false;
         let mut open_link = None;
         let mut label_error = None;
         let mut edit_extra_label = None;
@@ -3917,10 +3972,6 @@ impl ThinodaApp {
                     optional_color(ui, "Fill", &mut edited.style.fill, Color::WHITE);
                     optional_color(ui, "Stroke", &mut edited.style.stroke, Color::BLACK);
                     width_field(ui, &mut edited.style.stroke_width);
-                    smart_object_properties(ui, edited.smart.as_mut());
-                    if edited.smart.is_some() && ui.button(t("Edit data…")).clicked() {
-                        open_smart_data = true;
-                    }
                 }
                 CanvasObjectKind::Connector(connector) => {
                     if connector.sankey.is_some() {
@@ -4194,7 +4245,6 @@ impl ThinodaApp {
                         current.double_ellipse_margin = edited.double_ellipse_margin;
                         current.stencil = edited.stencil;
                         current.data = edited.data;
-                        current.smart = edited.smart;
                         match (&mut current.kind, edited.kind) {
                             (
                                 CanvasObjectKind::Shape { shape, .. },
@@ -4259,12 +4309,6 @@ impl ThinodaApp {
             self.board_label_style_properties(ui);
         }
         self.board_structure_properties(ui);
-        if open_smart_data
-            && let Some(doc) = self.doc()
-            && let Err(error) = crate::board_smart_data::open(ui.ctx(), doc, id)
-        {
-            self.toasts.error(error);
-        }
         true
     }
 
@@ -5209,13 +5253,7 @@ fn shape_grid(
     selected
 }
 
-fn smart_object_properties(
-    ui: &mut Ui,
-    smart: Option<&mut thinoda_core::smart_object::SmartObjectRef>,
-) {
-    let Some(smart) = smart else {
-        return;
-    };
+fn smart_object_properties(ui: &mut Ui, smart: &mut thinoda_core::smart_object::SmartObjectRef) {
     let Some(definition) =
         thinoda_core::smart_view::builtin_smart_view(&smart.view.package, &smart.view.definition)
     else {
@@ -7050,7 +7088,7 @@ mod tests {
             .with_size(vec2(500.0, 900.0))
             .build_ui_state(
                 |ui, app: &mut ThinodaApp| {
-                    app.board_object_properties(ui);
+                    app.board_smart_properties(ui);
                 },
                 app,
             );
@@ -7944,6 +7982,8 @@ mod tests {
             let action = ribbon::IconTone::Create.color(dark, false);
             assert_eq!(icon_color("Sticky note", icons::NOTE), action);
             assert_eq!(icon_color("Shape library", icons::BOARD_SHAPES), action);
+            assert_eq!(icon_color("Insert table", icons::TABLE), action);
+            assert_eq!(icon_color("Smart Objects", icons::SMART_OBJECTS), action);
             assert_eq!(icon_color("Image card", icons::IMAGE), action);
             assert_eq!(
                 icon_color("Board minimap", icons::BOARD_MINIMAP),

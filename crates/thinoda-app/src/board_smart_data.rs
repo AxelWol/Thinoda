@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use egui::{Color32, Context, Ui, Vec2, pos2, vec2};
 use thinoda_core::{
     CanvasObjectId,
+    board::BoardMember,
     data_table::{
         Cell, Column, ColumnId, ColumnKind, DataDiagnosticCode, DataTable, DataTableId,
         DataTableRecord, InvalidReason, NumberParse, Row, RowId, diagnose_data_table,
@@ -92,12 +93,36 @@ impl DataDialog {
     }
 }
 
-/// Open from the inspector. Opaque data remains selectable but is read-only.
+pub(crate) fn is_locked(sheet: &Sheet, id: CanvasObjectId) -> bool {
+    sheet
+        .expand_board_selection(&[BoardMember::Object(id)])
+        .map_or(true, |members| {
+            members
+                .iter()
+                .any(|member| sheet.is_board_member_locked(*member))
+        })
+}
+
 pub(crate) fn open(
     ctx: &Context,
     document: &crate::doc::OpenDoc,
     object_id: CanvasObjectId,
 ) -> Result<(), String> {
+    let active_id = egui::Id::unique("smart_object_data_dialog_active");
+    if let Some(active) = ctx.data(|data| data.get_temp::<DataDialog>(active_id)) {
+        if active.object == object_id
+            && active.document_instance == document.doc.instance_id()
+            && active.sheet_index == document.doc.active_index()
+        {
+            ctx.move_to_top(egui::LayerId::new(
+                egui::Order::Middle,
+                dialog_id(object_id),
+            ));
+            return Ok(());
+        }
+        return Err(t("Apply or cancel the open Smart Object data draft first.").into());
+    }
+
     let sheet = document.doc.sheet();
     let object = sheet
         .canvas
@@ -111,7 +136,7 @@ pub(crate) fn open(
         return Err(format!("data table {} not found", smart.table));
     };
     let (draft, locked) = match record {
-        DataTableRecord::Typed(table) => (table.clone(), sheet.canvas.is_locked(object_id)),
+        DataTableRecord::Typed(table) => (table.clone(), is_locked(sheet, object_id)),
         DataTableRecord::Opaque(_) => {
             return Err(
                 t("This Smart Object uses an unsupported data schema and is read-only.").into(),
@@ -150,7 +175,7 @@ pub(crate) fn open(
     };
     ctx.data_mut(|data| {
         data.insert_temp(dialog_id(object_id), state.clone());
-        data.insert_temp(egui::Id::unique("smart_object_data_dialog_active"), state);
+        data.insert_temp(active_id, state);
     });
     Ok(())
 }
@@ -189,96 +214,41 @@ pub(crate) fn show(ctx: &Context, app: &mut ThinodaApp) {
         .default_size(vec2(940.0, 620.0))
         .min_size(vec2(460.0, 320.0))
         .show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.strong(t("Data table"));
-                if state.locked {
-                    ui.label(t("Locked — read-only"));
-                }
-                if ui
-                    .add_enabled(
-                        !state.locked && !state.undo.is_empty(),
-                        egui::Button::new(t("Undo")),
-                    )
-                    .clicked()
-                    && let Some(snapshot) = state.undo.pop()
-                {
-                    state.redo.push(state.snapshot());
-                    restore(&mut state, snapshot);
-                }
-                if ui
-                    .add_enabled(
-                        !state.locked && !state.redo.is_empty(),
-                        egui::Button::new(t("Redo")),
-                    )
-                    .clicked()
-                    && let Some(snapshot) = state.redo.pop()
-                {
-                    state.undo.push(state.snapshot());
-                    restore(&mut state, snapshot);
-                }
-                if ui.button(t("Copy TSV")).clicked() {
-                    copy_clipboard = true;
-                }
-            });
-            ui.separator();
-
-            if let Some(message) = &state.error {
-                ui.colored_label(Color32::LIGHT_RED, message);
-            }
-            if !owner_matches {
-                ui.colored_label(
-                    Color32::LIGHT_RED,
-                    t("The original document or sheet is no longer active. Cancel and reopen this dialog."),
-                );
-            }
-
-            if let Some(paste) = state.pending_paste.clone() {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(t("Pasted numbers have more than one valid interpretation."));
-                    if ui.button(t("Use locale")).clicked() {
-                        apply_paste(&mut state, &paste, NumberChoice::Locale);
-                        state.pending_paste = None;
-                    }
-                    if ui.button(t("Use canonical")).clicked() {
-                        apply_paste(&mut state, &paste, NumberChoice::Canonical);
-                        state.pending_paste = None;
-                    }
-                    if ui.button(t("Cancel paste")).clicked() {
-                        state.pending_paste = None;
-                    }
+            // Keep the footer outside the scroll area so content cannot push
+            // the actions off-screen or grow the window after a resize.
+            let footer_height = ui.spacing().interact_size.y + ui.spacing().item_spacing.y + 6.0;
+            egui::Panel::bottom("smart_data_footer")
+                .exact_size(footer_height)
+                .resizable(false)
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| {
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if !state.locked && owner_matches && ui.button(t("Apply")).clicked() {
+                            apply = true;
+                        }
+                        if ui.button(t("Cancel")).clicked() {
+                            cancel = true;
+                        }
+                    });
                 });
-            }
-
-            if ui.available_width() < 720.0 {
-                show_grid(ui, &mut state, &mut copy_clipboard, &mut read_clipboard);
-                ui.separator();
-                show_preview(ui, &state);
-            } else {
-                ui.columns(2, |columns| {
-                    show_grid(
-                        &mut columns[0],
+            let row_viewport_height = (ui.available_height() * 0.5).clamp(72.0, 360.0);
+            egui::ScrollArea::both()
+                .id_salt("smart_data_body")
+                .content_margin(0.0)
+                .auto_shrink(false)
+                .min_scrolled_height(0.0)
+                .min_scrolled_width(0.0)
+                .show(ui, |ui| {
+                    show_body(
+                        ui,
                         &mut state,
+                        owner_matches,
+                        row_viewport_height,
                         &mut copy_clipboard,
                         &mut read_clipboard,
                     );
-                    show_preview(&mut columns[1], &state);
                 });
-            }
-
-            ui.separator();
-            show_bindings(ui, &mut state);
-            ui.separator();
-            show_diagnostics(ui, &mut state);
-
-            ui.separator();
-            ui.horizontal(|ui| {
-                if !state.locked && owner_matches && ui.button(t("Apply")).clicked() {
-                    apply = true;
-                }
-                if ui.button(t("Cancel")).clicked() {
-                    cancel = true;
-                }
-            });
         });
 
     if apply {
@@ -317,6 +287,100 @@ pub(crate) fn show(ctx: &Context, app: &mut ThinodaApp) {
     }
 }
 
+fn show_body(
+    ui: &mut Ui,
+    state: &mut DataDialog,
+    owner_matches: bool,
+    row_viewport_height: f32,
+    copy_clipboard: &mut bool,
+    read_clipboard: &mut bool,
+) {
+    ui.horizontal_wrapped(|ui| {
+        ui.strong(t("Data table"));
+        if state.locked {
+            ui.label(t("Locked — read-only"));
+        }
+        if ui
+            .add_enabled(
+                !state.locked && !state.undo.is_empty(),
+                egui::Button::new(t("Undo")),
+            )
+            .clicked()
+            && let Some(snapshot) = state.undo.pop()
+        {
+            state.redo.push(state.snapshot());
+            restore(state, snapshot);
+        }
+        if ui
+            .add_enabled(
+                !state.locked && !state.redo.is_empty(),
+                egui::Button::new(t("Redo")),
+            )
+            .clicked()
+            && let Some(snapshot) = state.redo.pop()
+        {
+            state.undo.push(state.snapshot());
+            restore(state, snapshot);
+        }
+        if ui.button(t("Copy TSV")).clicked() {
+            *copy_clipboard = true;
+        }
+    });
+    ui.separator();
+    if let Some(message) = &state.error {
+        ui.colored_label(Color32::LIGHT_RED, message);
+    }
+    if !owner_matches {
+        ui.colored_label(
+            Color32::LIGHT_RED,
+            t("The original document or sheet is no longer active. Cancel and reopen this dialog."),
+        );
+    }
+    if let Some(paste) = state.pending_paste.clone() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(t("Pasted numbers have more than one valid interpretation."));
+            if ui.button(t("Use locale")).clicked() {
+                apply_paste(state, &paste, NumberChoice::Locale);
+                state.pending_paste = None;
+            }
+            if ui.button(t("Use canonical")).clicked() {
+                apply_paste(state, &paste, NumberChoice::Canonical);
+                state.pending_paste = None;
+            }
+            if ui.button(t("Cancel paste")).clicked() {
+                state.pending_paste = None;
+            }
+        });
+    }
+
+    if ui.available_width() < 720.0 {
+        show_grid(
+            ui,
+            state,
+            row_viewport_height,
+            copy_clipboard,
+            read_clipboard,
+        );
+        ui.separator();
+        show_preview(ui, state);
+    } else {
+        ui.columns(2, |columns| {
+            show_grid(
+                &mut columns[0],
+                state,
+                row_viewport_height,
+                copy_clipboard,
+                read_clipboard,
+            );
+            show_preview(&mut columns[1], state);
+        });
+    }
+    ui.separator();
+    show_bindings(ui, state);
+    ui.separator();
+    show_diagnostics(ui, state);
+}
+
 fn restore(
     state: &mut DataDialog,
     snapshot: (
@@ -337,6 +401,7 @@ fn restore(
 fn show_grid(
     ui: &mut Ui,
     state: &mut DataDialog,
+    row_viewport_height: f32,
     copy_clipboard: &mut bool,
     read_clipboard: &mut bool,
 ) {
@@ -471,18 +536,108 @@ fn show_grid(
         }
     }
 
+    if state.grid_focused && state.editing_cell.is_none() && !state.locked {
+        let nav = ui.input(|input| {
+            let key = [
+                egui::Key::ArrowLeft,
+                egui::Key::ArrowRight,
+                egui::Key::ArrowUp,
+                egui::Key::ArrowDown,
+                egui::Key::Tab,
+                egui::Key::Enter,
+                egui::Key::Home,
+                egui::Key::End,
+                egui::Key::PageUp,
+                egui::Key::PageDown,
+                egui::Key::F2,
+                egui::Key::Escape,
+                egui::Key::Insert,
+            ]
+            .into_iter()
+            .find(|key| input.key_pressed(*key));
+            key.map(|key| (key, input.modifiers))
+        });
+        if let Some((key, modifiers)) = nav {
+            match key {
+                egui::Key::Insert => structure_action(state, if modifiers.shift { 4 } else { 0 }),
+                egui::Key::ArrowUp if modifiers.alt => structure_action(state, 2),
+                egui::Key::ArrowDown if modifiers.alt => structure_action(state, 3),
+                egui::Key::ArrowLeft if modifiers.alt => structure_action(state, 6),
+                egui::Key::ArrowRight if modifiers.alt => structure_action(state, 7),
+                _ => move_selection(state, key, modifiers),
+            }
+        }
+    }
+
+    egui::ScrollArea::horizontal()
+        .id_salt(("smart_data_grid", state.object))
+        .content_margin(0.0)
+        .auto_shrink([false, true])
+        .min_scrolled_width(0.0)
+        .show(ui, |ui| {
+            show_grid_header(ui, state);
+            show_grid_rows(ui, state, row_viewport_height);
+        });
+
+    let diagnostics = diagnose_data_table(&DataTableRecord::Typed(state.draft.clone()));
+    ui.label(format!("{} {}", t("Rows"), state.draft.rows.len()));
+    ui.label(format!("{} {}", t("Diagnostics"), diagnostics.len()));
+
+    if let Some((column_id, kind)) = state.pending_kind {
+        let invalid = state
+            .draft
+            .columns
+            .iter()
+            .position(|column| column.id == column_id)
+            .map(|index| {
+                state
+                    .draft
+                    .rows
+                    .iter()
+                    .filter(|row| !matches!(row.cells[index], Cell::Empty | Cell::Invalid { .. }))
+                    .count()
+            })
+            .unwrap_or(0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!(
+                "{}: {invalid} {}",
+                t("Changing kind will preserve incompatible cells as Invalid"),
+                t("cells")
+            ));
+            if ui.button(t("Confirm kind change")).clicked() {
+                state.checkpoint();
+                state.error = state.draft.change_column_kind(column_id, kind).err();
+                state.pending_kind = None;
+            }
+
+            if ui.button(t("Dismiss")).clicked() {
+                state.pending_kind = None;
+            }
+        });
+    }
+}
+
+const ROW_NUMBER_WIDTH: f32 = 44.0;
+const DATA_COLUMN_WIDTH: f32 = 132.0;
+
+fn show_grid_header(ui: &mut Ui, state: &mut DataDialog) {
     let columns = state.draft.columns.clone();
     egui::Grid::new(("smart_data_header", state.object))
         .striped(false)
-        .min_col_width(68.0)
+        .min_col_width(ROW_NUMBER_WIDTH)
         .show(ui, |ui| {
-            ui.strong("#");
+            ui.add_sized(
+                [ROW_NUMBER_WIDTH, 0.0],
+                egui::Label::new(egui::RichText::new("#").strong()),
+            );
             for (index, column) in columns.iter().enumerate() {
                 ui.vertical(|ui| {
+                    ui.set_width(DATA_COLUMN_WIDTH);
                     let mut name = state.draft.columns[index].name.clone();
-                    let name_response = ui.add(
+                    let name_response = ui.add_sized(
+                        [DATA_COLUMN_WIDTH, 0.0],
                         egui::TextEdit::singleline(&mut name)
-                            .desired_width(112.0)
+                            .desired_width(0.0)
                             .interactive(!state.locked),
                     );
                     if name_response.has_focus() {
@@ -498,19 +653,25 @@ fn show_grid(
                         }
                     }
                     if ui
-                        .add(egui::Button::selectable(
-                            state.selected.1 == index
-                                && state.selection_end.1 == index
-                                && state.selection_end.0 + 1 == state.draft.rows.len(),
-                            &column.name,
-                        ))
+                        .add(
+                            egui::Button::selectable(
+                                state.selected.1 == index
+                                    && state.selection_end.1 == index
+                                    && state.selection_end.0 + 1 == state.draft.rows.len(),
+                                &column.name,
+                            )
+                            .truncate(),
+                        )
                         .clicked()
                     {
                         state.selected = (0, index);
                         state.selection_end = (state.draft.rows.len().saturating_sub(1), index);
                         state.grid_focused = true;
                     }
-                    ui.small(kind_name(column.kind));
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(t(kind_name(column.kind))).small())
+                            .truncate(),
+                    );
                     if !state.locked {
                         let mut kind = column.kind;
                         egui::ComboBox::from_id_salt((
@@ -518,6 +679,8 @@ fn show_grid(
                             state.object,
                             column.id,
                         ))
+                        .width(DATA_COLUMN_WIDTH)
+                        .truncate()
                         .selected_text(t(kind_name(kind)))
                         .show_ui(ui, |ui| {
                             for candidate in [
@@ -555,52 +718,27 @@ fn show_grid(
             }
             ui.end_row();
         });
+}
 
-    if state.grid_focused && state.editing_cell.is_none() && !state.locked {
-        let nav = ui.input(|input| {
-            let key = [
-                egui::Key::ArrowLeft,
-                egui::Key::ArrowRight,
-                egui::Key::ArrowUp,
-                egui::Key::ArrowDown,
-                egui::Key::Tab,
-                egui::Key::Enter,
-                egui::Key::Home,
-                egui::Key::End,
-                egui::Key::PageUp,
-                egui::Key::PageDown,
-                egui::Key::F2,
-                egui::Key::Escape,
-                egui::Key::Insert,
-            ]
-            .into_iter()
-            .find(|key| input.key_pressed(*key));
-            key.map(|key| (key, input.modifiers))
-        });
-        if let Some((key, modifiers)) = nav {
-            match key {
-                egui::Key::Insert => structure_action(state, if modifiers.shift { 4 } else { 0 }),
-                egui::Key::ArrowUp if modifiers.alt => structure_action(state, 2),
-                egui::Key::ArrowDown if modifiers.alt => structure_action(state, 3),
-                egui::Key::ArrowLeft if modifiers.alt => structure_action(state, 6),
-                egui::Key::ArrowRight if modifiers.alt => structure_action(state, 7),
-                _ => move_selection(state, key, modifiers),
-            }
-        }
-    }
-
+fn show_grid_rows(ui: &mut Ui, state: &mut DataDialog, max_height: f32) {
     let row_count = state.draft.rows.len();
-    egui::ScrollArea::both()
-        .id_salt(("smart_data_grid", state.object))
-        .auto_shrink([false, false])
-        .show_rows(ui, 28.0, row_count, |ui, visible_rows| {
+    let row_height = ui.spacing().interact_size.y.max(24.0);
+    egui::ScrollArea::vertical()
+        .id_salt(("smart_data_rows", state.object))
+        .content_margin(0.0)
+        .max_height(max_height)
+        .min_scrolled_height(0.0)
+        .show_rows(ui, row_height, row_count, |ui, visible_rows| {
             egui::Grid::new(("smart_data_grid_table", state.object))
                 .striped(true)
-                .min_col_width(68.0)
+                .min_col_width(ROW_NUMBER_WIDTH)
                 .show(ui, |ui| {
                     let col_count = state.draft.columns.len();
                     for row_index in visible_rows {
-                        let row_button = ui.button((row_index + 1).to_string());
+                        let row_button = ui.add_sized(
+                            [ROW_NUMBER_WIDTH, row_height],
+                            egui::Button::new((row_index + 1).to_string()),
+                        );
                         if row_button.clicked() {
                             state.selected = (row_index, 0);
                             state.selection_end =
@@ -617,15 +755,19 @@ fn show_grid(
                                 .unwrap_or_else(|| cell_text(&cell, &state.draft));
                             let editing = state.editing_cell == Some(cell_key) && !state.locked;
                             let response = if editing {
-                                ui.add_sized([112.0, 24.0], egui::TextEdit::singleline(&mut value))
+                                ui.add_sized(
+                                    [DATA_COLUMN_WIDTH, row_height],
+                                    egui::TextEdit::singleline(&mut value).desired_width(0.0),
+                                )
                             } else {
                                 ui.add_sized(
-                                    [112.0, 24.0],
+                                    [DATA_COLUMN_WIDTH, row_height],
                                     egui::Button::selectable(
                                         state.selected == cell_key
                                             && state.selection_end == cell_key,
                                         value.as_str(),
-                                    ),
+                                    )
+                                    .truncate(),
                                 )
                             };
                             if response.clicked() {
@@ -688,43 +830,6 @@ fn show_grid(
                     }
                 });
         });
-
-    let diagnostics = diagnose_data_table(&DataTableRecord::Typed(state.draft.clone()));
-    ui.label(format!("{} {}", t("Rows"), state.draft.rows.len()));
-    ui.label(format!("{} {}", t("Diagnostics"), diagnostics.len()));
-
-    if let Some((column_id, kind)) = state.pending_kind {
-        let invalid = state
-            .draft
-            .columns
-            .iter()
-            .position(|column| column.id == column_id)
-            .map(|index| {
-                state
-                    .draft
-                    .rows
-                    .iter()
-                    .filter(|row| !matches!(row.cells[index], Cell::Empty | Cell::Invalid { .. }))
-                    .count()
-            })
-            .unwrap_or(0);
-        ui.horizontal(|ui| {
-            ui.label(format!(
-                "{}: {invalid} {}",
-                t("Changing kind will preserve incompatible cells as Invalid"),
-                t("cells")
-            ));
-            if ui.button(t("Confirm kind change")).clicked() {
-                state.checkpoint();
-                state.error = state.draft.change_column_kind(column_id, kind).err();
-                state.pending_kind = None;
-            }
-
-            if ui.button(t("Dismiss")).clicked() {
-                state.pending_kind = None;
-            }
-        });
-    }
 }
 
 fn move_selection(state: &mut DataDialog, key: egui::Key, modifiers: egui::Modifiers) {
@@ -1649,6 +1754,9 @@ fn apply_sheet_draft(sheet: &mut Sheet, draft: SheetDraft<'_>) -> Result<(), Str
     if &current != base_revision {
         return Err(t("This Smart Object changed while the data dialog was open. Reopen it to review the latest version.").into());
     }
+    if is_locked(sheet, object_id) {
+        return Err(t("Locked — read-only").into());
+    }
     let mut candidate = sheet.clone();
     let mut row_map = BTreeMap::new();
     let mut column_map = BTreeMap::new();
@@ -1702,6 +1810,181 @@ fn apply_sheet_draft(sheet: &mut Sheet, draft: SheetDraft<'_>) -> Result<(), Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    #[test]
+    fn reopening_smart_data_does_not_replace_an_in_progress_draft() {
+        let mut app = ThinodaApp::headless();
+        let doc = app.doc_mut().unwrap();
+        let first = doc
+            .view
+            .insert_board_smart_object(&mut doc.doc, "chart.line")
+            .unwrap();
+        let second = doc
+            .view
+            .insert_board_smart_object(&mut doc.doc, "chart.column")
+            .unwrap();
+        let ctx = Context::default();
+        open(&ctx, doc, first).unwrap();
+        let active_id = egui::Id::unique("smart_object_data_dialog_active");
+        ctx.data_mut(|data| {
+            let mut active = data.get_temp::<DataDialog>(active_id).unwrap();
+            active.draft.rows[0].cells[0] = Cell::Text("Draft only".into());
+            data.insert_temp(active_id, active);
+        });
+        open(&ctx, doc, first).unwrap();
+        assert!(open(&ctx, doc, second).is_err());
+        let active = ctx.data(|data| data.get_temp::<DataDialog>(active_id).unwrap());
+        assert_eq!(active.object, first);
+        assert_eq!(
+            active.draft.rows[0].cells[0],
+            Cell::Text("Draft only".into())
+        );
+    }
+
+    #[test]
+    fn smart_data_window_keeps_its_dragged_size_and_footer() {
+        let mut app = ThinodaApp::headless();
+        let doc = app.doc_mut().unwrap();
+        let id = doc
+            .view
+            .insert_board_smart_object(&mut doc.doc, "chart.line")
+            .unwrap();
+        let mut harness = Harness::builder()
+            .with_size(vec2(1200.0, 900.0))
+            .build_ui_state(
+                |ui, app: &mut ThinodaApp| {
+                    app.draw(ui);
+                    show(ui.ctx(), app);
+                },
+                app,
+            );
+        crate::install_context(&harness.ctx);
+        harness.run_steps(5);
+        open(&harness.ctx, harness.state().doc().unwrap(), id).unwrap();
+        let active_id = egui::Id::unique("smart_object_data_dialog_active");
+        harness.ctx.data_mut(|data| {
+            let mut state = data.get_temp::<DataDialog>(active_id).unwrap();
+            for _ in 0..6 {
+                let end = state.draft.columns.len();
+                insert_column(&mut state, end).unwrap();
+            }
+            for _ in 0..24 {
+                let end = state.draft.rows.len();
+                insert_row(&mut state, end).unwrap();
+            }
+            data.insert_temp(active_id, state);
+        });
+        harness.run_steps(5);
+
+        let window_rect = |ctx: &Context| ctx.memory(|m| m.area_rect(dialog_id(id)).unwrap());
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let drag = |h: &mut Harness<'_, ThinodaApp>, start: egui::Pos2, delta: Vec2| {
+            let end = start + delta;
+            for event in [
+                egui::Event::PointerMoved(start),
+                button(start, true),
+                egui::Event::PointerMoved(start.lerp(end, 0.5)),
+                egui::Event::PointerMoved(end),
+            ] {
+                h.event(event);
+                h.run_steps(2);
+            }
+            let while_held = window_rect(&h.ctx);
+            h.event(button(end, false));
+            h.run_steps(5);
+            let after = window_rect(&h.ctx);
+            assert!((after.size() - while_held.size()).abs().max_elem() <= 2.0);
+            after
+        };
+        let before = window_rect(&harness.ctx);
+        let short = drag(
+            &mut harness,
+            pos2(before.center().x, before.top() + 1.0),
+            vec2(0.0, 155.0),
+        );
+        assert!(
+            short.height() <= before.height() - 130.0,
+            "{before:?} -> {short:?}"
+        );
+        let taller = drag(
+            &mut harness,
+            pos2(short.center().x, short.top() + 1.0),
+            vec2(0.0, -85.0),
+        );
+        assert!(taller.height() >= short.height() + 70.0);
+        let narrow = drag(
+            &mut harness,
+            pos2(taller.right() - 1.0, taller.center().y),
+            vec2(-320.0, 0.0),
+        );
+        assert!(narrow.width() <= taller.width() - 300.0);
+        assert!(harness.ctx.content_rect().contains_rect(narrow));
+        for label in ["Apply", "Cancel"] {
+            let control = harness.get_by_role_and_label(egui::Role::Button, label);
+            assert!(narrow.contains_rect(control.rect()), "{label}: {narrow:?}");
+        }
+
+        let scroll = |h: &mut Harness<'_, ThinodaApp>, pos, delta| {
+            h.event(egui::Event::PointerMoved(pos));
+            h.run_steps(2);
+            h.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_steps(14);
+        };
+        let header = harness
+            .get_by_role_and_label(egui::Role::Button, "Category")
+            .rect();
+        scroll(&mut harness, header.center(), vec2(-1600.0, 0.0));
+        let last_column = harness
+            .get_by_role_and_label(egui::Role::Button, "Column 9")
+            .rect();
+        assert!(narrow.contains_rect(last_column));
+        let footer = harness
+            .get_by_role_and_label(egui::Role::Button, "Apply")
+            .rect();
+        scroll(
+            &mut harness,
+            pos2(narrow.right() - 40.0, header.top() - 20.0),
+            vec2(0.0, -2000.0),
+        );
+        let diagnostics = harness.get_by_label_contains("Diagnostics (").rect();
+        assert!(narrow.contains_rect(diagnostics));
+        assert!(diagnostics.bottom() < footer.top());
+        assert_eq!(
+            harness
+                .get_by_role_and_label(egui::Role::Button, "Apply")
+                .rect(),
+            footer
+        );
+        harness
+            .get_by_role_and_label(egui::Role::Button, "Apply")
+            .click();
+        harness.run_steps(6);
+        let sheet = harness.state().doc().unwrap().doc.sheet();
+        let table_id = sheet
+            .canvas
+            .object(id)
+            .unwrap()
+            .smart
+            .as_ref()
+            .unwrap()
+            .table;
+        let DataTableRecord::Typed(table) = &sheet.data_tables[&table_id] else {
+            panic!("expected typed table");
+        };
+        assert_eq!((table.columns.len(), table.rows.len()), (9, 28));
+    }
 
     fn inserted_chart() -> (
         Sheet,
