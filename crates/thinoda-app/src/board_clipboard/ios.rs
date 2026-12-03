@@ -48,6 +48,13 @@ mod tests {
         fn export(&self, _: &Path) -> Result<(), String> {
             unreachable!()
         }
+
+        fn resolve_bookmark(
+            &self,
+            _: &[u8],
+        ) -> Result<(std::path::PathBuf, Option<Vec<u8>>), String> {
+            unreachable!()
+        }
     }
 
     #[test]

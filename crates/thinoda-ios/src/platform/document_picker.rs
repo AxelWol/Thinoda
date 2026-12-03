@@ -36,6 +36,25 @@ define_class!(
                 return;
             };
             match request {
+                Request::Open(Purpose::Open) => {
+                    let mut picks = Vec::new();
+                    let mut errors = Vec::new();
+                    for url in urls {
+                        let Some(path) = url.to_file_path() else {
+                            errors.push("Files returned a non-file URL".into());
+                            continue;
+                        };
+                        let bookmark = super::in_place::grant(&url)
+                            .inspect_err(|error| {
+                                log::warn!("No lasting access to {}: {error}", path.display());
+                            })
+                            .ok();
+                        picks.push((path, bookmark));
+                    }
+                    thinoda_app::ios_bridge::finish_open_in_place(picks, errors);
+                    #[cfg(all(target_abi = "sim", debug_assertions))]
+                    crate::probe::picker_finished("open: completed");
+                }
                 Request::Open(purpose) => {
                     let mut paths = Vec::new();
                     let mut errors = Vec::new();
@@ -117,10 +136,12 @@ pub(super) fn open(
         // UTTypeItem, it does not offer folders that the importer rejects.
         types.push(unsafe { UTTypeData }.retain());
     }
+    // Projects open in place so saves reach the original file; imported
+    // content is copied because the app keeps no link to its source.
     let picker = UIDocumentPickerViewController::initForOpeningContentTypes_asCopy(
         UIDocumentPickerViewController::alloc(mtm),
         &NSArray::from_retained_slice(&types),
-        true,
+        purpose != Purpose::Open,
     );
     picker.setAllowsMultipleSelection(multiple);
     present(mtm, picker, Request::Open(purpose))

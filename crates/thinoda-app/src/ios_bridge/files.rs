@@ -48,6 +48,110 @@ mod platform {
                 ready.push(path);
             }
         }
+        queue_picked(purpose, ready, errors);
+    }
+
+    /// Files outside the app container are edited where they are: their saves
+    /// are coordinated and their bookmarks restore access from recent files.
+    /// Without a bookmark the file is copied into Documents as before.
+    pub(crate) fn finish_open_in_place(
+        picks: Vec<(PathBuf, Option<Vec<u8>>)>,
+        mut errors: Vec<String>,
+    ) {
+        let documents = documents().ok();
+        let container = documents.as_deref().map(canonical);
+        let mut ready = Vec::new();
+        for (path, bookmark) in picks {
+            if container
+                .as_deref()
+                .is_some_and(|dir| canonical(&path).starts_with(dir))
+            {
+                ready.push(path);
+                continue;
+            }
+            match bookmark {
+                Some(bookmark) if thinoda_platform::fs::external::register(&path) => {
+                    if let Err(error) =
+                        store_dir().and_then(|dir| remember_bookmark(&dir, None, &path, &bookmark))
+                    {
+                        log::warn!(
+                            "Could not keep access to {} for recent files: {error}",
+                            path.display()
+                        );
+                    }
+                    ready.push(path);
+                }
+                _ => {
+                    log::warn!(
+                        "Copying {} into Documents: Files did not grant lasting access",
+                        path.display()
+                    );
+                    match documents
+                        .as_deref()
+                        .ok_or_else(|| {
+                            io::Error::new(ErrorKind::NotFound, "app container is unavailable")
+                        })
+                        .and_then(|dir| import_copy(dir, &path))
+                    {
+                        Ok(path) => ready.push(path),
+                        Err(error) => errors.push(format!("{}: {error}", path.display())),
+                    }
+                }
+            }
+        }
+        queue_picked(Purpose::Open, ready, errors);
+    }
+
+    /// Restores access to a file opened in place in an earlier session and
+    /// returns its current path, which differs if the file was moved.
+    pub(crate) fn prepare_open(path: &Path) -> PathBuf {
+        if thinoda_platform::fs::external::is_registered(path) {
+            return path.to_path_buf();
+        }
+        let Ok(dir) = store_dir() else {
+            return path.to_path_buf();
+        };
+        let Some(bookmark) = bookmark_for(&dir, path) else {
+            return path.to_path_buf();
+        };
+        match crate::ios_bridge::with_host(|host| host.resolve_bookmark(&bookmark)) {
+            Ok((resolved, refreshed)) => {
+                thinoda_platform::fs::external::register(&resolved);
+                if resolved != path || refreshed.is_some() {
+                    let bookmark = refreshed.unwrap_or(bookmark);
+                    if let Err(error) = remember_bookmark(&dir, Some(path), &resolved, &bookmark) {
+                        log::warn!(
+                            "Could not refresh access to {}: {error}",
+                            resolved.display()
+                        );
+                    }
+                }
+                resolved
+            }
+            Err(error) => {
+                log::warn!("Could not restore access to {}: {error}", path.display());
+                path.to_path_buf()
+            }
+        }
+    }
+
+    /// Keeps files opened in place in earlier sessions in the recent list,
+    /// although the sandbox hides them until their bookmark is resolved.
+    pub(crate) fn restore_known() {
+        if let Ok(dir) = store_dir() {
+            thinoda_platform::fs::external::set_restorable(bookmarked_paths(&dir));
+        }
+    }
+
+    fn store_dir() -> io::Result<PathBuf> {
+        Ok(thinoda_platform::Paths::new()?.data_dir)
+    }
+
+    fn canonical(path: &Path) -> PathBuf {
+        fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    }
+
+    fn queue_picked(purpose: Purpose, ready: Vec<PathBuf>, errors: Vec<String>) {
         if ready.is_empty() && errors.is_empty() {
             return;
         }
@@ -97,6 +201,85 @@ pub(crate) use platform::*;
 
 fn names_exhausted() -> io::Error {
     io::Error::new(ErrorKind::AlreadyExists, "too many files with this name")
+}
+
+const BOOKMARKS: &str = "in-place-bookmarks.json";
+/// Older files opened in place must be picked in Files again.
+const BOOKMARK_LIMIT: usize = 64;
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Bookmarks {
+    files: Vec<Bookmark>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Bookmark {
+    path: PathBuf,
+    /// Hexadecimal bookmark data.
+    data: String,
+}
+
+fn load_bookmarks(dir: &Path) -> Bookmarks {
+    let path = dir.join(BOOKMARKS);
+    match fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+            log::warn!("Ignoring unreadable {}: {error}", path.display());
+            Bookmarks::default()
+        }),
+        Err(error) => {
+            if error.kind() != ErrorKind::NotFound {
+                log::warn!("Could not read {}: {error}", path.display());
+            }
+            Bookmarks::default()
+        }
+    }
+}
+
+fn bookmarked_paths(dir: &Path) -> Vec<PathBuf> {
+    load_bookmarks(dir)
+        .files
+        .into_iter()
+        .map(|entry| entry.path)
+        .collect()
+}
+
+fn bookmark_for(dir: &Path, path: &Path) -> Option<Vec<u8>> {
+    let bookmarks = load_bookmarks(dir);
+    let data = &bookmarks
+        .files
+        .iter()
+        .find(|entry| entry.path == path)?
+        .data;
+    if data.len() % 2 != 0 {
+        return None;
+    }
+    (0..data.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(data.get(i..i + 2)?, 16).ok())
+        .collect()
+}
+
+/// Stores the newest bookmark for `path`, replacing the entry of `previous`
+/// when a moved file was resolved, and drops the oldest entries over the limit.
+fn remember_bookmark(
+    dir: &Path,
+    previous: Option<&Path>,
+    path: &Path,
+    bookmark: &[u8],
+) -> io::Result<()> {
+    let mut bookmarks = load_bookmarks(dir);
+    bookmarks
+        .files
+        .retain(|entry| entry.path != path && Some(entry.path.as_path()) != previous);
+    bookmarks.files.push(Bookmark {
+        path: path.to_path_buf(),
+        data: bookmark.iter().map(|byte| format!("{byte:02x}")).collect(),
+    });
+    let excess = bookmarks.files.len().saturating_sub(BOOKMARK_LIMIT);
+    bookmarks.files.drain(..excess);
+    let bytes = serde_json::to_vec(&bookmarks).map_err(io::Error::other)?;
+    fs::create_dir_all(dir)?;
+    thinoda_platform::fs::atomic_write(dir.join(BOOKMARKS), &bytes, false)
 }
 
 fn reserve_target(dir: &Path, name: &str) -> io::Result<PathBuf> {
@@ -197,5 +380,34 @@ mod tests {
         assert_eq!(fs::read(existing).unwrap(), b"old");
         assert_eq!(fs::read(source).unwrap(), b"new");
         assert!(import_copy(documents.path(), provider.path()).is_err());
+    }
+
+    #[test]
+    fn in_place_bookmarks_follow_moves_and_stay_bounded() {
+        let store = tempfile::tempdir().unwrap();
+        let dir = store.path().join("data");
+        let plan = Path::new("/provider/Plan.thinoda");
+        let moved = Path::new("/provider/Archive/Plan.thinoda");
+        assert_eq!(bookmark_for(&dir, plan), None);
+
+        remember_bookmark(&dir, None, plan, &[0, 0xab, 0xff]).unwrap();
+        assert_eq!(bookmark_for(&dir, plan), Some(vec![0, 0xab, 0xff]));
+
+        remember_bookmark(&dir, Some(plan), moved, &[1]).unwrap();
+        assert_eq!(bookmark_for(&dir, plan), None);
+        assert_eq!(bookmark_for(&dir, moved), Some(vec![1]));
+
+        for n in 0..BOOKMARK_LIMIT {
+            let other = PathBuf::from(format!("/provider/{n}.thinoda"));
+            remember_bookmark(&dir, None, &other, &[2]).unwrap();
+        }
+        assert_eq!(bookmark_for(&dir, moved), None);
+        assert_eq!(load_bookmarks(&dir).files.len(), BOOKMARK_LIMIT);
+
+        fs::write(dir.join(BOOKMARKS), b"not json").unwrap();
+        assert_eq!(bookmark_for(&dir, moved), None);
+        remember_bookmark(&dir, None, plan, &[3]).unwrap();
+        assert_eq!(bookmark_for(&dir, plan), Some(vec![3]));
+        assert!(bookmarked_paths(&dir).contains(&plan.to_path_buf()));
     }
 }

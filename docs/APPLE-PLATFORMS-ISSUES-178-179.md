@@ -403,7 +403,7 @@ gates A178/A179.
 | P0 | — | G2, G3, G7 and G9 decisions are recorded (§12). Still open: G6 recurring simulator cadence/budget and G8 device access/final distribution scope. | Answers recorded. G1 stays open until P1 ends |
 | P1 | G2, G8 (a device and a team exist) | iOS arms in `build.rs`. rfd/arboard/print/menu/update/harness gated. Keyring `apple-native` enabled for iOS. Staticlib, single-scene Xcode host (deployment target 26.0), and `.github/workflows/ios-p1.yml`. See the [P1 status](APPLE-IOS-P1-SPIKE.md) for compile and runtime evidence. | On the simulator **and** one physical iPhone: launch, render a sample map, accept touch and soft-keyboard text. The window is attached to a scene with **nonzero safe areas**, and the iPhone Duo simulator resizes the window. A second-scene attach probe on the iPad simulator (input to P4c). The result decides **G1** |
 | P2a | Explicit simulator-only exception recorded in §12.1; **does not accept G1** | UIDocumentPicker copy-in/export, local Documents exposed in Files, text/HTML UIPasteboard, active reserved-region occlusions, and the second-scene investigation. No signing or distribution | Unsigned simulator build; local file open/edit/save/export/cancel; rich copy/paste; older-major API fallback; Duo geometry/edge-hit screenshots; second-scene result recorded, including failures |
-| P2 remainder | G1 = continue; G4 for OAuth | Security-scoped edit-in-place/bookmarks, iCloud Documents ubiquity container with `NSFileCoordinator` and conflict UI, ASWebAuthenticationSession, external URLs, and the coverage report (§9) | Open/edit/save on device storage, in Thinoda's iCloud container and elsewhere in iCloud Drive. Conflicts surfaced. Physical-device clipboard and R1/R2 evidence. Sign in to one provider only after G4 authorization |
+| P2 remainder | G1 = continue (**accepted 2026-12-03**, §12.1 item 11); G4 for OAuth | Security-scoped edit-in-place/bookmarks (simulator-verified, §21), iCloud Documents ubiquity container with `NSFileCoordinator` and conflict UI, ASWebAuthenticationSession, external URLs, and the coverage report (§9) | Open/edit/save on device storage, in Thinoda's iCloud container and elsewhere in iCloud Drive. Conflicts surfaced. Physical-device clipboard and R1/R2 evidence. Sign in to one provider only after G4 authorization |
 | P3 | — | Compact shell, bottom sheets, gestures, keyboard avoidance, fold- and occlusion-aware layout | Simulator UI tests for compact and Duo inner/outer/partially folded states. Gesture checks on one physical iPhone |
 | P4 | — | Regular shell, Split View/Stage Manager, shortcuts, pointer, then the menu bar (P4b) | Simulator UI tests for iPad sizes. Keyboard and pointer checks on one physical iPad |
 | P4c | G1 scene probe passed | iPad multi-window: scene delegate glue, one document session per scene, "Open in New Window", per-scene state restoration (§6.4) | Two windows side by side in Split View and Stage Manager on simulator and one physical iPad. Independent undo per window. The same document in two windows follows the P4c rule without data loss |
@@ -491,7 +491,7 @@ Each manual run is recorded as a dated entry in a device-acceptance table in
 
 | Gate | Question | Recommendation |
 |---|---|---|
-| G1 | *Evidence gate, decided at the end of P1.* Does eframe/egui-winit on iOS meet the P1 bar on device: launch, render, IME, touch, lifecycle, **scene attachment with nonzero safe areas, Duo resize**? If not, choose between a winit patch/upgrade, a custom winit+egui-wgpu runner, or stopping Track N. | Run the P1 spike. A patch or runner is acceptable. Stop if the soft keyboard/IME cannot be made usable |
+| G1 | *Evidence gate, decided at the end of P1.* Does eframe/egui-winit on iOS meet the P1 bar on device: launch, render, IME, touch, lifecycle, **scene attachment with nonzero safe areas, Duo resize**? If not, choose between a winit patch/upgrade, a custom winit+egui-wgpu runner, or stopping Track N. | **Accepted 2026-12-03** by the owner on the paired iPhone and iPad (§12.1 item 11). The winit fork and crate-local workarounds are the accepted path |
 | G2 | Bundle ID, minimum iOS version, bridge language, and Xcode project location | **Decided:** last two major OS versions, `io.github.axelwol.thinoda`, Rust `objc2` UIKit bindings, and the bridge and host project inside `crates/thinoda-ios` (§12.1). |
 | G3 | Document model: app container plus Files exposure, or edit in place only | **Decided:** local device storage and iCloud (§8) |
 | G4 | Cloud OAuth redirect: custom scheme or universal link. Provider re-registration | Universal link where providers allow it |
@@ -533,9 +533,14 @@ Each manual run is recorded as a dated entry in a device-acceptance table in
     registrations or OAuth implementation. P2a permits no signing changes
     or distribution. Earlier development-install authorization is not
     reused to broaden this simulator-only slice.
+11. Later on 2026-12-03 the owner reported that **G1 works on physical
+    devices** and asked to continue. G1 is accepted, which unlocks the P2
+    remainder except OAuth (still G4) and any Apple portal, entitlement or
+    distribution change (still owner-gated). Development builds keep using
+    the command-line team override; nothing signing-related is committed.
 
-Still open: G1 physical-device acceptance, G4 callback/provider decisions
-and implementation authorization, G5, G6, and G8 final distribution scope.
+Still open: G4 callback/provider decisions and implementation
+authorization, G5, G6, and G8 final distribution scope.
 Paired development devices exist; device access is not release acceptance.
 
 ### 12.2 G4 iOS OAuth concept (planning only)
@@ -1356,3 +1361,83 @@ Keyboard layouts, IME composition, or VoiceOver user testing on a device.
   26.5 copy-in stays the simulator coverage.
 - **Duo first resize:** still open at low priority, with no new
   evidence. P4c stays the lowest priority.
+## 21. G1 accepted; P2 open-in-place (2026-12-03)
+
+The owner reported that G1 works on the paired physical iPhone and iPad
+(§12.1 item 11). P2 continues with the remainder in this order: Files
+open-in-place (this section), P4c iPad multi-window, iCloud Documents,
+external URLs and the coverage report. OAuth stays behind G4. The iCloud
+container entitlement is an Apple portal/signing change and needs the
+owner's approval before it is added.
+
+### Contract
+
+- **Open** in the Files picker now uses `asCopy = false`; imports and
+  other purposes still copy. A file inside the app's own Documents folder
+  is delivered directly, so reopening it no longer creates `name (2)`
+  duplicates.
+- A file outside the container gets security-scoped access and an iOS
+  bookmark (`NSURL` bookmark data, which carries an implicit scope on iOS).
+  Bookmarks are kept in `in-place-bookmarks.json` in Thinoda's data
+  directory, keyed by path, bounded to 64 entries and rewritten atomically.
+  If no bookmark can be made, the file falls back to a copy in Documents.
+- Before Open Recent, session restore or any other open, the stored
+  bookmark is resolved without UI; access starts again and a stale
+  bookmark is refreshed.
+- `thinoda-platform` keeps a registry of external files. Saves to a
+  registered file run inside `NSFileCoordinator` writing (`ForReplacing`).
+  Inside the coordinator, Thinoda first tries the usual temp sibling plus
+  atomic replace. If the provider folder refuses a sibling
+  (`PermissionDenied`), it overwrites the granted file in place. Before
+  that overwrite the previous bytes are always copied to the app's
+  `in-place-backups` folder (named by a hash of the path), never beside
+  the user's file, even when the backup-on-save setting is off; in that
+  case the copy is deleted after the new bytes are synced. A `.pending`
+  marker stays if the overwrite is interrupted, and the next save then
+  keeps the good copy instead of backing up the partial file.
+- At launch, paths with stored bookmarks stay in Open Recent although the
+  sandbox hides them until the bookmark is resolved on open.
+- Desktop, web and in-container iOS saves keep the existing atomic
+  write; the refactor is covered by the platform tests.
+
+### Evidence (simulator only)
+
+| Check | iPhone 26.5 sim | iPad 26.5 sim |
+|---|---|---|
+| `cargo clippy -p thinoda-ios -D warnings` (`aarch64-apple-ios-sim` and `aarch64-apple-ios`) | clean | clean |
+| `testP2OpenInPlaceSave`: pick `On My iPhone/iPad › Thinoda In Place › P2 in place.thinoda` in Files' local storage (`group.com.apple.FileProvider.LocalStorage`, outside the app container), edit the root, Command-S, relaunch, Open Recent | passed (58 s) | passed (59 s) |
+| Original file SHA-256 before → after | `960cdef9…` → `9aef4754…`, contains `Edited in place` | same |
+| Files beside the original after save | only the document (no temp, no `.bak`) | same |
+| Copy in the app's Documents | none | none |
+| `testP2LocalDocumentOpensDirectly` (renamed from `…CopyIn`) | — | passed; no new `(2)` copy |
+
+The tab title is the original file name, and the reopened tab is clean.
+Reopening therefore went through the stored bookmark, not a copy.
+
+### Limits and owner physical-device checks
+
+The simulator does not enforce the app sandbox or security scopes, so
+these runs prove the wiring, not the permissions. On the paired devices,
+please check:
+
+1. **On My iPhone/iPad:** open a `.thinoda` file from a folder outside
+   Thinoda, edit, save, force-quit, reopen from Open Recent and save again.
+2. **iCloud Drive (outside Thinoda's folder):** the same steps. Note
+   whether the file shows a download or conflict state in Files.
+3. **A third-party provider** (for example OneDrive or Dropbox, if
+   installed): the same steps. Providers that refuse sibling files take
+   the in-place overwrite path.
+4. Reboot the device and reopen from Open Recent (bookmark resolution
+   after restart).
+
+Known limits:
+
+- Reads are not yet coordinated, and there is no file presenter or
+  conflict UI. Both are part of the iCloud phase.
+- Access scopes are held until the app exits.
+- The in-place overwrite fallback is not atomic; its guard copy lives in
+  app storage and is covered only by a platform unit test, because the
+  simulator's local provider allows the atomic sibling path.
+- Only the 64 most recent external files are remembered.
+- An unreachable bookmark falls back to the plain path, and the open
+  error is reported as before.

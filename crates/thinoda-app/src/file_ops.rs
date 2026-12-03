@@ -337,6 +337,8 @@ impl ThinodaApp {
     /// Already open or queued files are not opened twice. UI event producers should
     /// dispatch `Cmd::OpenPath` through `exec` to order pending card input first.
     pub fn request_open(&mut self, path: &Path) {
+        #[cfg(target_os = "ios")]
+        let path = &crate::ios_bridge::files::prepare_open(path);
         if self.file_ops.inline() {
             self.open_path(path);
             return;
