@@ -1277,3 +1277,82 @@ deliberate acceptance blocker, not a passing regression suite. The original
 candidate's passing phone checks are not rerun or relabeled as new evidence.
 Keep the integration hold until the provider, keyboard/menu, and resize
 acceptance gaps are resolved; G1 and all physical-device gates remain open.
+
+## 20. Save input and menu accessibility resolution (2026-12-03)
+
+Owner decisions applied here: extend the `AxelWol/winit` fork with UIKit
+hardware-key and modifier delivery; reshape Thinoda's menu without an
+AccessKit fork, swizzle, or command-specific hack; record the iPad 27.2
+Files failure as an Apple simulator defect; keep the Duo first-resize
+issue open at low priority. G1 remains unaccepted. Everything below is
+unsigned simulator evidence; no physical install, signing, distribution,
+or OAuth work was done.
+
+### Keyboard: UIKit presses in the winit fork
+
+`AxelWol/winit` branch `thinoda-ios-keyboard`, rev
+`93261ec47f5acfec19ba5804b25495a27c001fa9`, sits on top of `2f65e97b`.
+It handles `pressesBegan`/`pressesEnded`/`pressesCancelled` (iOS 13.4+
+`UIPress.key`) on the winit window. It maps HID usages to physical and
+logical keys, and `UIKeyModifierFlags` to `ModifiersChanged`. While a
+text field is active, presses that would produce text continue along the
+responder chain to `UIKeyInput.insertText`, so nothing is typed twice.
+Command/Control shortcuts, modifiers and non-text keys (arrows, Escape,
+function keys) are always delivered. Each delivered press also delivers
+its release, and focus loss resets held keys and modifiers. egui-winit treats iOS like macOS, so Command is
+the command modifier. The workspace `[patch.crates-io]` entry and
+`Cargo.lock` now pin that rev. The change is kept small for upstreaming.
+Its clippy check runs with `-D warnings` for `aarch64-apple-ios-sim`.
+
+### Menu: detached drill-down popups on iOS
+
+egui's `Popup::from_response` always sets the popup's accessibility
+parent to the anchor. accesskit_ios 0.2.1 makes actionable nodes leaves,
+so the rows of an open popup never reached UIKit (section 19). On iOS,
+`guarded_menu_button` now builds the popup **without an anchor widget**.
+Its rows become siblings of the Main Menu button in the AX tree, and the
+anchor keeps its own action. Nested submenus can't hang off their row,
+so inside this popup submenus render as **drill-down rows**: tapping
+`File` replaces the list with File's commands under a `Back` row and a
+heading. The popup closes on an outside click, on Escape, or when a
+command calls `ui.close()`. Desktop and web keep egui's ordinary nested
+menus.
+One trade-off is accepted: without an anchor widget, egui can't move
+arrow-key focus from the anchor into the popup. Arrow navigation inside
+the open popup still works. The kittest
+`detached_menus_keep_items_outside_the_anchor_accessibility_subtree`
+forces the iOS mode on the desktop harness. It checks that no File-row
+ancestor is the anchor, and it covers drill into File, Back and Escape.
+
+### Acceptance evidence: save, relaunch and reopen
+
+The XCTests are `testP2LocalSaveThroughMenu` (Main Menu > File > Save)
+and `testP2LocalSaveWithCommandS` (`typeKey:"s"` with Command). Each one:
+
+1. creates a map;
+2. requires the tab's dirty marker `• `;
+3. saves;
+4. waits for the marker to clear;
+5. terminates and relaunches the app;
+6. requires that the tab is gone;
+7. reopens the document via **File > Open Recent**, which needs a clean
+   tab.
+
+Both XCTests passed on the iPhone 26.5 and iPad 26.5 simulators. The host
+checked the app container's Documents. `P2 local save.thinoda` (702
+bytes, SHA-256 `960cdef9…c7493ed9`) and `P2 command save.thinoda` (703
+bytes, `e0a2ee5b…7c4535fa`) each contain `manifest.json` and
+`content.json`, and each content file includes its map title. The
+existing `testSoftwareKeyboardReturnAndSnapshotRecovery` still passes on
+the phone. These runs show that a simulated hardware keyboard reaches the
+bridge. They do not accept physical keyboards, Smart Keyboard/Magic
+Keyboard layouts, IME composition, or VoiceOver user testing on a device.
+
+### Reclassifications
+
+- **iPad 27.2 Files import:** classified as an Apple simulator defect,
+  based on the plain-UIKit control in section 19. Simulator investigation
+  has stopped. Recheck on the real iPad once development signing works.
+  26.5 copy-in stays the simulator coverage.
+- **Duo first resize:** still open at low priority, with no new
+  evidence. P4c stays the lowest priority.

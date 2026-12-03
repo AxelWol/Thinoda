@@ -154,14 +154,27 @@ both left a dirty tab; their failed bundles are retained as
 without appearing in the native AX tree. Do not treat either keyboard probe
 or failed menu-label lookup as proof of the filesystem's behavior.
 
-The follow-up active test `testP2LocalSaveThroughMenu` uses the actual
-`Main Menu` label and fails before Save dispatch because File/popup rows
-are missing from native AX despite a visibly open menu. The pinned UIKit
-keyboard backend also has no modifier-event producer, independently
-blocking command shortcuts. These are input/accessibility blockers, not
-confirmed local-write failures. See the dependency-source explanation and
-retained failure bundles in section 19 of
-`APPLE-PLATFORMS-ISSUES-178-179.md`.
+Both blockers are now resolved on the simulators; see section 20 of
+`APPLE-PLATFORMS-ISSUES-178-179.md`. On iOS, menus open detached from
+their anchor and drill into submenus (`File` > commands, with `Back`),
+so their rows appear in native accessibility. The winit fork delivers
+hardware keys and modifiers. `testP2LocalSaveThroughMenu` and
+`testP2LocalSaveWithCommandS` both save, relaunch and reopen through
+File > Open Recent. They pass on the phone and iPad 26.5 simulators:
+
+```bash
+for c in testP2LocalSaveThroughMenu testP2LocalSaveWithCommandS; do
+  bash ~/Thinoda-p2-evidence/single-native-ui-test.sh "$SIM" "$c" "tag-$c"
+done
+```
+
+The helper then lists the saved `P2 * save*.thinoda` files in the app
+container's Documents, with sizes and SHA-256 hashes. The earlier failed
+bundles listed above are retained as history.
+
+The owner classified the iPad 27.2 failure below as an Apple simulator
+defect. Simulator investigation has stopped; recheck it on the real iPad
+once development signing works.
 
 On both the original and a new isolated iPad 27.2 simulator, local-folder
 entry still fails in the copy-in probe. Native cell activation, bounded
@@ -308,9 +321,10 @@ fix declares a single `UIWindowScene` in the host and uses the pinned
 [winit 0.30.13 backport](https://github.com/molenick/winit/commit/94d6a23c425023810a0879aa7a03abb2e4f1decc)
 to attach the Rust window to that scene. Keep multiple scenes disabled
 until the app can route each window to its own scene and document session.
-The workspace now pins `AxelWol/winit` rev `2f65e97b`. That fork is the same
-backport plus one commit that reports the full view from
-`inner_size`/`inner_position`. Without it, physical-device taps land offset
+The workspace now pins `AxelWol/winit` rev `93261ec4` (branch
+`thinoda-ios-keyboard`). That fork is the same backport plus a commit that
+reports the full view from `inner_size`/`inner_position` (`2f65e97b`) and
+one that delivers UIKit hardware keys and modifiers. Without it, physical-device taps land offset
 from their targets; see the contract's physical-device findings.
 
 ## Startup after scene adoption

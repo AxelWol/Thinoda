@@ -1461,8 +1461,71 @@ pub(crate) fn guarded_menu_button(
     if !widgets::touch_activation_allowed(ui.ctx()) {
         menu.button = menu.button.sense(Sense::hover());
     }
+    if detached_menus(ui.ctx()) {
+        return detached_menu(ui, menu.button, content);
+    }
     let (response, inner) = menu.ui(ui, |ui| scroll_menu(ui, content));
     egui::InnerResponse::new(inner.map(|inner| inner.inner), response)
+}
+
+/// Whether menus render as detached drill-down popups.
+///
+/// egui parents a menu popup under its anchor button, and accesskit_ios exposes actionable
+/// nodes as leaves, so VoiceOver would never reach anchored menu items.
+pub(crate) fn detached_menus(ctx: &egui::Context) -> bool {
+    cfg!(target_os = "ios") || ctx.data(|data| data.get_temp(detached_menus_id())) == Some(true)
+}
+
+fn detached_menus_id() -> egui::Id {
+    egui::Id::unique("thinoda_detached_menus")
+}
+
+#[cfg(test)]
+pub(crate) fn force_detached_menus(ctx: &egui::Context) {
+    ctx.data_mut(|data| data.insert_temp(detached_menus_id(), true));
+}
+
+/// A menu popup positioned at its button but kept out of the button's accessibility subtree.
+fn detached_menu(
+    ui: &mut Ui,
+    button: egui::Button<'_>,
+    content: impl FnOnce(&mut Ui),
+) -> egui::InnerResponse<Option<()>> {
+    use egui::containers::menu::MenuConfig;
+
+    let response = ui.add(button);
+    let popup_id = egui::Popup::default_response_id(&response);
+    let drill_path = popup_id.with("drill_path");
+    if response.clicked() || !egui::Popup::is_id_open(ui.ctx(), popup_id) {
+        ui.data_mut(|data| data.remove_temp::<Vec<usize>>(drill_path));
+    }
+    // Drill-down rows navigate inside the popup, so only outside clicks and commands close it.
+    let config = MenuConfig::find(ui).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let inner = egui::Popup::new(popup_id, ui.ctx().clone(), &response, response.layer_id)
+        .open_memory(
+            response
+                .clicked()
+                .then_some(egui::containers::SetOpenCommand::Toggle),
+        )
+        .kind(egui::PopupKind::Menu)
+        .layout(Layout::top_down_justified(Align::Min))
+        .gap(0.0)
+        .close_behavior(config.close_behavior)
+        .style(config.style.clone())
+        .info(
+            egui::UiStackInfo::new(egui::UiKind::Menu)
+                .with_tag_value(MenuConfig::MENU_CONFIG_TAG, config),
+        )
+        .show(|ui| {
+            ui.data_mut(|data| data.insert_temp(drill_path_key(), drill_path));
+            scroll_menu(ui, content);
+        });
+    egui::InnerResponse::new(inner.map(|inner| inner.inner), response)
+}
+
+/// Temp-data slot naming the drill-down path of the detached menu being drawn.
+fn drill_path_key() -> egui::Id {
+    egui::Id::unique("thinoda_detached_menu_drill_path")
 }
 
 fn scroll_row_offset(
@@ -3434,50 +3497,125 @@ impl ThinodaApp {
         entries: &[crate::menus::MenuEntry],
         cmd: &mut Option<Cmd>,
     ) {
-        use crate::menus::MenuEntry;
         ui.set_min_width(220.0);
+        if detached_menus(ui.ctx()) && egui::containers::menu::is_in_menu(ui) {
+            self.render_drill_menu_entries(ui, entries, cmd);
+            return;
+        }
         for entry in entries {
-            match entry {
-                MenuEntry::Command { label, command } => {
-                    let shortcut = Self::shortcut_hint_for_mode(ui.ctx(), command, self.mode);
-                    let response = ui
-                        .add_enabled_ui(self.command_available(command), |ui| {
-                            thinoda_ui::ribbon::menu_item(
-                                ui,
-                                Some(crate::command_icons::command_glyph(command)),
-                                label,
-                                shortcut,
-                            )
-                        })
-                        .inner;
-                    let response = if let Cmd::OpenPath(path) = command {
-                        response.on_hover_text(path.display().to_string())
-                    } else {
-                        response
-                    };
-                    if response.clicked() && widgets::touch_activation_allowed(ui.ctx()) {
-                        *cmd = Some(command.clone());
-                        ui.close();
-                    }
+            self.render_menu_entry(ui, entry, cmd);
+        }
+    }
+
+    /// Shows one submenu level at a time, with Back, so every item stays a popup sibling.
+    fn render_drill_menu_entries(
+        &mut self,
+        ui: &mut Ui,
+        entries: &[crate::menus::MenuEntry],
+        cmd: &mut Option<Cmd>,
+    ) {
+        use crate::menus::MenuEntry;
+        let Some(path_id) = ui.data(|data| data.get_temp::<egui::Id>(drill_path_key())) else {
+            return;
+        };
+        let mut path: Vec<usize> = ui.data(|data| data.get_temp(path_id)).unwrap_or_default();
+        let mut level = entries;
+        let mut heading = None;
+        for (depth, index) in path.iter().enumerate() {
+            match level.get(*index) {
+                Some(MenuEntry::Submenu { label, entries }) => {
+                    heading = Some(label.as_str());
+                    level = entries;
                 }
-                MenuEntry::Submenu { label, entries } => {
-                    ui.add_enabled_ui(self.menu_entries_available(entries), |ui| {
-                        menu_button(ui, label, |ui| self.render_menu_entries(ui, entries, cmd));
-                    });
+                _ => {
+                    path.truncate(depth);
+                    break;
                 }
-                MenuEntry::Separator => {
-                    ui.separator();
+            }
+        }
+        let touch_allowed = widgets::touch_activation_allowed(ui.ctx());
+        let mut next = None;
+        if let Some(heading) = heading {
+            if ui
+                .button(format!("{} {}", icons::ARROW_LEFT, t("Back")))
+                .accessible_name(t("Back"))
+                .clicked()
+                && touch_allowed
+            {
+                next = Some(path[..path.len() - 1].to_vec());
+            }
+            ui.label(RichText::new(heading).strong());
+            ui.separator();
+        }
+        for (index, entry) in level.iter().enumerate() {
+            if let MenuEntry::Submenu { label, entries } = entry {
+                let opened = ui
+                    .add_enabled_ui(self.menu_entries_available(entries), |ui| {
+                        ui.add(egui::Button::new(label.as_str()).right_text(icons::CHEVRON_RIGHT))
+                            .accessible_name(label.as_str())
+                    })
+                    .inner
+                    .clicked();
+                if opened && touch_allowed {
+                    next = Some(path.iter().copied().chain([index]).collect());
                 }
-                MenuEntry::Caption(text) => {
-                    widgets::caption(ui, text);
+            } else {
+                self.render_menu_entry(ui, entry, cmd);
+            }
+        }
+        if let Some(next) = next {
+            ui.data_mut(|data| data.insert_temp(path_id, next));
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn render_menu_entry(
+        &mut self,
+        ui: &mut Ui,
+        entry: &crate::menus::MenuEntry,
+        cmd: &mut Option<Cmd>,
+    ) {
+        use crate::menus::MenuEntry;
+        match entry {
+            MenuEntry::Command { label, command } => {
+                let shortcut = Self::shortcut_hint_for_mode(ui.ctx(), command, self.mode);
+                let response = ui
+                    .add_enabled_ui(self.command_available(command), |ui| {
+                        thinoda_ui::ribbon::menu_item(
+                            ui,
+                            Some(crate::command_icons::command_glyph(command)),
+                            label,
+                            shortcut,
+                        )
+                    })
+                    .inner;
+                let response = if let Cmd::OpenPath(path) = command {
+                    response.on_hover_text(path.display().to_string())
+                } else {
+                    response
+                };
+                if response.clicked() && widgets::touch_activation_allowed(ui.ctx()) {
+                    *cmd = Some(command.clone());
+                    ui.close();
                 }
-                MenuEntry::ClearRecent => {
-                    if ui.button(t("Clear Recent")).clicked()
-                        && widgets::touch_activation_allowed(ui.ctx())
-                    {
-                        self.settings.clear_recent();
-                        self.save_settings();
-                    }
+            }
+            MenuEntry::Submenu { label, entries } => {
+                ui.add_enabled_ui(self.menu_entries_available(entries), |ui| {
+                    menu_button(ui, label, |ui| self.render_menu_entries(ui, entries, cmd));
+                });
+            }
+            MenuEntry::Separator => {
+                ui.separator();
+            }
+            MenuEntry::Caption(text) => {
+                widgets::caption(ui, text);
+            }
+            MenuEntry::ClearRecent => {
+                if ui.button(t("Clear Recent")).clicked()
+                    && widgets::touch_activation_allowed(ui.ctx())
+                {
+                    self.settings.clear_recent();
+                    self.save_settings();
                 }
             }
         }

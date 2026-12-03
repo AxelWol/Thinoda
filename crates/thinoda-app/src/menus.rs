@@ -349,7 +349,10 @@ mod tests {
     use super::*;
     use crate::{doc::OpenDoc, files::MigrationReport};
     use egui::{Role, vec2};
-    use egui_kittest::{Harness, kittest::Queryable};
+    use egui_kittest::{
+        Harness,
+        kittest::{NodeT, Queryable},
+    };
     use thinoda_core::Workbook;
 
     #[test]
@@ -393,6 +396,49 @@ mod tests {
         assert_eq!(app.doc().unwrap().view.board_selection, [ids[0], ids[2]]);
         assert!(!app.command_available(&Cmd::SelectTag("missing".into())));
         assert_eq!(app.doc().unwrap().doc.workbook(), &before);
+    }
+
+    #[test]
+    fn detached_menus_keep_items_outside_the_anchor_accessibility_subtree() {
+        let mut harness = Harness::builder()
+            .with_size(vec2(900.0, 600.0))
+            .build_ui_state(
+                |ui, app: &mut ThinodaApp| app.draw(ui),
+                ThinodaApp::headless(),
+            );
+        crate::ui::force_detached_menus(&harness.ctx);
+        harness.run_steps(5);
+        let anchor = harness.get_by_label("Main Menu").accesskit_node().id();
+        harness.get_by_label("Main Menu").click();
+        harness.run_steps(3);
+        let file = harness.get_by_role_and_label(Role::Button, "File");
+        let mut parent = file.parent();
+        while let Some(node) = parent {
+            assert_ne!(
+                node.accesskit_node().id(),
+                anchor,
+                "menu items must not nest under the anchor"
+            );
+            parent = node.parent();
+        }
+        file.click();
+        harness.run_steps(3);
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Button, "Edit")
+                .is_none()
+        );
+        harness.get_by_role_and_label(Role::Button, "Save All");
+        harness.get_by_role_and_label(Role::Button, "Back").click();
+        harness.run_steps(3);
+        harness.get_by_role_and_label(Role::Button, "Edit");
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(3);
+        assert!(
+            harness
+                .query_by_role_and_label(Role::Button, "File")
+                .is_none()
+        );
     }
 
     #[test]

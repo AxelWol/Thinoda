@@ -589,6 +589,7 @@ Complete subtree To-Dos|Completar tareas del subárbol|Terminer les tâches de l
 Reopen subtree To-Dos|Reabrir tareas del subárbol|Rouvrir les tâches de la sous-arborescence|Genåbn undertræets opgaver|Taken in subboom heropenen|Reabrir tarefas da subárvore|Riapri attività del sottoalbero|Otwórz ponownie zadania w poddrzewie
 Counts deepest To-Dos only; scheduled Tasks stay unchanged.|Cuenta solo las tareas del nivel más profundo; las tareas programadas no cambian.|Compte uniquement les tâches du niveau le plus profond ; les tâches planifiées restent inchangées.|Tæller kun opgaver på nederste niveau; planlagte opgaver ændres ikke.|Telt alleen de diepste taken; geplande taken blijven ongewijzigd.|Conta apenas as tarefas do nível mais profundo; as tarefas agendadas não são alteradas.|Conta solo le attività al livello più profondo; quelle pianificate restano invariate.|Liczy tylko zadania na najniższym poziomie; zaplanowane zadania pozostają bez zmian.
 Main Menu|Menú principal|Menu principal|Hovedmenu|Hoofdmenu|Menu principal|Menu principale|Menu główne
+Back|Atrás|Retour|Tilbage|Terug|Voltar|Indietro|Wstecz
 Pin|Fijar|Épingler|Fastgør|Vastmaken|Fixar|Fissa|Przypnij
 Unpin|Desfijar|Désépingler|Frigør|Losmaken|Desafixar|Stacca|Odepnij
 Numbering|Numeración|Numérotation|Nummerering|Nummering|Numeração|Numerazione|Numeracja

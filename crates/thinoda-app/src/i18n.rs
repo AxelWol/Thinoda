@@ -3775,6 +3775,7 @@ const DE: &[(&str, &str)] = &[
     ),
     ("Numbering", "Nummerierung"),
     ("Main Menu", "Hauptmenü"),
+    ("Back", "Zurück"),
     ("Pin", "Anheften"),
     ("Unpin", "Lösen"),
     ("Tiered numbers", "Mehrstufige Nummern"),

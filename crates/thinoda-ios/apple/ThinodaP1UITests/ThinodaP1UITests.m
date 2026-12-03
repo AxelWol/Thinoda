@@ -184,24 +184,29 @@
     return NO;
 }
 
-- (void)testP2LocalSaveThroughMenu {
-    XCUIElement *tab = [self createMapTitled:@"P2 local save"];
-    XCTAssertTrue([tab.label hasPrefix:@"• "], @"%@", tab.label);
+- (XCUIElement *)menuItem:(NSString *)label {
+    // Menu rows may append a shortcut hint, e.g. "Save ⌘S"; never match "Save As…"/"Save All".
+    NSPredicate *match = [NSPredicate predicateWithFormat:
+        @"label == %@ OR (label BEGINSWITH %@ AND NOT label BEGINSWITH %@ AND NOT label BEGINSWITH %@)",
+        label, [label stringByAppendingString:@" "], [label stringByAppendingString:@" As"],
+        [label stringByAppendingString:@" All"]];
+    XCUIElement *item = [[self.app descendantsMatchingType:XCUIElementTypeAny]
+        matchingPredicate:match].firstMatch;
+    XCTAssertTrue([item waitForExistenceWithTimeout:10], @"Missing menu item %@\n%@",
+        label, self.app.debugDescription);
+    return item;
+}
+
+// Main Menu > File drill-down rows must be native AX elements (no popup nesting under the anchor).
+- (void)openFileMenu {
     [self tap:[self elementIn:self.app labels:@[@"Main Menu"]]];
-    [self capture:@"p2-main-menu-after-edit"];
-    XCUIElement *save = [[self.app descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:
-        [NSPredicate predicateWithFormat:@"label == %@ OR label BEGINSWITH %@",
-            @"Save", @"Save "]].firstMatch;
-    if (![save waitForExistenceWithTimeout:2]) {
-        XCUIElement *file = [[self.app descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:
-            [NSPredicate predicateWithFormat:@"label == %@ OR label BEGINSWITH %@",
-                @"File", @"File "]].firstMatch;
-        XCTAssertTrue([file waitForExistenceWithTimeout:10], @"%@", self.app.debugDescription);
-        [self tap:file];
-    }
-    [self capture:@"p2-save-menu"];
-    XCTAssertTrue([save waitForExistenceWithTimeout:10], @"%@", self.app.debugDescription);
-    [self tap:save];
+    XCUIElement *file = [self menuItem:@"File"];
+    [self capture:@"p2-main-menu"];
+    [self tap:file];
+    XCTAssertTrue([[self menuItem:@"Back"] waitForExistenceWithTimeout:10]);
+}
+
+- (void)waitUntilClean:(XCUIElement *)tab {
     NSPredicate *clean = [NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
         return tab.exists && ![tab.label hasPrefix:@"• "];
     }];
@@ -209,7 +214,52 @@
         initWithPredicate:clean object:nil];
     XCTAssertEqual([XCTWaiter waitForExpectations:@[saved] timeout:30], XCTWaiterResultCompleted,
         @"Save did not clear the dirty tab: %@", self.app.debugDescription);
+}
+
+// Relaunch, reopen the saved document through File > Open Recent and require a clean tab.
+- (void)reopenSaved:(NSString *)title name:(NSString *)name {
+    XCUIApplication *app = self.app;
+    [app terminate];
+    [app launch];
+    XCTAssertTrue([app waitForState:XCUIApplicationStateRunningForeground timeout:45]);
+    XCUIElement *tab = [app.switches matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label ENDSWITH %@", title]].firstMatch;
+    [self elementIn:app labels:@[@"Main Menu"]];
+    XCTAssertFalse(tab.exists, @"The saved tab survived termination; reopen would not be exercised");
+    [self openFileMenu];
+    [self tap:[self menuItem:@"Open Recent"]];
+    XCUIElement *recent = [[app descendantsMatchingType:XCUIElementTypeButton] matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label CONTAINS %@", title]].firstMatch;
+    XCTAssertTrue([recent waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
+    [self capture:[name stringByAppendingString:@"-open-recent"]];
+    [self tap:recent doubleTap:NO until:tab];
+    XCTAssertFalse([tab.label hasPrefix:@"• "], @"%@", tab.label);
+    NSLog(@"THINODA_P2_REOPENED=%@", tab.label);
+    [self capture:[name stringByAppendingString:@"-reopened"]];
+}
+
+- (void)testP2LocalSaveThroughMenu {
+    NSString *title = @"P2 local save";
+    XCUIElement *tab = [self createMapTitled:title];
+    XCTAssertTrue([tab.label hasPrefix:@"• "], @"%@", tab.label);
+    [self openFileMenu];
+    XCUIElement *save = [self menuItem:@"Save"];
+    [self capture:@"p2-save-menu"];
+    [self tap:save];
+    [self waitUntilClean:tab];
     [self capture:@"p2-local-saved"];
+    [self reopenSaved:title name:@"p2-menu"];
+}
+
+// Hardware-keyboard Command-S reaches egui through the UIKit pressesBegan bridge.
+- (void)testP2LocalSaveWithCommandS {
+    NSString *title = @"P2 command save";
+    XCUIElement *tab = [self createMapTitled:title];
+    XCTAssertTrue([tab.label hasPrefix:@"• "], @"%@", tab.label);
+    [self.app typeKey:@"s" modifierFlags:XCUIKeyModifierCommand];
+    [self waitUntilClean:tab];
+    [self capture:@"p2-command-saved"];
+    [self reopenSaved:title name:@"p2-command"];
 }
 
 - (void)launchBridgeProbe:(NSString *)mode {
