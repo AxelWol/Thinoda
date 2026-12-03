@@ -15,6 +15,185 @@ use web_time::SystemTime;
 #[cfg(target_arch = "wasm32")]
 use crate::vfs;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod external {
+    //! Files edited in place in another app's storage.
+    //!
+    //! On iOS a document opened in place through the Files picker grants access to
+    //! that file, not necessarily to its folder. The UIKit host installs a
+    //! coordinator (`NSFileCoordinator`) and registers each such file; every write
+    //! to a registered file runs inside that coordination, and its backup is kept
+    //! in the app's own storage instead of next to the file.
+
+    use std::{
+        collections::HashSet,
+        io,
+        path::{Path, PathBuf},
+        sync::{Arc, Mutex, MutexGuard, PoisonError},
+    };
+
+    use sha2::{Digest, Sha256};
+
+    /// Runs the writer for `path` inside the platform's write coordination. The
+    /// writer receives the URL the coordinator grants, which may differ from `path`.
+    pub type Coordinate =
+        dyn Fn(&Path, &mut dyn FnMut(&Path) -> io::Result<()>) -> io::Result<()> + Send + Sync;
+
+    struct State {
+        coordinate: Arc<Coordinate>,
+        backups: PathBuf,
+        files: HashSet<PathBuf>,
+        restorable: HashSet<PathBuf>,
+    }
+
+    static STATE: Mutex<Option<State>> = Mutex::new(None);
+
+    fn state() -> MutexGuard<'static, Option<State>> {
+        STATE.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Install the host coordinator and the app-owned backup folder. Replaces any
+    /// previous installation and forgets its registered files.
+    pub fn install(coordinate: Arc<Coordinate>, backups: PathBuf) {
+        *state() = Some(State {
+            coordinate,
+            backups,
+            files: HashSet::new(),
+            restorable: HashSet::new(),
+        });
+    }
+
+    /// Paths whose access a stored bookmark can restore. Until it is restored,
+    /// the sandbox hides such a file, so recent-file lists must not drop it.
+    pub fn set_restorable(paths: impl IntoIterator<Item = PathBuf>) {
+        if let Some(state) = state().as_mut() {
+            state.restorable = paths.into_iter().collect();
+        }
+    }
+
+    /// Whether `path` is registered or has a restorable bookmark.
+    pub fn is_known(path: &Path) -> bool {
+        state()
+            .as_ref()
+            .is_some_and(|state| state.files.contains(path) || state.restorable.contains(path))
+    }
+
+    /// Route future writes to `path` through the coordinator. Returns false when no
+    /// coordinator is installed.
+    pub fn register(path: &Path) -> bool {
+        match state().as_mut() {
+            Some(state) => {
+                state.files.insert(path.to_path_buf());
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn unregister(path: &Path) {
+        if let Some(state) = state().as_mut() {
+            state.files.remove(path);
+        }
+    }
+
+    pub fn is_registered(path: &Path) -> bool {
+        state()
+            .as_ref()
+            .is_some_and(|state| state.files.contains(path))
+    }
+
+    pub(super) fn lookup(path: &Path) -> Option<(Arc<Coordinate>, PathBuf)> {
+        let state = state();
+        let state = state.as_ref()?;
+        state
+            .files
+            .contains(path)
+            .then(|| (state.coordinate.clone(), state.backups.clone()))
+    }
+
+    pub(super) fn backup_for(backups: &Path, path: &Path) -> PathBuf {
+        let digest = Sha256::digest(path.to_string_lossy().as_bytes());
+        let key: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        backups.join(format!("{key}.bak"))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::{
+            fs,
+            sync::atomic::{AtomicUsize, Ordering},
+        };
+
+        use super::*;
+
+        // The registry is process-wide; keep every scenario in one test.
+        #[test]
+        fn registered_files_are_coordinated_and_back_up_outside_their_folder() {
+            let provider = tempfile::tempdir().unwrap();
+            let app = tempfile::tempdir().unwrap();
+            let path = provider.path().join("Plan.thinoda");
+            let other = provider.path().join("Other.thinoda");
+            fs::write(&path, b"old").unwrap();
+            let calls = Arc::new(AtomicUsize::new(0));
+            let counted = calls.clone();
+            install(
+                Arc::new(move |path, write| {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    write(path)
+                }),
+                app.path().join("backups"),
+            );
+            assert!(register(&path));
+
+            super::super::atomic_write(&path, b"new", true).unwrap();
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            assert_eq!(fs::read(&path).unwrap(), b"new");
+            assert!(!super::super::backup_path(&path).exists());
+            assert_eq!(
+                fs::read(backup_for(&app.path().join("backups"), &path)).unwrap(),
+                b"old"
+            );
+
+            super::super::atomic_write(&other, b"plain", false).unwrap();
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+            let guard = app.path().join("guards").join("plan.bak");
+            let pending = guard.with_extension("pending");
+            let refused =
+                super::super::overwrite_in_place(&path, b"in place", &guard, false, &mut || {
+                    Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"))
+                });
+            assert!(refused.is_err());
+            assert_eq!(fs::read(&path).unwrap(), b"new");
+            let saved =
+                super::super::overwrite_in_place(&path, b"in place", &guard, false, &mut || Ok(()))
+                    .unwrap();
+            assert_eq!(fs::read(&path).unwrap(), b"in place");
+            assert_eq!(saved.len, 8);
+            assert_eq!(saved, super::super::fingerprint(&path).unwrap());
+            assert!(!guard.exists() && !pending.exists());
+
+            // An overwrite killed mid-way leaves its marker; the retry must keep
+            // the good guard instead of backing up the partial file.
+            fs::write(&guard, b"good").unwrap();
+            fs::write(&pending, b"").unwrap();
+            fs::write(&path, b"part").unwrap();
+            super::super::overwrite_in_place(&path, b"retried", &guard, true, &mut || Ok(()))
+                .unwrap();
+            assert_eq!(fs::read(&path).unwrap(), b"retried");
+            assert_eq!(fs::read(&guard).unwrap(), b"good");
+            assert!(!pending.exists());
+
+            unregister(&path);
+            assert!(!is_registered(&path) && !is_known(&path));
+            set_restorable([path.clone()]);
+            assert!(is_known(&path) && !is_registered(&path));
+            install(Arc::new(|_, _| Ok(())), app.path().to_path_buf());
+            assert!(!is_registered(&path));
+        }
+    }
+}
+
 /// Append `.bak` to the complete filename (for example `map.xmind.bak`).
 pub fn backup_path(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
@@ -107,8 +286,24 @@ fn native_atomic_write(
     path: &Path,
     bytes: &[u8],
     backup: Option<&Path>,
-    mut check: &mut dyn FnMut() -> io::Result<()>,
+    check: &mut dyn FnMut() -> io::Result<()>,
 ) -> io::Result<FileFingerprint> {
+    let Some((coordinate, backups)) = external::lookup(path) else {
+        let (temporary, file) = create_temporary(path)?;
+        return replace_with_temporary(path, temporary, file, bytes, backup, check);
+    };
+    let guard = external::backup_for(&backups, path);
+    let backup = backup.map(|_| guard.as_path());
+    let mut written = None;
+    coordinate(path, &mut |target| {
+        written = Some(external_write(target, bytes, backup, &guard, &mut *check)?);
+        Ok(())
+    })?;
+    written.ok_or_else(|| io::Error::other("file coordination did not run the writer"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn create_temporary(path: &Path) -> io::Result<(Temporary, fs::File)> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -121,35 +316,117 @@ fn native_atomic_write(
     temp_name.push(name);
     temp_name.push(format!(".{}.tmp", uuid::Uuid::new_v4()));
     let temporary = Temporary(parent.join(temp_name));
-    let mut file = OpenOptions::new()
+    let file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&temporary.0)?;
+    Ok((temporary, file))
+}
+
+/// Write a registered in-place file inside the host's file coordination.
+/// A grant that covers only the file itself can refuse the sibling temporary
+/// needed for an atomic rename; then the file is overwritten in place after
+/// the last cancellation point, guarded by a copy in the app's storage.
+#[cfg(not(target_arch = "wasm32"))]
+fn external_write(
+    path: &Path,
+    bytes: &[u8],
+    backup: Option<&Path>,
+    guard: &Path,
+    check: &mut dyn FnMut() -> io::Result<()>,
+) -> io::Result<FileFingerprint> {
+    match create_temporary(path) {
+        Ok((temporary, file)) => {
+            replace_with_temporary(path, temporary, file, bytes, backup, check)
+        }
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            log::info!(
+                "Overwriting {} in place: the file grant excludes its folder",
+                path.display()
+            );
+            overwrite_in_place(path, bytes, guard, backup.is_some(), check)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Overwrites `path` in place. The previous content is always copied to
+/// `guard` first, because a failed or killed overwrite has no other copy; the
+/// guard is dropped afterwards unless the user keeps backups. A pending marker
+/// survives an interrupted overwrite so the next attempt does not replace the
+/// good guard with the partial file.
+#[cfg(not(target_arch = "wasm32"))]
+fn overwrite_in_place(
+    path: &Path,
+    bytes: &[u8],
+    guard: &Path,
+    keep_guard: bool,
+    check: &mut dyn FnMut() -> io::Result<()>,
+) -> io::Result<FileFingerprint> {
+    let pending = guard.with_extension("pending");
+    if !pending.exists() {
+        write_backup(path, guard, check)?;
+    }
+    check()?;
+    if let Some(parent) = pending.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&pending, path.to_string_lossy().as_bytes())?;
+    // Past this point the write is not cancellable: stopping mid-way would
+    // leave a truncated document.
+    let mut file = OpenOptions::new().write(true).truncate(true).open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    let fingerprint = file_fingerprint(path, &file, Some(sample_hash(bytes)))?;
+    if let Err(error) = fs::remove_file(&pending) {
+        log::warn!("Could not clear {}: {error}", pending.display());
+    } else if !keep_guard {
+        let _ = fs::remove_file(guard);
+    }
+    Ok(fingerprint)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn write_backup(
+    path: &Path,
+    backup: &Path,
+    mut check: &mut dyn FnMut() -> io::Result<()>,
+) -> io::Result<()> {
+    // Backup reads must not silently hydrate an online-only destination.
+    match online_only(path) {
+        Ok(true) => {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "cannot back up an online-only file without an explicit read",
+            ));
+        }
+        Ok(false) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    match read_checked(path, &mut check) {
+        Ok((previous, _)) => atomic_write_checked(backup, &previous, false, &mut check),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn replace_with_temporary(
+    path: &Path,
+    temporary: Temporary,
+    mut file: fs::File,
+    bytes: &[u8],
+    backup: Option<&Path>,
+    check: &mut dyn FnMut() -> io::Result<()>,
+) -> io::Result<FileFingerprint> {
     for chunk in bytes.chunks(64 * 1024) {
         check()?;
         file.write_all(chunk)?;
     }
     file.sync_all()?;
     if let Some(backup) = backup {
-        // Backup reads must not silently hydrate an online-only destination.
-        match online_only(path) {
-            Ok(true) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::Unsupported,
-                    "cannot back up an online-only file without an explicit read",
-                ));
-            }
-            Ok(false) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
-        }
-        match read_checked(path, &mut check) {
-            Ok((previous, _)) => {
-                atomic_write_checked(backup, &previous, false, &mut check)?;
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-        }
+        write_backup(path, backup, check)?;
     }
     check()?;
     fs::rename(&temporary.0, path).map_err(|e| {
@@ -162,7 +439,13 @@ fn native_atomic_write(
         )
     })?;
     #[cfg(unix)]
-    fs::File::open(parent)?.sync_all()?;
+    {
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        fs::File::open(parent)?.sync_all()?;
+    }
     file_fingerprint(path, &file, Some(sample_hash(bytes)))
 }
 

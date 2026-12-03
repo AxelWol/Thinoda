@@ -782,6 +782,8 @@ impl ThinodaApp {
     /// Opens a path synchronously. UI event producers should dispatch `Cmd::OpenPath`
     /// through `exec` so pending card input is ordered before the open.
     pub fn open_path(&mut self, path: &Path) {
+        #[cfg(target_os = "ios")]
+        let path = &crate::ios_bridge::files::prepare_open(path);
         if self.activate_open_path(path) {
             return;
         }

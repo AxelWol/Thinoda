@@ -920,10 +920,20 @@ impl Settings {
             .iter()
             .filter(|r| {
                 crate::browser_storage::known_document(&r.path)
-                    .unwrap_or_else(|| crate::fs::is_file(&r.path))
+                    .unwrap_or_else(|| crate::fs::is_file(&r.path) || external_known(&r.path))
             })
             .collect()
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn external_known(path: &Path) -> bool {
+    crate::fs::external::is_known(path)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn external_known(_: &Path) -> bool {
+    false
 }
 
 fn path_key(path: &Path) -> String {

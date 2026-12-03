@@ -99,15 +99,18 @@ xcodebuild -project crates/thinoda-ios/apple/ThinodaP1.xcodeproj -scheme Thinoda
 Check `"$ROOT/xcode.log"` for `BUILD SUCCEEDED`. `ARCHS=arm64` keeps
 Xcode from asking for an Intel slice that the Rust archive does not contain.
 
-### P2a simulator bridge checks
+### P2 simulator bridge checks
 
-G1 remains unaccepted. Only the separately authorized simulator bridge
-slice is being exercised; do not install this probe build on devices or
-change signing settings.
+G1 was accepted on 2026-12-03 after the owner's physical-device run. The
+simulator probes below remain unsigned; device installs keep using the
+command-line team override and commit no signing settings.
 
 The XCTest target has `testP2PasteboardRepresentations`,
 `testP2FilesPickerCancellation`, `testP2ExportPickerCancellation`,
-`testP2ExportPickerCompletes`, and `testP2LocalDocumentCopyIn`.
+`testP2ExportPickerCompletes`, `testP2LocalDocumentOpensDirectly` and
+`testP2OpenInPlaceSave`. The open-in-place test expects
+`On My iPhone/iPad › Thinoda In Place › P2 in place.thinoda` (a saved mind
+map) in the simulator's Files local storage before it runs.
 Run them with the same unsigned simulator destination/result-bundle
 commands as the interaction tests below. Each keeps screenshots.
 The export-cancellation gesture is a phone sheet drag; it is not an iPad

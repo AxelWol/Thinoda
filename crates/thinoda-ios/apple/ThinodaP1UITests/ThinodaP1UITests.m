@@ -299,8 +299,8 @@
         @"Missing native picker callback: %@", expected);
 }
 
-- (void)testP2LocalDocumentCopyIn {
-    // Seed affinity-diagram.thinoda into this simulator app's Documents first.
+- (void)testP2LocalDocumentOpensDirectly {
+    // Seed affinity-diagram.thinoda into this simulator app's Documents first; it must open without a copy.
     [self launchBridgeProbe:@"open"];
     XCUIElement *browse = [self.app.tabBars.buttons matchingPredicate:
         [NSPredicate predicateWithFormat:@"label IN %@", @[@"Browse", @"Durchsuchen"]]].firstMatch;
@@ -328,7 +328,55 @@
     XCTAssertTrue([self.app.navigationBars.firstMatch waitForNonExistenceWithTimeout:15]);
     [self waitForPickerResult:@"open: completed"];
     [self elementIn:self.app labels:@[@"Mind map canvas"]];
-    [self capture:@"p2-files-imported-copy"];
+    [self capture:@"p2-files-opened-local"];
+}
+
+// A project outside the app container opens in place and Command-S writes back to the original.
+- (void)testP2OpenInPlaceSave {
+    // Seed "On My iPhone/Thinoda In Place/P2 in place.thinoda" in Files' local storage first.
+    NSString *title = @"P2 in place";
+    [self launchBridgeProbe:@"open"];
+    XCUIElement *browse = [self.app.tabBars.buttons matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label IN %@", @[@"Browse", @"Durchsuchen"]]].firstMatch;
+    if ([browse waitForExistenceWithTimeout:2]) {
+        [self tap:browse];
+    }
+    [self tap:[self elementIn:self.app labels:
+        @[@"On My iPhone", @"On My iPad", @"Auf meinem iPhone", @"Auf meinem iPad"]]];
+    XCUIElement *folder = [self.app.cells matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label BEGINSWITH %@", @"Thinoda In Place,"]].firstMatch;
+    XCTAssertTrue([folder waitForExistenceWithTimeout:15], @"%@", self.app.debugDescription);
+    [folder tap];
+    XCUIElement *file = [self.app.cells matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label CONTAINS %@", title]].firstMatch;
+    XCTAssertTrue([file waitForExistenceWithTimeout:15], @"%@", self.app.debugDescription);
+    [self capture:@"p2-in-place-files"];
+    [self tap:file];
+    XCUIElement *open = [self.app.navigationBars.buttons matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label IN %@", @[@"Open", @"Öffnen"]]].firstMatch;
+    if ([open waitForExistenceWithTimeout:2]) {
+        [self tap:open];
+    }
+    XCTAssertTrue([self.app.navigationBars.firstMatch waitForNonExistenceWithTimeout:15]);
+    [self waitForPickerResult:@"open: completed"];
+    XCUIElement *tab = [self.app.switches matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label ENDSWITH %@", title]].firstMatch;
+    XCTAssertTrue([tab waitForExistenceWithTimeout:15], @"%@", self.app.debugDescription);
+    XCTAssertFalse([tab.label hasPrefix:@"• "], @"%@", tab.label);
+    XCUIElement *canvas = [self elementIn:self.app labels:@[@"Mind map canvas"]];
+    [self tap:canvas doubleTap:YES until:self.app.keyboards.firstMatch];
+    [self.app typeText:[@"" stringByPaddingToLength:20 withString:XCUIKeyboardKeyDelete startingAtIndex:0]];
+    [self.app typeText:@"Edited in place\n"];
+    NSPredicate *dirty = [NSPredicate predicateWithFormat:@"label BEGINSWITH %@", @"• "];
+    XCTNSPredicateExpectation *edited = [[XCTNSPredicateExpectation alloc]
+        initWithPredicate:dirty object:tab];
+    XCTAssertEqual([XCTWaiter waitForExpectations:@[edited] timeout:30], XCTWaiterResultCompleted);
+    [self.app typeKey:@"s" modifierFlags:XCUIKeyModifierCommand];
+    [self waitUntilClean:tab];
+    [self capture:@"p2-in-place-saved"];
+    // Reopen from recents through the stored bookmark, without the picker probe.
+    self.app.launchEnvironment = @{@"THINODA_HOME": self.profile};
+    [self reopenSaved:title name:@"p2-in-place"];
 }
 
 - (void)testP2FilesPickerCancellation {

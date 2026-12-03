@@ -1,10 +1,11 @@
 use objc2::rc::Retained;
 use objc2_foundation::MainThreadMarker;
 use objc2_ui_kit::{UIApplication, UISceneActivationState, UIWindow, UIWindowScene};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use thinoda_app::files::Purpose;
 
 mod document_picker;
+pub(crate) mod in_place;
 mod pasteboard;
 
 pub(crate) struct Host;
@@ -25,6 +26,10 @@ impl thinoda_app::ios_bridge::Host for Host {
 
     fn export(&self, path: &Path) -> Result<(), String> {
         document_picker::export(main_thread()?, path)
+    }
+
+    fn resolve_bookmark(&self, bookmark: &[u8]) -> Result<(PathBuf, Option<Vec<u8>>), String> {
+        in_place::resolve(bookmark)
     }
 }
 

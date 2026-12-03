@@ -31,6 +31,8 @@ pub extern "C" fn start_thinoda_ios() -> i32 {
 #[cfg(target_os = "ios")]
 fn run() -> anyhow::Result<()> {
     thinoda_app::ios_bridge::install(Box::new(platform::Host)).map_err(anyhow::Error::msg)?;
+    platform::in_place::install();
+    thinoda_app::ios_bridge::restore_known_files();
     let paths = thinoda_platform::Paths::new()?;
     let startup = thinoda_app::start_services(paths, None);
     let options = eframe::NativeOptions {
