@@ -72,6 +72,9 @@ wasm-bindgen.workspace = true
 js-sys.workspace = true
 web-sys = { workspace = true, features = ["Window", "Document", "Event", "EventTarget", "Navigator", "Clipboard", "ClipboardEvent", "ClipboardItem", "DataTransfer", "Blob", "BlobPropertyBag", "Request", "RequestInit", "RequestRedirect", "RequestCredentials", "RequestMode", "Response", "Headers", "AbortController", "AbortSignal", "ReadableStream", "ReadableStreamDefaultReader"] }
 
+[target.'cfg(target_os = "ios")'.dependencies]
+tempfile.workspace = true
+
 [dev-dependencies]
 egui_kittest.workspace = true
 tempfile.workspace = true

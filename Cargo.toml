@@ -78,7 +78,7 @@ pulldown-cmark = { version = "0.13", default-features = false }
 # iOS 27 requires UIScene. Remove this 0.30.13 backport once a compatible winit release has it.
 # AxelWol/winit adds one commit on top of molenick/winit@94d6a23: iOS inner_size/inner_position
 # report the full view, so eframe sizes its wgpu surface to match touches (no stretched frame).
-winit = { git = "https://github.com/AxelWol/winit.git", rev = "2f65e97b1ae6a8d186858d22792c914a817e8520" }
+winit = { git = "https://github.com/AxelWol/winit.git", rev = "93261ec47f5acfec19ba5804b25495a27c001fa9" }
 
 [profile.release]
 lto = "thin"

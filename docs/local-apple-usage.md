@@ -45,6 +45,12 @@ xcrun simctl list devices available
 df -h "$HOME"
 ```
 
+Use an existing authorized SSH key or agent for unattended runs; never put
+passwords, key contents or profiles in commands, logs or Git. A changed LAN
+address is not permission to bypass host-key checking. The P2a runs use an
+isolated worktree so the owner's development-signing edits and Xcode GUI
+checkout are not overwritten.
+
 `xcode-select -p` resolved to `/Applications/Xcode.app/Contents/Developer`.
 If it points at Command Line Tools only, select the full Xcode for the shell
 with `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
@@ -92,6 +98,155 @@ xcodebuild -project crates/thinoda-ios/apple/ThinodaP1.xcodeproj -scheme Thinoda
 
 Check `"$ROOT/xcode.log"` for `BUILD SUCCEEDED`. `ARCHS=arm64` keeps
 Xcode from asking for an Intel slice that the Rust archive does not contain.
+
+### P2a simulator bridge checks
+
+G1 remains unaccepted. Only the separately authorized simulator bridge
+slice is being exercised; do not install this probe build on devices or
+change signing settings.
+
+The XCTest target has `testP2PasteboardRepresentations`,
+`testP2FilesPickerCancellation`, `testP2ExportPickerCancellation`,
+`testP2ExportPickerCompletes`, and `testP2LocalDocumentCopyIn`.
+Run them with the same unsigned simulator destination/result-bundle
+commands as the interaction tests below. Each keeps screenshots.
+The export-cancellation gesture is a phone sheet drag; it is not an iPad
+popover-dismissal check. System Files labels follow the simulator's language,
+independently of Thinoda's English test profile.
+
+Before copy-in, install the app and seed the repository's non-sensitive
+fixture into this **simulator** container:
+
+```sh
+DATA=$(xcrun simctl get_app_container "$SIM" io.github.axelwol.thinoda data)
+mkdir -p "$DATA/Documents"
+test -e "$DATA/Documents/affinity-diagram.thinoda" ||
+  cp crates/thinoda-web/tests/fixtures/affinity-diagram.thinoda "$DATA/Documents/"
+```
+
+Afterward, compare the original and the newly imported, suffixed copy with
+the fixture. A successful export must contain `P2 export fixture` followed by
+a newline in Documents, with no remaining `tmp/Thinoda P2 export.txt`.
+Remove only that known fixture output before repeating the export-completion
+test, or explicitly handle Files' overwrite confirmation.
+
+An unsigned runner was observed executing an old test body even after
+Xcode logged compilation of the new source. If activities contradict the
+checked-in test, remove **only the simulator test runner**, use fresh derived
+data, and rerun. Do not count the stale run as application evidence:
+
+```sh
+xcrun simctl uninstall "$SIM" io.github.axelwol.thinoda.uitests.xctrunner
+```
+
+Use `clean test` for a final unsigned run and retain its new result bundle.
+Reacquire `simctl get_app_container` after the run before checking files:
+Xcode's reinstall can change the container UUID.
+
+The final phone bundle `~/Thinoda-p2-phone26-uti-data.xcresult` passes the
+five bridge tests above plus `testCompactInspectorRail`. All eight retained
+import copies match the original fixture, and export bytes/scratch cleanup
+were checked against the current container. This is not local edit/save or
+physical-device acceptance. Exploratory Control-S and Command-S Save probes
+both left a dirty tab; their failed bundles are retained as
+`Thinoda-p2-phone26-data.xcresult` and
+`Thinoda-p2-phone26-save-command.xcresult`. File popup rows also render
+without appearing in the native AX tree. Do not treat either keyboard probe
+or failed menu-label lookup as proof of the filesystem's behavior.
+
+Both blockers are now resolved on the simulators; see section 20 of
+`APPLE-PLATFORMS-ISSUES-178-179.md`. On iOS, menus open detached from
+their anchor and drill into submenus (`File` > commands, with `Back`),
+so their rows appear in native accessibility. The winit fork delivers
+hardware keys and modifiers. `testP2LocalSaveThroughMenu` and
+`testP2LocalSaveWithCommandS` both save, relaunch and reopen through
+File > Open Recent. They pass on the phone and iPad 26.5 simulators:
+
+```bash
+for c in testP2LocalSaveThroughMenu testP2LocalSaveWithCommandS; do
+  bash ~/Thinoda-p2-evidence/single-native-ui-test.sh "$SIM" "$c" "tag-$c"
+done
+```
+
+The helper then lists the saved `P2 * save*.thinoda` files in the app
+container's Documents, with sizes and SHA-256 hashes. The earlier failed
+bundles listed above are retained as history.
+
+The owner classified the iPad 27.2 failure below as an Apple simulator
+defect. Simulator investigation has stopped; recheck it on the real iPad
+once development signing works.
+
+On both the original and a new isolated iPad 27.2 simulator, local-folder
+entry still fails in the copy-in probe. Native cell activation, bounded
+cell/image coordinate taps, reboot and a fresh runner did not establish
+folder entry. `~/Thinoda-p2-ipad27-uti-data.xcresult` has **four passes and
+one failure**, not a skip. Its original fixture is unchanged and no import
+copy was created. The earlier failed `-accepted`, `-coordinate`,
+`-icon-copy`, `-verified-v2`, and `-fresh` result bundles remain under
+`$HOME`; the older `-bounded` skip is historical, not final coverage.
+The SDK-correct dynamic-UTI fallback does not resolve this failure. Tablet
+copy-in needs the picker to return a document and original/copy bytes to
+match before acceptance.
+
+A plain UIKit control without Rust/winit/AccessKit reproduced the 27.2
+folder-entry failure before its delegate callback. Provider logs record
+the correct folder tap followed by a missing location source. List view
+and a preferred-Documents-directory experiment also failed; the ineffective
+code change was reverted. The actual Thinoda test passed on **iPad 26.5**
+with byte-identical original/imported fixtures. Its historical result name,
+`Thinoda-p2-ipad27-ipad26-control.xcresult`, must not be reported as a 27.2
+pass. Neither that pass nor the native control accepts 27.2 or iCloud.
+
+For Duo resize probes, do not accept a live PID or the requested PNG size
+as rendering evidence. A follow-up capture was correctly sized at
+2400x1800 yet entirely black. A plain UIKit control also began with an
+oversized black capture and later rendered without another size request.
+Use bounded geometry **and application-content** readiness checks; preserve
+blank intermediates and actual elapsed times. Two longer Thinoda probes
+failed with CoreDevice error 24001, `Resizing is not available on this
+device right now`; first-resize acceptance remains open. See section 19
+of the Apple-platform contract for the control results and limits.
+
+The four tablet passes cover delegate-observed export completion, open
+cancellation, pasteboard and rotation. An export's hidden navigation bar
+is insufficient: Files can still display **Replace / Keep Both / Stop**.
+The test chooses **Keep Both**, never Replace, and requires the actual
+completion report. Tablet destination bytes are not independently verified;
+do not equate that with the phone's stronger check. This candidate remains
+blocked rather than ready for an all-green integration.
+
+Debug simulator builds also accept `THINODA_IOS_SIM_PROBE` in their launch
+environment: `clipboard`, `open`, `export`, `geometry`, or `scene`. These
+diagnostics are absent from device/release builds. They log
+`THINODA_P2_PROBE` and, for geometry/scene investigations,
+`THINODA_P2_GEOMETRY` or `THINODA_P2_SCENES`. With `THINODA_HOME` set to a
+test profile, the one-shot bridge result is written to `p2-probe.txt` there.
+Open/export completion or cancellation writes `p2-picker.txt` from the real
+delegate callback; UI tests wait for it before terminating the app.
+The clipboard probe replaces the simulator's shared clipboard with a
+non-sensitive fixture. It verifies native text/HTML representations, not
+cross-app physical-device acceptance.
+
+Files uses **import a copy**, not edit in place. Opened documents are copied
+into the app's local Documents folder without overwriting existing names;
+Save/Autosave affect that copy. The folder is exposed under On My
+iPhone/iPad in Files. One-off exports use UIKit's destination picker.
+New save names are reserved before asynchronous writes so two requests
+cannot choose and overwrite the same previously absent file. A failed write
+can leave an empty reserved destination; the write error must still be
+resolved before treating that file as saved.
+An iCloud Drive provider may appear in that picker if the simulator is
+configured for it, but this does not implement Thinoda's iCloud ubiquity
+container, conflict handling or persistent security-scoped reopening.
+Do not delete or overwrite a provider's original while checking copy-in.
+
+For the second-scene investigation, copy the app plist to an evidence
+directory, enable `UIApplicationSceneManifest:UIApplicationSupportsMultipleScenes`
+**only in that copy**, and build the simulator app with its path as the
+`INFOPLIST_FILE` override. Launch with the `scene` probe and retain the log,
+screenshots and process outcome. Keep the committed plist single-scene.
+A second connected UIKit scene alone is not independent document routing,
+usable rendering or #179 multi-window acceptance.
 
 ## Install and launch in Device Hub
 
@@ -166,9 +321,10 @@ fix declares a single `UIWindowScene` in the host and uses the pinned
 [winit 0.30.13 backport](https://github.com/molenick/winit/commit/94d6a23c425023810a0879aa7a03abb2e4f1decc)
 to attach the Rust window to that scene. Keep multiple scenes disabled
 until the app can route each window to its own scene and document session.
-The workspace now pins `AxelWol/winit` rev `2f65e97b`. That fork is the same
-backport plus one commit that reports the full view from
-`inner_size`/`inner_position`. Without it, physical-device taps land offset
+The workspace now pins `AxelWol/winit` rev `93261ec4` (branch
+`thinoda-ios-keyboard`). That fork is the same backport plus a commit that
+reports the full view from `inner_size`/`inner_position` (`2f65e97b`) and
+one that delivers UIKit hardware keys and modifiers. Without it, physical-device taps land offset
 from their targets; see the contract's physical-device findings.
 
 ## Startup after scene adoption
@@ -357,7 +513,7 @@ restore taps therefore use a bounded retry (3×10 s), and map creation waits
 up to 30 s for the committed tab. A failure after those bounds is a real
 failure and must be retained, not rerun into a pass silently.
 
-### Duo and advertised generic resizing
+### Pre-P2 Duo and advertised generic resizing
 
 The separate probe retains `Thinoda-duo-resize-20261202` under `$HOME`
 (mirrored into this session's `ios-duo-resize` evidence). It is not part of
@@ -385,6 +541,14 @@ acceptance therefore fails despite successful launch and partial resizing.
 Do not count black captures, surviving PIDs or successful CLI requests as
 rendering passes. See the contract's Duo findings for limits and remaining
 bridge/layout work.
+
+The subsequent P2 reserved-region bridge supersedes only that overlap
+finding: reviewed primary captures now keep the capsule outside app
+content, with an observed 84 pt right exclusion in a 466×678 pt viewport.
+The first resize still captures black; later 500×800 and 1000×700 requests
+render, and the same process returns to the primary display. A runtime
+`Data Migration Failed` warning and missing resized edge-hit checks remain
+open. See contract §18; this is not physical fold/hinge acceptance.
 
 ## Physical-device and real-browser acceptance
 

@@ -10,7 +10,8 @@
 - (XCUIElement *)elementIn:(XCUIApplication *)app labels:(NSArray<NSString *> *)labels {
     XCUIElement *element = [[app descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:
         [NSPredicate predicateWithFormat:@"label IN %@", labels]].firstMatch;
-    XCTAssertTrue([element waitForExistenceWithTimeout:15], @"Missing control: %@", labels);
+    XCTAssertTrue([element waitForExistenceWithTimeout:15], @"Missing control: %@\n%@",
+        labels, app.debugDescription);
     return element;
 }
 
@@ -181,6 +182,199 @@
         [NSThread sleepForTimeInterval:0.25];
     }
     return NO;
+}
+
+- (XCUIElement *)menuItem:(NSString *)label {
+    // Menu rows may append a shortcut hint, e.g. "Save ⌘S"; never match "Save As…"/"Save All".
+    NSPredicate *match = [NSPredicate predicateWithFormat:
+        @"label == %@ OR (label BEGINSWITH %@ AND NOT label BEGINSWITH %@ AND NOT label BEGINSWITH %@)",
+        label, [label stringByAppendingString:@" "], [label stringByAppendingString:@" As"],
+        [label stringByAppendingString:@" All"]];
+    XCUIElement *item = [[self.app descendantsMatchingType:XCUIElementTypeAny]
+        matchingPredicate:match].firstMatch;
+    XCTAssertTrue([item waitForExistenceWithTimeout:10], @"Missing menu item %@\n%@",
+        label, self.app.debugDescription);
+    return item;
+}
+
+// Main Menu > File drill-down rows must be native AX elements (no popup nesting under the anchor).
+- (void)openFileMenu {
+    [self tap:[self elementIn:self.app labels:@[@"Main Menu"]]];
+    XCUIElement *file = [self menuItem:@"File"];
+    [self capture:@"p2-main-menu"];
+    [self tap:file];
+    XCTAssertTrue([[self menuItem:@"Back"] waitForExistenceWithTimeout:10]);
+}
+
+- (void)waitUntilClean:(XCUIElement *)tab {
+    NSPredicate *clean = [NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
+        return tab.exists && ![tab.label hasPrefix:@"• "];
+    }];
+    XCTNSPredicateExpectation *saved = [[XCTNSPredicateExpectation alloc]
+        initWithPredicate:clean object:nil];
+    XCTAssertEqual([XCTWaiter waitForExpectations:@[saved] timeout:30], XCTWaiterResultCompleted,
+        @"Save did not clear the dirty tab: %@", self.app.debugDescription);
+}
+
+// Relaunch, reopen the saved document through File > Open Recent and require a clean tab.
+- (void)reopenSaved:(NSString *)title name:(NSString *)name {
+    XCUIApplication *app = self.app;
+    [app terminate];
+    [app launch];
+    XCTAssertTrue([app waitForState:XCUIApplicationStateRunningForeground timeout:45]);
+    XCUIElement *tab = [app.switches matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label ENDSWITH %@", title]].firstMatch;
+    [self elementIn:app labels:@[@"Main Menu"]];
+    XCTAssertFalse(tab.exists, @"The saved tab survived termination; reopen would not be exercised");
+    [self openFileMenu];
+    [self tap:[self menuItem:@"Open Recent"]];
+    XCUIElement *recent = [[app descendantsMatchingType:XCUIElementTypeButton] matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label CONTAINS %@", title]].firstMatch;
+    XCTAssertTrue([recent waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
+    [self capture:[name stringByAppendingString:@"-open-recent"]];
+    [self tap:recent doubleTap:NO until:tab];
+    XCTAssertFalse([tab.label hasPrefix:@"• "], @"%@", tab.label);
+    NSLog(@"THINODA_P2_REOPENED=%@", tab.label);
+    [self capture:[name stringByAppendingString:@"-reopened"]];
+}
+
+- (void)testP2LocalSaveThroughMenu {
+    NSString *title = @"P2 local save";
+    XCUIElement *tab = [self createMapTitled:title];
+    XCTAssertTrue([tab.label hasPrefix:@"• "], @"%@", tab.label);
+    [self openFileMenu];
+    XCUIElement *save = [self menuItem:@"Save"];
+    [self capture:@"p2-save-menu"];
+    [self tap:save];
+    [self waitUntilClean:tab];
+    [self capture:@"p2-local-saved"];
+    [self reopenSaved:title name:@"p2-menu"];
+}
+
+// Hardware-keyboard Command-S reaches egui through the UIKit pressesBegan bridge.
+- (void)testP2LocalSaveWithCommandS {
+    NSString *title = @"P2 command save";
+    XCUIElement *tab = [self createMapTitled:title];
+    XCTAssertTrue([tab.label hasPrefix:@"• "], @"%@", tab.label);
+    [self.app typeKey:@"s" modifierFlags:XCUIKeyModifierCommand];
+    [self waitUntilClean:tab];
+    [self capture:@"p2-command-saved"];
+    [self reopenSaved:title name:@"p2-command"];
+}
+
+- (void)launchBridgeProbe:(NSString *)mode {
+    self.app.launchEnvironment = @{
+        @"THINODA_HOME": self.profile,
+        @"THINODA_IOS_SIM_PROBE": mode
+    };
+    [self.app launch];
+    NSString *report = [self.profile stringByAppendingPathComponent:@"p2-probe.txt"];
+    NSPredicate *written = [NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
+        return [NSFileManager.defaultManager fileExistsAtPath:report];
+    }];
+    XCTNSPredicateExpectation *expected = [[XCTNSPredicateExpectation alloc]
+        initWithPredicate:written object:nil];
+    XCTAssertEqual([XCTWaiter waitForExpectations:@[expected] timeout:45], XCTWaiterResultCompleted);
+    NSError *error = nil;
+    NSString *result = [NSString stringWithContentsOfFile:report encoding:NSUTF8StringEncoding error:&error];
+    NSString *expectedReport = [NSString stringWithFormat:@"%@: Ok(())\n", mode];
+    XCTAssertEqualObjects(result, expectedReport, @"%@", error);
+}
+
+- (void)testP2PasteboardRepresentations {
+    [self launchBridgeProbe:@"clipboard"];
+    [self capture:@"p2-pasteboard-roundtrip"];
+}
+
+- (void)waitForPickerResult:(NSString *)expected {
+    NSString *path = [self.profile stringByAppendingPathComponent:@"p2-picker.txt"];
+    NSString *line = [expected stringByAppendingString:@"\n"];
+    NSPredicate *written = [NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
+        NSString *result = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+        return [result isEqualToString:line];
+    }];
+    XCTNSPredicateExpectation *completion = [[XCTNSPredicateExpectation alloc]
+        initWithPredicate:written object:nil];
+    XCTAssertEqual([XCTWaiter waitForExpectations:@[completion] timeout:45], XCTWaiterResultCompleted,
+        @"Missing native picker callback: %@", expected);
+}
+
+- (void)testP2LocalDocumentCopyIn {
+    // Seed affinity-diagram.thinoda into this simulator app's Documents first.
+    [self launchBridgeProbe:@"open"];
+    XCUIElement *browse = [self.app.tabBars.buttons matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label IN %@", @[@"Browse", @"Durchsuchen"]]].firstMatch;
+    if ([browse waitForExistenceWithTimeout:2]) {
+        [self tap:browse];
+    }
+    [self capture:@"p2-files-locations"];
+    XCUIElement *local = [self elementIn:self.app labels:
+        @[@"On My iPhone", @"On My iPad", @"Auf meinem iPhone", @"Auf meinem iPad"]];
+    [self tap:local];
+    XCUIElement *folder = [self.app.cells matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label BEGINSWITH %@", @"Thinoda P1,"]].firstMatch;
+    XCTAssertTrue([folder waitForExistenceWithTimeout:15], @"%@", self.app.debugDescription);
+    XCUIElement *file = [self.app.cells matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"affinity-diagram"]].firstMatch;
+    [folder tap];
+    [self capture:@"p2-files-documents"];
+    XCTAssertTrue([file waitForExistenceWithTimeout:15], @"%@", self.app.debugDescription);
+    [self tap:file];
+    XCUIElement *open = [self.app.navigationBars.buttons matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label IN %@", @[@"Open", @"Öffnen"]]].firstMatch;
+    if ([open waitForExistenceWithTimeout:2]) {
+        [self tap:open];
+    }
+    XCTAssertTrue([self.app.navigationBars.firstMatch waitForNonExistenceWithTimeout:15]);
+    [self waitForPickerResult:@"open: completed"];
+    [self elementIn:self.app labels:@[@"Mind map canvas"]];
+    [self capture:@"p2-files-imported-copy"];
+}
+
+- (void)testP2FilesPickerCancellation {
+    [self launchBridgeProbe:@"open"];
+    XCUIElement *cancel = self.app.navigationBars.buttons[@"Cancel"].firstMatch;
+    XCTAssertTrue([cancel waitForExistenceWithTimeout:20], @"%@", self.app.debugDescription);
+    [self capture:@"p2-files-open-picker"];
+    [self tap:cancel];
+    XCTAssertTrue([cancel waitForNonExistenceWithTimeout:15]);
+    [self waitForPickerResult:@"open: cancelled"];
+    XCTAssertEqual(self.app.state, XCUIApplicationStateRunningForeground);
+    [self capture:@"p2-files-open-cancelled"];
+}
+
+- (void)testP2ExportPickerCancellation {
+    [self launchBridgeProbe:@"export"];
+    XCUIElement *navigation = self.app.navigationBars.firstMatch;
+    XCTAssertTrue([navigation waitForExistenceWithTimeout:20], @"%@", self.app.debugDescription);
+    [self capture:@"p2-files-export-picker"];
+    // The phone's export sheet has no visible Cancel after its provider loads.
+    XCUICoordinate *top = [navigation coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.1)];
+    XCUICoordinate *bottom = [self.app coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.85)];
+    [top pressForDuration:0.1 thenDragToCoordinate:bottom];
+    XCTAssertTrue([navigation waitForNonExistenceWithTimeout:15]);
+    [self waitForPickerResult:@"export: cancelled"];
+    XCTAssertEqual(self.app.state, XCUIApplicationStateRunningForeground);
+    [self capture:@"p2-files-export-cancelled"];
+}
+
+- (void)testP2ExportPickerCompletes {
+    [self launchBridgeProbe:@"export"];
+    XCUIElement *save = [self.app.navigationBars.buttons matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label IN %@", @[@"Save", @"Sichern"]]].firstMatch;
+    XCTAssertTrue([save waitForExistenceWithTimeout:20], @"%@", self.app.debugDescription);
+    [self tap:save];
+    XCUIElement *keepBoth = [self.app.buttons matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label IN %@", @[@"Keep Both", @"Beide behalten"]]].firstMatch;
+    if ([keepBoth waitForExistenceWithTimeout:3]) {
+        [self tap:keepBoth];
+    }
+    XCTAssertTrue([save waitForNonExistenceWithTimeout:20], @"%@", self.app.debugDescription);
+    XCTAssertTrue([self.app.navigationBars.firstMatch waitForNonExistenceWithTimeout:20],
+        @"%@", self.app.debugDescription);
+    [self waitForPickerResult:@"export: completed"];
+    XCTAssertEqual(self.app.state, XCUIApplicationStateRunningForeground);
+    [self capture:@"p2-files-export-completed"];
 }
 
 // R2 (§11): a foreground kill loses at most the 5 s bound proposed for P2.

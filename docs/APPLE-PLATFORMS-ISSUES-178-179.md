@@ -402,7 +402,8 @@ gates A178/A179.
 |---|---|---|---|
 | P0 | — | G2, G3, G7 and G9 decisions are recorded (§12). Still open: G6 recurring simulator cadence/budget and G8 device access/final distribution scope. | Answers recorded. G1 stays open until P1 ends |
 | P1 | G2, G8 (a device and a team exist) | iOS arms in `build.rs`. rfd/arboard/print/menu/update/harness gated. Keyring `apple-native` enabled for iOS. Staticlib, single-scene Xcode host (deployment target 26.0), and `.github/workflows/ios-p1.yml`. See the [P1 status](APPLE-IOS-P1-SPIKE.md) for compile and runtime evidence. | On the simulator **and** one physical iPhone: launch, render a sample map, accept touch and soft-keyboard text. The window is attached to a scene with **nonzero safe areas**, and the iPhone Duo simulator resizes the window. A second-scene attach probe on the iPad simulator (input to P4c). The result decides **G1** |
-| P2 | G1 = continue, G4 | The objc2 bridge: document picker plus bookmarks, local Documents container exposed in Files, iCloud Documents ubiquity container with `NSFileCoordinator` and conflict UI, ASWebAuthenticationSession, `UIApplication.open`, plain-text UIPasteboard, Suspended autosave, reservedRegions, safe-area feed. The coverage report (§9) | Open/edit/save a file on device storage, in Thinoda's iCloud container and elsewhere in iCloud Drive. An iCloud conflict is surfaced, not silently resolved. Cross-app text copy/paste. Recovery tests R1/R2 (§11). Sign in to one provider |
+| P2a | Explicit simulator-only exception recorded in §12.1; **does not accept G1** | UIDocumentPicker copy-in/export, local Documents exposed in Files, text/HTML UIPasteboard, active reserved-region occlusions, and the second-scene investigation. No signing or distribution | Unsigned simulator build; local file open/edit/save/export/cancel; rich copy/paste; older-major API fallback; Duo geometry/edge-hit screenshots; second-scene result recorded, including failures |
+| P2 remainder | G1 = continue; G4 for OAuth | Security-scoped edit-in-place/bookmarks, iCloud Documents ubiquity container with `NSFileCoordinator` and conflict UI, ASWebAuthenticationSession, external URLs, and the coverage report (§9) | Open/edit/save on device storage, in Thinoda's iCloud container and elsewhere in iCloud Drive. Conflicts surfaced. Physical-device clipboard and R1/R2 evidence. Sign in to one provider only after G4 authorization |
 | P3 | — | Compact shell, bottom sheets, gestures, keyboard avoidance, fold- and occlusion-aware layout | Simulator UI tests for compact and Duo inner/outer/partially folded states. Gesture checks on one physical iPhone |
 | P4 | — | Regular shell, Split View/Stage Manager, shortcuts, pointer, then the menu bar (P4b) | Simulator UI tests for iPad sizes. Keyboard and pointer checks on one physical iPad |
 | P4c | G1 scene probe passed | iPad multi-window: scene delegate glue, one document session per scene, "Open in New Window", per-scene state restoration (§6.4) | Two windows side by side in Split View and Stage Manager on simulator and one physical iPad. Independent undo per window. The same document in two windows follows the P4c rule without data loss |
@@ -523,9 +524,81 @@ Each manual run is recorded as a dated entry in a device-acceptance table in
    use a command-line/local team override. Real mobile-browser/PWA safe-area
    runs are owner-run using the runbook checklist. These decisions do not
    authorize TestFlight/App Store distribution or close G1.
+9. On 2026-12-03 the owner clarified: **G1 is not accepted.** Physical-device
+   results are required before advancing work that depends on that gate.
+   The owner separately authorized simulator-only UIDocumentPicker/Files,
+   UIPasteboard, reserved-region safe areas and the second-scene probe
+   (P2a). This exception permits those bridges, not all of P2.
+10. G4 is **design/planning only**: no live accounts, credentials, client
+    registrations or OAuth implementation. P2a permits no signing changes
+    or distribution. Earlier development-install authorization is not
+    reused to broaden this simulator-only slice.
 
-Still open: G1 (evidence, end of P1), G4, G5, G6, and G8 device access/final
-distribution scope.
+Still open: G1 physical-device acceptance, G4 callback/provider decisions
+and implementation authorization, G5, G6, and G8 final distribution scope.
+Paired development devices exist; device access is not release acceptance.
+
+### 12.2 G4 iOS OAuth concept (planning only)
+
+The desktop `NativeLogin::bind` in
+`crates/thinoda-platform/src/cloud_auth.rs` binds a loopback TCP listener
+and creates `http://127.0.0.1:PORT/callback`. The current `OAuthTarget::Native`
+also selects desktop registrations and requires loopback redirects for
+OneDrive/Dropbox. Neither contract is an iOS login transport. Do not select
+it simply because iOS is a non-WASM target: an authentication sheet can
+background the app, and a suspended app cannot reliably service that
+listener. RFC 8252 §7.3 describes loopback as primarily a desktop option,
+not an iOS app-lifecycle guarantee.
+
+**Proposed transport.** Add a distinct iOS target/registration contract,
+and keep UIKit/AuthenticationServices in `thinoda-ios`. An explicit
+user action creates an `ASWebAuthenticationSession`, anchored to the
+initiating scene's window via its presentation-context provider. Retain the
+session until completion, surface cancellation/start failure separately
+from provider errors, and complete the existing one-use PKCE transaction
+only after exact redirect and state validation. Use the system
+authentication session, never an app-owned `WKWebView` password form.
+Keep the verifier/state only in memory, reject stale or duplicate
+callbacks, and require a fresh sign-in after process termination.
+
+**Callback decision.** Prefer a claimed HTTPS/universal-link callback when
+the provider accepts it for a public iOS client. This requires an
+owner-controlled HTTPS domain, its `apple-app-site-association` deployment,
+an Associated Domains entitlement, and a provider-registered exact callback.
+No domain or entitlement is assumed available. Otherwise, evaluate a
+reverse-domain custom scheme supported by that provider, register its exact
+callback in the iOS app and provider portal, and retain PKCE/state checks.
+Do not silently substitute a desktop loopback or browser SPA client.
+Confirm the applicable `ASWebAuthenticationSession.Callback` API and
+provider behavior on both supported iOS majors before choosing either
+path. A universal link must route only to the pending initiating scene,
+not every connected scene.
+
+**Provider and storage gates.** Inventory OneDrive, Dropbox and Google Drive
+separately: public iOS/native client type, bundle ID, allowed redirect,
+PKCE/token endpoint behavior and minimal scopes. Box stays disabled until
+its currently unsupported protocol has a separately approved design.
+Public client IDs are build configuration, not secrets; no client secret
+belongs in an installed app. No provider portal is changed in this task.
+Reuse the platform credential-store abstraction with iOS Keychain only
+after verifying its accessibility/lifecycle settings: no token fallback to
+settings files, logs or clipboard; no iCloud Keychain synchronization by
+default; explicit disconnect removes local credentials and handles remote
+revocation failures visibly. Reuse refresh/provider-binding and
+cancellation protections rather than creating a second token manager.
+
+**Later QA, not performed here.** Unit tests must cover redirect mismatch,
+state replay, cancellation, timeout, provider/client mismatch and Keychain
+failure. Simulator transport tests use a controlled callback fixture, not
+production accounts. After G1/G4 approval, run each authorized provider on
+physical iPhone and iPad: background/foreground, cancelled sheet, offline
+token exchange, refresh expiry/revocation, app restart, and competing
+scene requests. Never capture authorization codes or tokens in evidence.
+G5 privacy/ship scope and G8 distribution approval remain separate gates.
+
+Sources: [Apple ASWebAuthenticationSession](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession),
+[Apple associated domains](https://developer.apple.com/documentation/xcode/supporting-associated-domains),
+and [RFC 8252 §§7–8](https://www.rfc-editor.org/rfc/rfc8252.html#section-7).
 
 ## 13. Risks
 
@@ -842,3 +915,444 @@ The owner ran development-signed builds on the iPhone 12 Pro and iPad Pro
      passes on iPhone 17 Pro and is skipped on iPad Pro 13 (wide layout).
      Screenshots were reviewed for the closed, Data, Style and closed-again
      states.
+
+## 18. P2a bridge implementation and bounded simulator QA (2026-12-03)
+
+This is the explicit non-gated exception in §12.1, based on `develop`
+`2b4315e8`. **G1 is not accepted.** No physical installation, signing
+configuration, cloud account, registration or distribution change is part
+of this slice. The existing GUI/signing checkout was not modified; the
+simulator library and host were built in an isolated Mac worktree.
+
+### Implemented contract
+
+- A main-thread-only host interface connects Thinoda's board/topic clipboard
+  and asynchronous Files completion queue to UIKit. Native text and HTML
+  occupy the same pasteboard item; reads reject generation changes and
+  invalid representations. Cut still verifies the written snapshot before
+  removing content. Sheet copy explicitly reports its text-only limitation.
+- UIDocumentPicker uses copy-in, not edit-in-place. Document imports are
+  size-checked and staged into local Documents with non-overwriting names,
+  including compound `.drawio.png` suffixes. Save/Autosave target the local
+  copy. New save paths are reserved atomically before asynchronous writes;
+  failed writes can leave an empty reservation and are not saved documents.
+  Custom extensions without registered UTIs fall back to the file-data type
+  rather than becoming impossible to select. Folders are not valid import
+  selections. Existing format validation remains responsible for rejecting
+  unsupported content.
+- One-off exports use a scratch file and a native destination picker.
+  Completion/cancellation releases the request and removes its scratch
+  file. Local Documents is visible in Files. Picking an iCloud provider is
+  not Thinoda ubiquity-container, coordinated edit-in-place, conflict,
+  security-scoped-bookmark or offline-reopen support.
+- iOS 27.1+ active occlusion regions augment ordinary safe-area insets.
+  The installed UIKit headers establish that each frame is in the queried
+  view's coordinates and already includes margins. The rectangular app
+  layout projects the region to its closest viewport edge, including the
+  gap to a floating capsule, and takes the maximum rather than adding the
+  inset twice. Dynamic selector/class checks keep iOS 26 on its ordinary
+  inset path. No model-specific camera padding or inferred hinge behavior
+  is introduced.
+- Opt-in diagnostics compile only in debug simulator builds. The committed
+  scene manifest stays single-scene; the second-scene investigation uses
+  an evidence-only plist override. G4's OAuth concept is §12.2, not an
+  implementation or an approval to use desktop loopback OAuth on iOS.
+
+Ordinary egui text-widget and hardware Cmd+V clipboard paths still use the
+backend's existing behavior; native board/topic commands do not establish
+universal text-widget or cross-app device acceptance.
+
+### QA discipline and retained failures
+
+The app regression suite passes **1152 tests, with 2 ignored** using the
+serialized locale setting. The iOS crate's five portable tests pass.
+Windows library clippy, Mac simulator-target clippy with `-D warnings`,
+and the simulator static-library build pass. The WASM check also passes;
+desktop and web platform routing remains separate.
+
+Earlier picker tests selected Thinoda's underlying chooser Cancel instead
+of UIKit's control. On the phone, export's initial accessibility Cancel
+became a stale element over the loaded provider's overflow button; the
+visible export sheet is cancelled by dragging it down. Native Open/Save
+labels also follow the system locale, not the app test profile. Preserve
+these failed bundles rather than attributing selector failures to the app.
+
+An unsigned XCTest runner additionally executed an old test body after
+Xcode logged compilation of a changed source. A fresh derived-data build
+and removal of only that simulator test runner produced the expected
+picker activities and a passing copy-in probe. The exploratory Main Menu/
+Save failures from that runner are not reliable application evidence and
+do not establish local edit/save acceptance. The runbook records the
+fixture setup and runner-refresh procedure.
+
+A subsequent fresh iPad capture shows the File popup visibly open while its
+rows are absent from the native accessibility tree. That is an accessibility
+gap, not evidence that the menu failed to open or that safe-area padding
+offset the tap. Menu-driven I/O cannot be accepted from those failed label
+lookups. Fresh phone probes with both Control-S and Command-S also left
+the tab dirty. Their cause is unproven: do not infer a successful Save or a
+failed filesystem write from either shortcut. The exploratory Save test
+was removed rather than committed as a passing or silently skipped check.
+Local create/edit/save acceptance and menu accessibility remain open;
+the reserved-name unit test is not a substitute for that acceptance.
+
+Latest completed native evidence, with the copy-in case active on both
+targets:
+
+| Target | Result | Retained bundle under `$HOME` |
+|---|---|---|
+| iPhone 17 Pro / iOS 26.5 | 6 passed | `Thinoda-p2-phone26-uti-data.xcresult` |
+| Clean iPad Pro 11-inch (M5) / iOS 27.2 | 4 passed, copy-in failed | `Thinoda-p2-ipad27-uti-data.xcresult` |
+
+Phone coverage includes compact inspector, native open cancellation,
+copy-in, export completion, export sheet cancellation and paired text/HTML
+pasteboard round-trip. Its eight retained import files match the original
+repository fixture byte-for-byte, the completed export contains exactly
+`P2 export fixture\n`, and its temporary source is absent. This does not
+isolate cancellation cleanup from the later completion test. Reacquire
+the app container with `simctl get_app_container` before inspecting files:
+the first helper check used a stale UUID; the corrected check passed.
+
+**iPad copy-in remains blocked, not accepted.** On both the original and a
+new isolated iPad 27.2 simulator, the native Files picker displays the local
+app folder but does not enter it during the automated probe. Native cell
+activation, bounded cell/image coordinate taps, runner replacement and
+reboot did not establish folder entry. The clean simulator reproduces the
+failure with one unchanged original fixture and no imported copy. This
+does not establish the failure's cause, implicate the earlier second-scene
+probe, or show that the copy-in storage code ran and failed.
+
+SDK inspection also found that `typeWithFilenameExtension:` can return a
+dynamic UTI for an unregistered extension instead of `nil`. The bridge now
+checks `isDynamic` before choosing its file-data fallback. The simulator
+build and clippy pass with that correction, but it does **not** resolve the
+iPad folder-entry failure. The active failing test is retained, not skipped
+or counted as tablet acceptance.
+
+The tablet's four passes cover actual export completion, native open
+cancellation, paired pasteboard representations, and rotation/foreground.
+Export completion is delegate-callback evidence, not independent
+verification of bytes at the returned tablet destination. Do not equate
+it with the phone's stronger byte check.
+
+Preserve the following earlier evidence:
+
+- `Thinoda-p2-phone26-data.xcresult` and
+  `Thinoda-p2-phone26-save-command.xcresult`: Control-S and Command-S Save
+  failures described above.
+- `Thinoda-p2-ipad27-accepted.xcresult`, `-coordinate.xcresult`,
+  `-icon-copy.xcresult`, `-verified-v2.xcresult`, and `-fresh.xcresult`:
+  failed tablet copy-in attempts, including the first clean-simulator run.
+- The `phone26-bounded` and `ipad27-bounded` bundles: a historical
+  **10-pass, 1-explicit-skip** matrix, not 11 acceptances. The tablet export
+  assertion at that point was UI-only; that skip was subsequently removed.
+- `Thinoda-p2-ipad27-export-final.xcresult`: navigation-bar absence passed
+  while the scratch file remained. A screenshot exposed the localized
+  **Replace / Keep Both / Stop** confirmation still open. The test now
+  chooses **Keep Both**, never Replace, and waits for the real delegate
+  callback. The temporary `asCopy = false` experiment did not bypass the
+  confirmation and was reverted; production exports retain `asCopy = true`.
+
+Debug simulator diagnostics write `p2-picker.txt` only from an actual
+pick/cancel delegate callback. The tests require that report before
+teardown; device/release builds omit it. The confirmation fix is a test-flow
+correction, not evidence of a UIKit callback or filesystem defect.
+
+### Duo reserved-region result and remaining resize failure
+
+The iOS 27.2 Duo simulator now renders its chooser clear of the right-side
+camera/status capsule. The geometry trace reports a 466×678 pt viewport,
+an 84 pt right exclusion and 34 pt bottom inset; the top inset updates as
+system UI settles. The reviewed primary screenshot shows the capsule
+outside the application's clipped content, rather than over its controls.
+These are observed simulator bounds, not physical hardware specifications.
+
+The same process survived 800×600, 500×800 and 1000×700 resize requests
+and return to the primary display. The first 800×600 capture is **still a
+black 7680×4320 framebuffer**. The later requests render reflowed chooser
+grids at 1500×2400 and 3000×2100 pixels. This confirms a visual reserved-
+region improvement and two rendered resizes, not initial-resize or
+fold/hinge acceptance. Edge hit-testing at each resized geometry remains
+open. The boot monitor also reported `Data Migration Failed` before the
+subsequent successful launch; retain that warning rather than calling
+this a clean runtime/environment pass.
+
+### Second-scene result: UIKit session creation is not multi-window support
+
+On iPad Pro 11-inch (M5), iOS 27.2, the evidence-only multi-scene manifest
+allowed the activation request to succeed. The process survived the 25 s
+capture interval. UIKit reported two distinct connected scene sessions:
+the initial session retained two windows, while the newly activated session
+had **zero windows**, including when foreground-active. The initial window
+count is not a count of document editors.
+
+This establishes the P4c blocker, not #179 acceptance: the current
+single-event-loop/renderer host does not create an editor for a second
+session. P4c needs explicit per-scene window/renderer and document routing,
+scene-anchored modal presentation, independent focus/selection/undo, and
+defined same-document save/conflict behavior. A successful activation
+callback is insufficient. The normal simulator app was reinstalled and its
+manifest verified `UIApplicationSupportsMultipleScenes = false` afterward.
+The temporary plist and screenshot/logs remain outside Git.
+
+### P2a critique and integration boundary
+
+A separate bounded, read-only implementation review found no blocking
+defect in the main-thread host, retained picker delegate, copy-in naming,
+paired clipboard representations or guarded inset bridge. This is not
+proof of release readiness. The review retained three residual risks:
+UIKit import copies rely on system temporary-directory reclamation;
+failed/abandoned saves can leave owned empty reservations; and a missing
+picker delegate callback could leave the busy request latched (not
+reproduced). Future cleanup must track ownership, not sweep arbitrary
+zero-byte documents or delete provider originals.
+
+The installed SDK headers were separately checked for the reserved-region
+selectors and their queried-view coordinate contract; missing generated
+bindings alone are not evidence of a private API. Device/runtime behavior
+still needs the stated acceptance. All 19 changed native build-input files
+were hash-compared with the Mac worktree used for the final simulator run
+and matched exactly.
+
+This is a blocked simulator foundation candidate, not an all-green
+integration or completion of #178, #179, P2, iCloud, multi-window or G1.
+Tablet copy-in, local edit/save UX, menu accessibility,
+cross-app clipboard, provider/offline/conflict cases, physical finger and
+pointer hit-testing, hardware keyboard, Pencil, first Duo resize, and
+per-scene rendering remain acceptance work. OAuth remains design only.
+
+## 19. P2a blocker localization follow-up (2026-12-03)
+
+This continues the held candidate rather than accepting it. G1 is still
+unaccepted; all new execution is unsigned and simulator-only. No signing,
+physical-device installation, distribution, or OAuth implementation is
+included.
+
+### iPad Files: failure precedes Thinoda's import callback
+
+A plain Objective-C UIKit control, without Rust, winit, or AccessKit,
+reproduced the iPad 27.2 local-folder failure using the same bundle identity,
+file-sharing configuration, and copy-based `UIDocumentPickerViewController`.
+The original Thinoda executable was restored afterward and its hash checked
+against the backup. List view also failed, so this is not just grid-cell
+geometry. Initializing the picker's `directoryURL` to Documents did not
+resolve it; that ineffective production-code experiment was reverted.
+
+DocumentManager/FileProvider logs establish that the tapped object was the
+Thinoda folder and that folder navigation was attempted. The next diagnostics
+include `Cannot find source for location` for
+`FILocalAppContainerNode<Thinoda P1>`, followed by
+`Bar layout invariants violated: pickerCancel claimed by 2 slots:
+fixedTrailing, trailing`. No successful selection callback reached either
+control's delegate or Thinoda's importer.
+
+The actual Thinoda copy-in test **passed on iPad 26.5**. Its original fixture
+and imported copy both matched the repository fixture's SHA-256
+`d0651e58d5b2eeff85209e9bc3440afdc12e5673f2cdfa4ab607d05eb7170f61`.
+The result bundle is named
+`Thinoda-p2-ipad27-ipad26-control.xcresult`; despite that historical helper
+prefix, the destination really was runtime **26.5**, not 27.2.
+
+The retained 27.2 failures are
+`Thinoda-p2-native-control-ipad27.xcresult`,
+`Thinoda-p2-ipad27-list-mode.xcresult`, and
+`Thinoda-p2-ipad27-preferred-directory.xcresult`; the provider log is
+`Thinoda-p2-evidence/ipad27-provider-list-mode.json`. These controls localize
+the observed failure to native provider/source navigation before import.
+They do **not** establish a universal iPadOS defect, physical-device behavior,
+or working iCloud import. The 27.2 copy-in acceptance check remains failed.
+
+### Save: separate keyboard delivery and menu accessibility blockers
+
+The failed Control-S/Command-S attempts do not establish a filesystem error.
+The pinned winit revision
+`2f65e97b1ae6a8d186858d22792c914a817e8520` implements UIKit
+`UIKeyInput.insertText`/`deleteBackward` in
+`src/platform_impl/ios/view.rs` (lines 334-356, 542-575), but its iOS backend
+has no `ModifiersChanged`, `pressesBegan`, `UIKeyCommand`, `keyCommands`, or
+`UIKeyModifier` implementation. egui-winit 0.37 derives its command modifiers
+from `ModifiersChanged` (`src/lib.rs`, lines 548-568). Thinoda's Return
+normalization forwards other events; it is not consuming Save. A proper
+backend hardware-key/modifier path is needed, preserving soft-keyboard,
+Return, repeat, key-up, and composition behavior rather than adding a
+Save-specific text-input hack.
+
+The new active `testP2LocalSaveThroughMenu` independently tries the actual
+menu command. Its first exploratory run used the wrong capitalization;
+the selector was corrected to `Main Menu`. Subsequent runs open a visibly
+rendered menu but fail finding its File row in native accessibility,
+**before Save dispatch**. A retained screenshot shows the popup while the
+same run's AX tree contains the Main Menu button but no popup rows.
+`Thinoda-p2-phone26-menu-save-v3.xcresult` retains this failure. No successful
+save or output bytes are claimed.
+
+There is a concrete source-level mechanism for the missing descendants:
+
+- Thinoda's compact menu uses `MenuButton` in `guarded_menu_button`
+  (`crates/thinoda-app/src/ui.rs`), with Main Menu as the clickable anchor.
+- egui 0.37 `Popup::anchor_widget` explicitly nests the popup under that
+  anchor in the accessibility tree (`src/containers/popup.rs`, lines
+  367-373, 642-644).
+- accesskit_ios 0.2.1 `filter_for_is_accessibility_element` treats a node with
+  a non-scroll action as a leaf **before** checking interactive descendants
+  (`src/filters.rs`, lines 27-52).
+- Its `accessibilityElements` implementation returns no children for such
+  leaves (`src/node.rs`, lines 393-410).
+
+Thus a correctly labeled egui menu can lose its popup descendants at the
+native adapter boundary. `Button::atom_ui` already supplies widget metadata;
+adding it again does not address this. An adapter/tree correction must
+expose actionable popup descendants **and preserve the anchor's own action**
+and ordinary static-label collapsing. No registry-cache patch, global
+Objective-C swizzle, or unreviewed vendored dependency was substituted for
+that work. Native regression checks must cover opening/navigating/dismissing
+the menu, Save clearing the dirty tab, and independently verified saved
+content; simulator modifier delivery alone cannot accept physical keyboards.
+
+### First Duo resize: capture readiness is not process liveness
+
+A new staged trace retained actual elapsed times, viewport logs, display
+ports, PNG dimensions, and full-RGB black-frame checks. In the successful
+Thinoda resize session, initial captures completed at 6.91 and 17.98 seconds
+were entirely black 7680x4320 images. At 26.59 seconds the image had become
+2400x1800 and egui reported an 800x600 viewport, **but every RGB pixel was
+still zero**. After a same-size request, the 52.58-second capture showed the
+real Thinoda template gallery; subsequent 500x800 and return-to-800x600
+captures also rendered. That sequence alone cannot establish whether the
+second request was necessary or merely allowed more startup time.
+
+A separate green-background, plain UIKit control removes Rust, winit,
+AccessKit, and Thinoda's Metal rendering from the experiment. Its initial
+capture was also entirely black at 7680x4320. Without any second resize
+request, it subsequently rendered the green control at 2400x1800: the first
+nonblack capture completed at 38.32 seconds. Its view, window, and scene
+bounds all reported 800x600 at scale 3. This establishes that the initial
+oversized black display is reproducible outside Thinoda; it is not evidence
+by itself of a Thinoda safe-area or renderer defect.
+
+Two attempts to observe Thinoda for longer without an intervening size
+request could not complete that comparison. Both resize sessions exited
+with `com.apple.dt.CoreDeviceError` **24001 (0x5DC1)**:
+`Resizing is not available on this device right now.` Their initial captures
+remain failures, not acceptance. Cold boots also reported
+`Data Migration Failed`; these runtime/service conditions and variable host
+latency limit generalization. A Thinoda-specific persistent rendering
+failure has **not** been excluded by the UIKit control.
+
+The retained evidence directories under `Thinoda-p2-evidence` are
+`p2-duo-initial-root`, `p2-duo-initial-long`,
+`p2-duo-uikit-long`, and `p2-duo-initial-long-v2`; each has a session log,
+capture metadata, and the captures obtained before exit. Pixel summaries
+for the completed Thinoda and UIKit traces are retained with the session
+artifacts. Stage names such as `start-8s` describe the intended schedule;
+use `results.json`'s elapsed seconds, not the filename, for actual timing.
+The control's compilation emitted one diagnostic for the deprecated UIKit
+`coordinateSpace` accessor; it was an isolated diagnostic executable, not
+a production dependency or an all-clean build claim.
+
+Future first-resize QA must use bounded readiness checks for both expected
+geometry **and rendered application content**, preserving intermediate blank
+frames and reporting latency/timeouts. A PID, an egui viewport log, or PNG
+dimensions alone is not a render pass. No fixed latency guarantee, physical
+fold/hinge behavior, first-frame acceptance, or P4c per-scene rendering is
+established here. The real Thinoda binary was restored, its SHA-256 remained
+`7bb6967c52c70fea9d94c16b1f57fa6a0bb8542b76783314a29b950178c2310c`,
+and the owned simulator was shut down.
+
+### Follow-up critique and handoff boundary
+
+The controls replace speculative coordinate and filesystem explanations
+with narrower boundaries, but they do not repair the upstream keyboard or
+accessibility paths, accept the 27.2 provider, or make the first resize green.
+In particular, a native control reproducing one symptom cannot exonerate
+every application path, and a passing 26.5 import cannot substitute for the
+27.2 failure. No ineffective picker workaround was retained, and no
+per-command input hack or global accessibility hook was introduced.
+
+The only new application-tree file change in this follow-up is the active
+Save-through-menu XCTest; production Rust and dependency pins are unchanged.
+All 19 candidate native build-input files, including that test, were
+hash-compared with the Mac sources and matched. Its retained failure is a
+deliberate acceptance blocker, not a passing regression suite. The original
+candidate's passing phone checks are not rerun or relabeled as new evidence.
+Keep the integration hold until the provider, keyboard/menu, and resize
+acceptance gaps are resolved; G1 and all physical-device gates remain open.
+
+## 20. Save input and menu accessibility resolution (2026-12-03)
+
+Owner decisions applied here: extend the `AxelWol/winit` fork with UIKit
+hardware-key and modifier delivery; reshape Thinoda's menu without an
+AccessKit fork, swizzle, or command-specific hack; record the iPad 27.2
+Files failure as an Apple simulator defect; keep the Duo first-resize
+issue open at low priority. G1 remains unaccepted. Everything below is
+unsigned simulator evidence; no physical install, signing, distribution,
+or OAuth work was done.
+
+### Keyboard: UIKit presses in the winit fork
+
+`AxelWol/winit` branch `thinoda-ios-keyboard`, rev
+`93261ec47f5acfec19ba5804b25495a27c001fa9`, sits on top of `2f65e97b`.
+It handles `pressesBegan`/`pressesEnded`/`pressesCancelled` (iOS 13.4+
+`UIPress.key`) on the winit window. It maps HID usages to physical and
+logical keys, and `UIKeyModifierFlags` to `ModifiersChanged`. While a
+text field is active, presses that would produce text continue along the
+responder chain to `UIKeyInput.insertText`, so nothing is typed twice.
+Command/Control shortcuts, modifiers and non-text keys (arrows, Escape,
+function keys) are always delivered. Each delivered press also delivers
+its release, and focus loss resets held keys and modifiers. egui-winit treats iOS like macOS, so Command is
+the command modifier. The workspace `[patch.crates-io]` entry and
+`Cargo.lock` now pin that rev. The change is kept small for upstreaming.
+Its clippy check runs with `-D warnings` for `aarch64-apple-ios-sim`.
+
+### Menu: detached drill-down popups on iOS
+
+egui's `Popup::from_response` always sets the popup's accessibility
+parent to the anchor. accesskit_ios 0.2.1 makes actionable nodes leaves,
+so the rows of an open popup never reached UIKit (section 19). On iOS,
+`guarded_menu_button` now builds the popup **without an anchor widget**.
+Its rows become siblings of the Main Menu button in the AX tree, and the
+anchor keeps its own action. Nested submenus can't hang off their row,
+so inside this popup submenus render as **drill-down rows**: tapping
+`File` replaces the list with File's commands under a `Back` row and a
+heading. The popup closes on an outside click, on Escape, or when a
+command calls `ui.close()`. Desktop and web keep egui's ordinary nested
+menus.
+One trade-off is accepted: without an anchor widget, egui can't move
+arrow-key focus from the anchor into the popup. Arrow navigation inside
+the open popup still works. The kittest
+`detached_menus_keep_items_outside_the_anchor_accessibility_subtree`
+forces the iOS mode on the desktop harness. It checks that no File-row
+ancestor is the anchor, and it covers drill into File, Back and Escape.
+
+### Acceptance evidence: save, relaunch and reopen
+
+The XCTests are `testP2LocalSaveThroughMenu` (Main Menu > File > Save)
+and `testP2LocalSaveWithCommandS` (`typeKey:"s"` with Command). Each one:
+
+1. creates a map;
+2. requires the tab's dirty marker `• `;
+3. saves;
+4. waits for the marker to clear;
+5. terminates and relaunches the app;
+6. requires that the tab is gone;
+7. reopens the document via **File > Open Recent**, which needs a clean
+   tab.
+
+Both XCTests passed on the iPhone 26.5 and iPad 26.5 simulators. The host
+checked the app container's Documents. `P2 local save.thinoda` (702
+bytes, SHA-256 `960cdef9…c7493ed9`) and `P2 command save.thinoda` (703
+bytes, `e0a2ee5b…7c4535fa`) each contain `manifest.json` and
+`content.json`, and each content file includes its map title. The
+existing `testSoftwareKeyboardReturnAndSnapshotRecovery` still passes on
+the phone. These runs show that a simulated hardware keyboard reaches the
+bridge. They do not accept physical keyboards, Smart Keyboard/Magic
+Keyboard layouts, IME composition, or VoiceOver user testing on a device.
+
+### Reclassifications
+
+- **iPad 27.2 Files import:** classified as an Apple simulator defect,
+  based on the plain-UIKit control in section 19. Simulator investigation
+  has stopped. Recheck on the real iPad once development signing works.
+  26.5 copy-in stays the simulator coverage.
+- **Duo first resize:** still open at low priority, with no new
+  evidence. P4c stays the lowest priority.
