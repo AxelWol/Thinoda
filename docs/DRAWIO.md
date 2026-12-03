@@ -1,4 +1,4 @@
-_Last updated: 2026-11-25 11:13:17 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-01 10:35:41 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # draw.io (diagrams.net) native integration: research, gap analysis, concept and plan
 

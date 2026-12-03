@@ -1,3 +1,5 @@
+_Last updated: 2026-12-01 20:51:42 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+
 # Issue #183 P1a feasibility spike
 
 Status: **accepted with explicit cuts.** This report records the P1a probes and

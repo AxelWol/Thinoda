@@ -1,3 +1,5 @@
+_Last updated: 2026-12-02 08:15:43 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+
 # Smart Objects (#184) and data-bound Timeline (#185): contract and plan
 
 Status: **implementation complete.** SO1–SO6 and TL1–TL5 are implemented and

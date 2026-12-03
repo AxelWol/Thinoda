@@ -1,3 +1,5 @@
+_Last updated: 2026-12-03 13:53:37 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+
 # Local Mac: build and run the iOS P1 spike
 
 This is the unsigned `Thinoda P1` simulator app, not an App Store or

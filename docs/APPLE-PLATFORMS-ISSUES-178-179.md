@@ -1,4 +1,4 @@
-_Last updated: 2026-12-01 13:40:01 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-03 13:53:37 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # Apple platforms feasibility contract — issues #178 (iOS) and #179 (iPadOS)
 

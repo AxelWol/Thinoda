@@ -1,3 +1,5 @@
+_Last updated: 2026-12-01 10:30:52 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+
 # Markup for map and board text — concept, plan and QA contract (issue #183)
 
 Status: **concept and plan only (branch state).** Nothing described as "target",

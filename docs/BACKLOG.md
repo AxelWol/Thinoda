@@ -1,4 +1,4 @@
-_Last updated: 2026-11-21 14:21:08 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-01 11:40:36 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # Thinoda backlog
 
