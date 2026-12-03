@@ -3,6 +3,10 @@
 
 #[cfg(any(target_os = "ios", all(test, not(target_arch = "wasm32"))))]
 mod input;
+#[cfg(target_os = "ios")]
+mod platform;
+#[cfg(all(target_os = "ios", target_abi = "sim", debug_assertions))]
+mod probe;
 mod safe_area;
 
 #[cfg(target_os = "ios")]
@@ -26,6 +30,7 @@ pub extern "C" fn start_thinoda_ios() -> i32 {
 
 #[cfg(target_os = "ios")]
 fn run() -> anyhow::Result<()> {
+    thinoda_app::ios_bridge::install(Box::new(platform::Host)).map_err(anyhow::Error::msg)?;
     let paths = thinoda_platform::Paths::new()?;
     let startup = thinoda_app::start_services(paths, None);
     let options = eframe::NativeOptions {

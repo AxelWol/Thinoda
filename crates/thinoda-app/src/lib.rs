@@ -31,6 +31,8 @@ mod images;
 #[cfg(test)]
 mod ink_host_tests;
 mod ink_ui;
+#[cfg(any(target_os = "ios", test))]
+pub mod ios_bridge;
 mod keymap_editor;
 pub mod keymaps;
 mod labels;

@@ -20,6 +20,8 @@ use crate::{
     sheet_clipboard::{PreparedSheet, SheetWrite},
 };
 
+#[cfg(any(target_os = "ios", test))]
+mod ios;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 mod native;
 #[cfg(target_arch = "wasm32")]
@@ -84,7 +86,6 @@ impl DocumentGuard {
     }
 }
 
-#[cfg_attr(target_os = "ios", allow(dead_code))]
 pub(crate) struct PreparedCopy {
     pub(crate) text: String,
     pub(crate) html: String,
@@ -98,7 +99,6 @@ pub(crate) struct Snapshot {
     html: Option<String>,
 }
 
-#[cfg(any(not(target_os = "ios"), test))]
 fn verify_cut_snapshot(prepared: &PreparedCopy, snapshot: &Snapshot) -> Result<(), String> {
     if snapshot.text.len() > MAX_BOARD_CLIPBOARD_BYTES {
         return Err("clipboard text exceeds the size limit".into());
@@ -181,10 +181,11 @@ impl ClipboardBridge {
         #[cfg(target_os = "ios")]
         {
             let _ = ctx;
+            let result = crate::ios_bridge::with_host(|host| ios::write(host, &prepared));
             Some(Completion::Write {
                 generation,
                 prepared,
-                result: Err("native clipboard is not available on iOS yet".into()),
+                result,
             })
         }
         #[cfg(target_arch = "wasm32")]
@@ -204,8 +205,7 @@ impl ClipboardBridge {
         #[cfg(target_os = "ios")]
         {
             let _ = ctx;
-            let _ = text;
-            Err("native clipboard is not available on iOS yet".into())
+            crate::ios_bridge::with_host(|host| host.write_pasteboard(&text, None))
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -231,11 +231,14 @@ impl ClipboardBridge {
         #[cfg(target_os = "ios")]
         {
             let _ = ctx;
-            let _ = prepared;
-            Some(Completion::SheetWrite {
-                generation,
-                result: Err("sheet clipboard is not available on iOS yet".into()),
-            })
+            let result = crate::ios_bridge::with_host(|host| {
+                host.write_pasteboard(&prepared.text, None)?;
+                Ok(SheetWrite::TextOnly(match prepared.svg {
+                    Ok(_) => "SVG clipboard data is not supported on iOS".into(),
+                    Err(error) => error,
+                }))
+            });
+            Some(Completion::SheetWrite { generation, result })
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -262,10 +265,11 @@ impl ClipboardBridge {
         #[cfg(target_os = "ios")]
         {
             let _ = ctx;
+            let result = crate::ios_bridge::with_host(ios::read);
             Some(Completion::Read {
                 guard,
                 fallback,
-                result: Err("native clipboard is not available on iOS yet".into()),
+                result,
             })
         }
         #[cfg(target_arch = "wasm32")]

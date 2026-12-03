@@ -3327,6 +3327,7 @@ impl ThinodaApp {
                 }
                 files::Purpose::Attachment(request) => {
                     self.complete_attachment_pick(request, &picked.paths);
+                    #[cfg(target_arch = "wasm32")]
                     for path in &picked.paths {
                         let _ = thinoda_platform::fs::remove_file(path);
                     }
@@ -3337,6 +3338,7 @@ impl ThinodaApp {
                     } else if let Some(path) = picked.paths.first() {
                         self.finish_image(request, path);
                     }
+                    #[cfg(target_arch = "wasm32")]
                     for path in &picked.paths {
                         let _ = thinoda_platform::fs::remove_file(path);
                     }
