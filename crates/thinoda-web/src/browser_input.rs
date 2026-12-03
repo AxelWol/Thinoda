@@ -13,6 +13,8 @@ use web_sys::{
     Document, Event, EventTarget, HtmlCanvasElement, MouseEvent, PointerEvent, TouchEvent,
 };
 
+use crate::web_safe_area;
+
 pub(crate) struct WebApp {
     app: ThinodaApp,
     pen: Option<PenBridge>,
@@ -41,6 +43,9 @@ impl WebApp {
 
 impl eframe::App for WebApp {
     fn raw_input_hook(&mut self, ctx: &Context, input: &mut egui::RawInput) {
+        if let Some(insets) = web_safe_area::browser_insets() {
+            input.safe_area_insets = Some(web_safe_area::egui_insets(insets, ctx.zoom_factor()));
+        }
         eframe::App::raw_input_hook(&mut self.app, ctx, input);
         if let Some(touch) = &mut self.touch {
             touch.prepare_frame(ctx, input);
@@ -51,7 +56,7 @@ impl eframe::App for WebApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        eframe::App::ui(&mut self.app, ui, frame);
+        web_safe_area::show_safe_content(ui, |ui| self.app.ui(ui, frame));
     }
 
     fn on_exit(&mut self) {

@@ -20,7 +20,9 @@ use crate::{
     sheet_clipboard::{PreparedSheet, SheetWrite},
 };
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(target_os = "ios", test))]
+mod ios;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 mod native;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -35,6 +37,7 @@ pub(crate) fn install_web_event_capture() {
 const BOARD_ATTRIBUTE: &str = "data-thinoda-board-v1";
 const TOPIC_ATTRIBUTE: &str = "data-thinoda-topic-v1";
 const TOPIC_PAYLOAD_ATTRIBUTE: &str = "data-thinoda-topic-v2";
+const SMART_TABLE_ATTRIBUTE: &str = "data-thinoda-smart-table-v1";
 // Hex encoding takes two bytes per board byte; HTML escaping of visible text
 // takes at most five bytes per text byte. Leave room for the wrapper.
 const MAX_HTML_BYTES: usize = 7 * MAX_BOARD_CLIPBOARD_BYTES + 1024;
@@ -47,6 +50,8 @@ pub(crate) enum RichClipboard {
     Board(String),
     /// Validated again by the core topic clipboard decoder when pasted.
     Topic(String),
+    /// A spreadsheet-style table, encoded as readable TSV.
+    SmartTable(String),
     /// An older session-only token whose rich data is no longer available.
     TopicToken(String),
 }
@@ -143,7 +148,7 @@ pub(crate) struct ClipboardBridge {
     generation: u64,
     #[cfg(target_os = "windows")]
     pending_sheet: Option<(u64, PreparedSheet)>,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     transport: native::Transport,
     #[cfg(target_arch = "wasm32")]
     transport: web::Transport,
@@ -163,10 +168,20 @@ impl ClipboardBridge {
 
     fn write(&mut self, ctx: &egui::Context, prepared: PreparedCopy) -> Option<Completion> {
         let generation = self.next_generation();
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         {
             let _ = ctx;
             let result = self.transport.write(&prepared);
+            Some(Completion::Write {
+                generation,
+                prepared,
+                result,
+            })
+        }
+        #[cfg(target_os = "ios")]
+        {
+            let _ = ctx;
+            let result = crate::ios_bridge::with_host(|host| ios::write(host, &prepared));
             Some(Completion::Write {
                 generation,
                 prepared,
@@ -182,10 +197,15 @@ impl ClipboardBridge {
     /// Writes plain text, cancelling any pending cut from an earlier write.
     fn write_text(&mut self, ctx: &egui::Context, text: String) -> Result<(), String> {
         self.next_generation();
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         {
             let _ = ctx;
             self.transport.write_text(&text)
+        }
+        #[cfg(target_os = "ios")]
+        {
+            let _ = ctx;
+            crate::ios_bridge::with_host(|host| host.write_pasteboard(&text, None))
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -202,10 +222,22 @@ impl ClipboardBridge {
             let _ = ctx;
             return None;
         }
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         {
             let _ = ctx;
             let result = self.transport.write_sheet(&prepared, None);
+            Some(Completion::SheetWrite { generation, result })
+        }
+        #[cfg(target_os = "ios")]
+        {
+            let _ = ctx;
+            let result = crate::ios_bridge::with_host(|host| {
+                host.write_pasteboard(&prepared.text, None)?;
+                Ok(SheetWrite::TextOnly(match prepared.svg {
+                    Ok(_) => "SVG clipboard data is not supported on iOS".into(),
+                    Err(error) => error,
+                }))
+            });
             Some(Completion::SheetWrite { generation, result })
         }
         #[cfg(target_arch = "wasm32")]
@@ -220,10 +252,20 @@ impl ClipboardBridge {
         guard: DocumentGuard,
         fallback: Option<String>,
     ) -> Option<Completion> {
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         {
             let _ = ctx;
             let result = self.transport.read(fallback.as_deref());
+            Some(Completion::Read {
+                guard,
+                fallback,
+                result,
+            })
+        }
+        #[cfg(target_os = "ios")]
+        {
+            let _ = ctx;
+            let result = crate::ios_bridge::with_host(ios::read);
             Some(Completion::Read {
                 guard,
                 fallback,
@@ -247,7 +289,7 @@ impl ClipboardBridge {
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     pub(crate) fn headless() -> Self {
         Self {
             transport: native::Transport::headless(),
@@ -255,7 +297,12 @@ impl ClipboardBridge {
         }
     }
 
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg(target_os = "ios")]
+    pub(crate) fn headless() -> Self {
+        Self::default()
+    }
+
+    #[cfg(all(test, not(any(target_arch = "wasm32", target_os = "ios"))))]
     fn with_fake(fake: std::rc::Rc<std::cell::RefCell<native::FakeClipboard>>) -> Self {
         Self {
             transport: native::Transport::with_fake(fake),
@@ -295,7 +342,16 @@ pub(crate) fn prepare_copy(doc: &mut OpenDoc, cut: bool) -> Result<Option<Prepar
             .ok_or("copy did not produce clipboard content")?;
         RichClipboard::Topic(clipboard::encode_topic_payload(payload)?)
     };
-    let html = make_html(&text, &rich)?;
+    let mut html = make_html(&text, &rich)?;
+    // Other applications get an inert HTML/MathML projection of markup
+    // labels after the Thinoda marker; omitted when it would exceed the
+    // bound that our own paste path accepts.
+    if let Some(markup) = doc.view.board_clipboard().and_then(|b| b.markup_html()) {
+        let section = format!("<div data-thinoda-markup-projection=\"1\">{markup}</div>");
+        if html.len() + section.len() <= MAX_HTML_BYTES {
+            html.push_str(&section);
+        }
+    }
     Ok(Some(PreparedCopy {
         text,
         html,
@@ -353,6 +409,10 @@ pub(crate) fn paste(
                 doc.view.invalidate_clipboard();
             }
             result.map_err(localize_error)
+        }
+        Some(RichClipboard::SmartTable(table)) => {
+            apply_action(&mut doc.doc, &mut doc.view, Action::Paste(Some(table)))
+                .map_err(localize_error)
         }
         Some(RichClipboard::TopicToken(_)) | None => {
             apply_action(&mut doc.doc, &mut doc.view, Action::Paste(Some(text)))
@@ -645,6 +705,45 @@ impl crate::app::ThinodaApp {
         }
     }
 
+    /// Copies a selected Smart Object range as TSV plus a spreadsheet-readable
+    /// HTML table through the native/browser clipboard transport.
+    pub(crate) fn copy_smart_table(
+        &mut self,
+        ctx: &egui::Context,
+        text: String,
+        rows: &[Vec<String>],
+    ) {
+        let rich = RichClipboard::SmartTable(text.clone());
+        let html = match make_table_html(&text, rows) {
+            Ok(html) if read_html(&html).ok().flatten() == Some(rich.clone()) => html,
+            Ok(_) => {
+                self.toasts.error(crate::i18n::t("Could not copy"));
+                return;
+            }
+            Err(error) => {
+                self.toasts.error(format!(
+                    "{}: {}",
+                    crate::i18n::t("Could not copy"),
+                    crate::i18n::localize_model_error(&error)
+                ));
+                return;
+            }
+        };
+        for doc in &mut self.docs {
+            doc.view.invalidate_clipboard();
+        }
+        let prepared = PreparedCopy {
+            text,
+            html,
+            rich,
+            cut: None,
+            started: Instant::now(),
+        };
+        if let Some(completion) = self.clipboard_bridge.write(ctx, prepared) {
+            self.finish_clipboard(ctx, completion, false);
+        }
+    }
+
     /// Unified entry point for menu, configured shortcut and canvas events.
     pub(crate) fn clipboard_action(&mut self, ctx: &egui::Context, action: Action) {
         match action {
@@ -843,6 +942,9 @@ impl crate::app::ThinodaApp {
                 for doc in &mut self.docs {
                     doc.view.invalidate_clipboard();
                 }
+                if crate::board_smart_data::paste_clipboard(ctx, &snapshot.text, rich.as_ref()) {
+                    return;
+                }
                 let legacy_topic = matches!(&rich, Some(RichClipboard::TopicToken(_)));
                 let Some(doc) = self.docs.get_mut(self.active) else {
                     return;
@@ -950,6 +1052,7 @@ pub(crate) fn make_html(text: &str, rich: &RichClipboard) -> Result<String, Stri
     let (attribute, payload) = match rich {
         RichClipboard::Board(value) => (BOARD_ATTRIBUTE, value),
         RichClipboard::Topic(value) => (TOPIC_PAYLOAD_ATTRIBUTE, value),
+        RichClipboard::SmartTable(value) => (SMART_TABLE_ATTRIBUTE, value),
         RichClipboard::TopicToken(value) => (TOPIC_ATTRIBUTE, value),
     };
     if text.len() > MAX_BOARD_CLIPBOARD_BYTES || payload.len() > MAX_BOARD_CLIPBOARD_BYTES {
@@ -978,46 +1081,92 @@ pub(crate) fn make_html(text: &str, rich: &RichClipboard) -> Result<String, Stri
     Ok(html)
 }
 
-/// Reads only a real HTML clipboard representation. An unrelated HTML fragment
-/// has no rich data; malformed Thinoda markers are errors, never cache hits.
+/// Builds spreadsheet-compatible HTML while keeping the exact TSV in a
+/// bounded marker for lossless paste back into Thinoda.
+pub(crate) fn make_table_html(text: &str, rows: &[Vec<String>]) -> Result<String, String> {
+    if text.len() > MAX_BOARD_CLIPBOARD_BYTES {
+        return Err("clipboard content exceeds the size limit".into());
+    }
+    let mut html = String::new();
+    html.push_str("<table ");
+    html.push_str(SMART_TABLE_ATTRIBUTE);
+    html.push_str("=\"");
+    for byte in text.bytes() {
+        html.push(char::from(HEX[usize::from(byte >> 4)]));
+        html.push(char::from(HEX[usize::from(byte & 0x0f)]));
+    }
+    html.push_str("\"><tbody>");
+    for row in rows {
+        html.push_str("<tr>");
+        for cell in row {
+            html.push_str("<td>");
+            for character in cell.chars() {
+                match character {
+                    '\n' => html.push_str("<br>"),
+                    '\r' => html.push_str("&#13;"),
+                    '\t' => html.push_str("&#9;"),
+                    '&' => html.push_str("&amp;"),
+                    '<' => html.push_str("&lt;"),
+                    '>' => html.push_str("&gt;"),
+                    _ => html.push(character),
+                }
+            }
+            html.push_str("</td>");
+        }
+        html.push_str("</tr>");
+    }
+    html.push_str("</tbody></table>");
+    if html.len() > MAX_HTML_BYTES {
+        return Err("clipboard HTML exceeds the size limit".into());
+    }
+    Ok(html)
+}
+
+/// Reads Thinoda payloads and spreadsheet HTML tables from the HTML clipboard
+/// representation. An unrelated fragment has no rich data.
 pub(crate) fn read_html(html: &str) -> Result<Option<RichClipboard>, String> {
     if html.len() > MAX_HTML_BYTES {
         return Err("clipboard HTML exceeds the size limit".into());
     }
     let bytes = html.as_bytes();
-    let mut cursor = 0;
     let mut found = None;
-    while cursor + 4 <= bytes.len() {
-        let Some(relative) = bytes[cursor..]
-            .windows(4)
-            .position(|window| window.eq_ignore_ascii_case(b"<pre"))
-        else {
-            break;
-        };
-        let start = cursor + relative + 4;
-        if bytes
-            .get(start)
-            .is_some_and(|byte| !byte.is_ascii_whitespace() && *byte != b'>')
-        {
-            cursor = start;
-            continue;
-        }
-        let Some(end) = tag_end(&bytes[start..]) else {
-            if marker_in_tag(&html[start..])?.is_some() {
-                return Err("invalid Thinoda clipboard markup".into());
+    for opening in [b"<pre".as_slice(), b"<table".as_slice()] {
+        let mut cursor = 0;
+        while cursor + opening.len() <= bytes.len() {
+            let Some(relative) = bytes[cursor..]
+                .windows(opening.len())
+                .position(|window| window.eq_ignore_ascii_case(opening))
+            else {
+                break;
+            };
+            let start = cursor + relative + opening.len();
+            if bytes
+                .get(start)
+                .is_some_and(|byte| !byte.is_ascii_whitespace() && *byte != b'>')
+            {
+                cursor = start;
+                continue;
             }
-            break;
-        };
-        let end = start + end;
-        let tag = &html[start..end];
-        if let Some(marker) = marker_in_tag(tag)?
-            && found.replace(marker).is_some()
-        {
-            return Err("clipboard HTML contains multiple Thinoda markers".into());
+            let Some(end) = tag_end(&bytes[start..]) else {
+                if marker_in_tag(&html[start..])?.is_some() {
+                    return Err("invalid Thinoda clipboard markup".into());
+                }
+                break;
+            };
+            let end = start + end;
+            let tag = &html[start..end];
+            if let Some(marker) = marker_in_tag(tag)?
+                && found.replace(marker).is_some()
+            {
+                return Err("clipboard HTML contains multiple Thinoda markers".into());
+            }
+            cursor = end + 1;
         }
-        cursor = end + 1;
     }
-    Ok(found)
+    if found.is_some() {
+        return Ok(found);
+    }
+    html_table_to_tsv(html).map(|table| table.map(RichClipboard::SmartTable))
 }
 
 fn tag_end(bytes: &[u8]) -> Option<usize> {
@@ -1057,19 +1206,25 @@ fn marker_in_tag(tag: &str) -> Result<Option<RichClipboard>, String> {
         let name = &tag[start..cursor];
         let is_board = name.eq_ignore_ascii_case(BOARD_ATTRIBUTE);
         let is_topic = name.eq_ignore_ascii_case(TOPIC_PAYLOAD_ATTRIBUTE);
+        let is_smart_table = name.eq_ignore_ascii_case(SMART_TABLE_ATTRIBUTE);
         let is_topic_token = name.eq_ignore_ascii_case(TOPIC_ATTRIBUTE);
         if !is_board
             && !is_topic
+            && !is_smart_table
             && !is_topic_token
-            && ["data-thinoda-board-v", "data-thinoda-topic-v"]
-                .iter()
-                .any(|prefix| {
-                    name.get(..prefix.len())
-                        .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
-                        && name.get(prefix.len()..).is_some_and(|version| {
-                            !version.is_empty() && version.bytes().all(|byte| byte.is_ascii_digit())
-                        })
-                })
+            && [
+                "data-thinoda-board-v",
+                "data-thinoda-topic-v",
+                "data-thinoda-smart-table-v",
+            ]
+            .iter()
+            .any(|prefix| {
+                name.get(..prefix.len())
+                    .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+                    && name.get(prefix.len()..).is_some_and(|version| {
+                        !version.is_empty() && version.bytes().all(|byte| byte.is_ascii_digit())
+                    })
+            })
         {
             return Err("unsupported Thinoda clipboard marker".into());
         }
@@ -1085,7 +1240,12 @@ fn marker_in_tag(tag: &str) -> Result<Option<RichClipboard>, String> {
                 cursor += 1;
                 let start = cursor;
                 let Some(length) = bytes[start..].iter().position(|byte| *byte == quote) else {
-                    return if is_board || is_topic || is_topic_token || result.is_some() {
+                    return if is_board
+                        || is_topic
+                        || is_smart_table
+                        || is_topic_token
+                        || result.is_some()
+                    {
                         Err("invalid clipboard HTML attribute".into())
                     } else {
                         Ok(None)
@@ -1106,7 +1266,7 @@ fn marker_in_tag(tag: &str) -> Result<Option<RichClipboard>, String> {
         } else {
             None
         };
-        if !is_board && !is_topic && !is_topic_token {
+        if !is_board && !is_topic && !is_smart_table && !is_topic_token {
             continue;
         }
         let decoded = decode_hex(value.ok_or("invalid Thinoda clipboard marker")?)?;
@@ -1114,6 +1274,8 @@ fn marker_in_tag(tag: &str) -> Result<Option<RichClipboard>, String> {
             RichClipboard::Board(decoded)
         } else if is_topic {
             RichClipboard::Topic(decoded)
+        } else if is_smart_table {
+            RichClipboard::SmartTable(decoded)
         } else {
             RichClipboard::TopicToken(decoded)
         };
@@ -1122,6 +1284,159 @@ fn marker_in_tag(tag: &str) -> Result<Option<RichClipboard>, String> {
         }
     }
     Ok(result)
+}
+
+fn html_table_to_tsv(html: &str) -> Result<Option<String>, String> {
+    let bytes = html.as_bytes();
+    let mut cursor = 0;
+    let mut in_table = false;
+    let mut in_row = false;
+    let mut in_cell = false;
+    let mut cell = String::new();
+    let mut row = Vec::new();
+    let mut rows = Vec::new();
+
+    while cursor < bytes.len() {
+        if bytes[cursor] == b'<' {
+            let Some(length) = tag_end(&bytes[cursor + 1..]) else {
+                break;
+            };
+            let end = cursor + 1 + length;
+            let tag = html[cursor + 1..end].trim();
+            let (closing, name) = tag
+                .strip_prefix('/')
+                .map_or((false, tag), |name| (true, name));
+            let name = name
+                .split(|character: char| character.is_ascii_whitespace() || character == '/')
+                .next()
+                .unwrap_or_default();
+
+            if name.eq_ignore_ascii_case("table") {
+                if closing && in_table {
+                    if in_cell {
+                        row.push(std::mem::take(&mut cell));
+                    }
+                    if in_row {
+                        rows.push(std::mem::take(&mut row));
+                    }
+                    break;
+                }
+                if !closing && !in_table {
+                    in_table = true;
+                }
+            } else if in_table && name.eq_ignore_ascii_case("tr") {
+                if closing {
+                    if in_cell {
+                        row.push(std::mem::take(&mut cell));
+                        in_cell = false;
+                    }
+                    if in_row {
+                        rows.push(std::mem::take(&mut row));
+                        in_row = false;
+                    }
+                } else {
+                    if in_row {
+                        rows.push(std::mem::take(&mut row));
+                    }
+                    in_row = true;
+                }
+            } else if in_table
+                && (name.eq_ignore_ascii_case("td") || name.eq_ignore_ascii_case("th"))
+            {
+                if closing {
+                    if in_cell {
+                        row.push(std::mem::take(&mut cell));
+                        in_cell = false;
+                    }
+                } else {
+                    if in_cell {
+                        row.push(std::mem::take(&mut cell));
+                    }
+                    in_cell = true;
+                }
+            } else if in_cell && !closing && name.eq_ignore_ascii_case("br") {
+                cell.push('\n');
+            }
+            cursor = end + 1;
+        } else {
+            let end = html[cursor..]
+                .find('<')
+                .map_or(html.len(), |offset| cursor + offset);
+            if in_cell {
+                cell.push_str(&decode_html_entities(&html[cursor..end]));
+            }
+            cursor = end;
+        }
+    }
+
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let tsv = rows
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|cell| encode_tsv_cell(cell))
+                .collect::<Vec<_>>()
+                .join("\t")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    if tsv.len() > MAX_BOARD_CLIPBOARD_BYTES {
+        return Err("clipboard table exceeds the size limit".into());
+    }
+    Ok(Some(tsv))
+}
+
+fn encode_tsv_cell(cell: &str) -> String {
+    if cell
+        .chars()
+        .any(|character| matches!(character, '\t' | '\n' | '\r' | '"'))
+    {
+        format!("\"{}\"", cell.replace('"', "\"\""))
+    } else {
+        cell.to_owned()
+    }
+}
+
+fn decode_html_entities(text: &str) -> String {
+    let mut output = String::with_capacity(text.len());
+    let mut cursor = 0;
+    while let Some(relative) = text[cursor..].find('&') {
+        let start = cursor + relative;
+        output.push_str(&text[cursor..start]);
+        let entity_start = start + 1;
+        let Some(relative_end) = text[entity_start..].find(';') else {
+            output.push('&');
+            cursor = entity_start;
+            continue;
+        };
+        let end = entity_start + relative_end;
+        let entity = &text[entity_start..end];
+        let decoded = match entity {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" | "#39" => Some('\''),
+            "nbsp" => Some(' '),
+            value if value.starts_with("#x") || value.starts_with("#X") => {
+                u32::from_str_radix(&value[2..], 16)
+                    .ok()
+                    .and_then(char::from_u32)
+            }
+            value if value.starts_with('#') => value[1..].parse().ok().and_then(char::from_u32),
+            _ => None,
+        };
+        if let Some(character) = decoded {
+            output.push(character);
+        } else {
+            output.push_str(&text[start..=end]);
+        }
+        cursor = end + 1;
+    }
+    output.push_str(&text[cursor..]);
+    output
 }
 
 fn decode_hex(value: &str) -> Result<String, String> {
@@ -1175,6 +1490,69 @@ mod tests {
         assert!(html.contains("&lt;not a tag&gt; &amp; café\nnext"));
         assert!(!html.contains("<not a tag>"));
         assert_eq!(read_html(&html).unwrap(), Some(rich));
+    }
+
+    #[test]
+    fn markup_projection_section_keeps_the_rich_marker_readable() {
+        let rich = RichClipboard::Board("THINODA-BOARD-CLIPBOARD-47\n{}".into());
+        let mut html = make_html("Bold", &rich).unwrap();
+        let markup = thinoda_core::markup::parse(
+            "**&lt;pre x** <script> $a+b$",
+            thinoda_core::MarkupProfile::Label,
+        )
+        .html_projection();
+        assert!(!markup.contains("<script") && !markup.contains("<pre"));
+        html.push_str(&format!(
+            "<div data-thinoda-markup-projection=\"1\"><p>{markup}</p></div>"
+        ));
+        assert_eq!(read_html(&html).unwrap(), Some(rich));
+    }
+
+    #[test]
+    fn spreadsheet_html_tables_copy_and_paste_as_safe_tsv() {
+        let rows = vec![
+            vec!["A & B".into(), "Column".into()],
+            vec!["<script>".into(), "two\nlines".into()],
+        ];
+        let text = "A & B\tColumn\n<script>\t\"two\nlines\"";
+        let html = make_table_html(text, &rows).unwrap();
+        assert!(html.contains("<table "));
+        assert!(html.contains("&lt;script&gt;"));
+        assert!(html.contains("two<br>lines"));
+        assert!(!html.contains("<script>"));
+        assert_eq!(
+            read_html(&html).unwrap(),
+            Some(RichClipboard::SmartTable(text.into()))
+        );
+
+        assert_eq!(
+            read_html(
+                "<table><tr><th>A &amp; B</th><th>Column</th></tr><tr><td>&lt;script&gt;</td><td>two<br>lines</td></tr></table>"
+            )
+            .unwrap(),
+            Some(RichClipboard::SmartTable(
+                "A & B\tColumn\n<script>\t\"two\nlines\"".into()
+            ))
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn smart_table_copy_writes_tsv_and_html_together() {
+        let (mut app, clipboard) = app_with_fake_clipboard();
+        let ctx = egui::Context::default();
+        let rows = vec![
+            vec!["Name".into(), "Value".into()],
+            vec!["x".into(), "2".into()],
+        ];
+        let text = "Name\tValue\nx\t2";
+        app.copy_smart_table(&ctx, text.into(), &rows);
+        let clipboard = clipboard.borrow();
+        assert_eq!(clipboard.text, text);
+        assert_eq!(
+            read_html(clipboard.html.as_deref().unwrap()).unwrap(),
+            Some(RichClipboard::SmartTable(text.into()))
+        );
     }
 
     #[test]

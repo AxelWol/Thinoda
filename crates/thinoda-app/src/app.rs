@@ -71,6 +71,7 @@ pub enum Cmd {
     Canvas(Action),
     BoardTool(BoardTool),
     BoardAction(BoardAction),
+    EditSmartData,
     BoardRoot(SheetRootMode),
     BoardGrid(GridKind),
     BoardSnap,
@@ -781,6 +782,8 @@ impl ThinodaApp {
     /// Opens a path synchronously. UI event producers should dispatch `Cmd::OpenPath`
     /// through `exec` so pending card input is ordered before the open.
     pub fn open_path(&mut self, path: &Path) {
+        #[cfg(target_os = "ios")]
+        let path = &crate::ios_bridge::files::prepare_open(path);
         if self.activate_open_path(path) {
             return;
         }
@@ -1049,6 +1052,17 @@ impl ThinodaApp {
             Cmd::Canvas(action) => self.canvas_action(ctx, action),
             Cmd::BoardTool(tool) => self.select_board_tool(ctx, tool),
             Cmd::BoardAction(action) => self.run_board_action(action),
+            Cmd::EditSmartData => {
+                let result = self
+                    .doc()
+                    .zip(self.selected_smart_object())
+                    .filter(|(doc, id)| !crate::board_smart_data::is_locked(doc.doc.sheet(), *id))
+                    .ok_or_else(|| t("Not possible here").to_owned())
+                    .and_then(|(doc, id)| crate::board_smart_data::open(ctx, doc, id));
+                if let Err(error) = result {
+                    self.toasts.warning(error);
+                }
+            }
             Cmd::BoardRoot(mode) => self.set_board_root(mode),
             Cmd::BoardGrid(grid) => self.set_board_grid(grid),
             Cmd::BoardSnap => self.toggle_board_snap(),
@@ -2003,12 +2017,24 @@ impl ThinodaApp {
                     && self.ai.review.is_none()
                     && !self.ai.chat.is_busy()
                     && !self.pitch.ai_busy()
-                    && (!action.needs_topic()
-                        || self.doc().is_some_and(|doc| {
+                    && match action {
+                        crate::ai::AiCommand::GenerateMap => true,
+                        crate::ai::AiCommand::GenerateDiagram => self.doc().is_some(),
+                        crate::ai::AiCommand::Explain | crate::ai::AiCommand::Summarize => {
+                            self.doc().is_some()
+                        }
+                        _ => self.doc().is_some_and(|doc| {
                             doc.view
                                 .primary()
                                 .is_some_and(|id| doc.doc.sheet().contains(id))
-                        }))
+                                || {
+                                    let selected = crate::ai::board_selected(doc);
+                                    !selected.objects.is_empty()
+                                        || selected.relationship.is_some()
+                                        || selected.boundary.is_some()
+                                }
+                        }),
+                    }
             }
             Cmd::EditFimNode | Cmd::AddFimChild | Cmd::InsertFimBefore | Cmd::InsertFimAfter => {
                 !self.any_modal_open()
@@ -2131,6 +2157,10 @@ impl ThinodaApp {
                         .doc()
                         .is_some_and(|doc| !doc.doc.sheet().canvas.objects_with_tag(tag).is_empty())
             }
+            Cmd::EditSmartData => self
+                .doc()
+                .zip(self.selected_smart_object())
+                .is_some_and(|(doc, id)| !crate::board_smart_data::is_locked(doc.doc.sheet(), id)),
             Cmd::BoardZoomSelection => {
                 !self.any_modal_open()
                     && self.mode == CenterMode::Map
@@ -2480,6 +2510,18 @@ impl ThinodaApp {
             (
                 Action::AlignFloating(FloatingArrangement::DistributeVertical),
                 "Distribute Vertical Centers",
+            ),
+            (
+                Action::AlignFloating(FloatingArrangement::DistributeMatrixRows),
+                "Distribute as Matrix (Rows First)",
+            ),
+            (
+                Action::AlignFloating(FloatingArrangement::DistributeMatrixColumns),
+                "Distribute as Matrix (Columns First)",
+            ),
+            (
+                Action::AlignFloating(FloatingArrangement::DistributeMatrixAuto),
+                "Distribute as Matrix (Auto)",
             ),
         ]
     }
@@ -2970,6 +3012,7 @@ impl ThinodaApp {
         allow_symbol_color_loss: bool,
         allow_note_format_loss: bool,
         allow_board_loss: bool,
+        visual: thinoda_io::VisualExportContext,
     ) {
         if let Some(doc) = self.doc()
             && let Err(error) = doc.ensure_no_pending_ink()
@@ -3002,7 +3045,6 @@ impl ThinodaApp {
             allow_symbol_color_loss,
             allow_note_format_loss,
         );
-        let visual = crate::visual_export::for_view(d.view.accent, d.view.dark);
         let res = thinoda_io::export_bytes_with_consent_and_visual_context(
             d.doc.workbook(),
             format,
@@ -3287,6 +3329,7 @@ impl ThinodaApp {
                 }
                 files::Purpose::Attachment(request) => {
                     self.complete_attachment_pick(request, &picked.paths);
+                    #[cfg(target_arch = "wasm32")]
                     for path in &picked.paths {
                         let _ = thinoda_platform::fs::remove_file(path);
                     }
@@ -3297,6 +3340,7 @@ impl ThinodaApp {
                     } else if let Some(path) = picked.paths.first() {
                         self.finish_image(request, path);
                     }
+                    #[cfg(target_arch = "wasm32")]
                     for path in &picked.paths {
                         let _ = thinoda_platform::fs::remove_file(path);
                     }
@@ -3561,6 +3605,23 @@ impl ThinodaApp {
             if let Err(error) = result {
                 log::warn!("recovery shutdown failed: {error}");
             }
+        }
+    }
+
+    /// Persists recovery snapshots before a mobile OS may terminate the backgrounded
+    /// process without `on_exit`: snapshots every document regardless of the idle
+    /// interval and writes them synchronously. The session lock stays held; the OS
+    /// releases it if the process is killed, so the next launch offers recovery.
+    pub fn persist_for_background(&mut self) {
+        let Some(recovery) = self.services.recovery.clone() else {
+            return;
+        };
+        for doc in &mut self.docs {
+            doc.snapshot(&recovery);
+        }
+        if let Err(error) = recovery.flush() {
+            log::warn!("background recovery flush failed: {error}");
+            self.update_recovery_warning(Some(&error.to_string()));
         }
     }
 
@@ -4404,6 +4465,12 @@ impl ThinodaApp {
                 "",
                 "AI",
             ),
+            (
+                Cmd::Ai(crate::ai::AiCommand::GenerateDiagram),
+                "AI: Generate Diagram…",
+                "",
+                "AI",
+            ),
             (Cmd::ToggleOutliner, "Outliner", "", "View"),
             (Cmd::ToggleZen, "Zen Mode", "", "View"),
             (Cmd::ToggleFormatPanel, "Format Panel", "", "View"),
@@ -4992,6 +5059,27 @@ mod tests {
             .edit_sheet("Edit", |sheet| sheet.set_title(sheet.root, title))
             .unwrap();
         doc.snapshot(recovery);
+    }
+
+    #[test]
+    fn background_persistence_writes_edits_before_the_recovery_interval() {
+        let (_dir, recovery, mut app) = recovery_fixture();
+        app.doc_mut()
+            .unwrap()
+            .doc
+            .edit_sheet("Edit", |sheet| sheet.set_title(sheet.root, "Backgrounded"))
+            .unwrap();
+        assert!(!app.docs[0].recovery_due(30.0));
+        let path = snapshot_path(&recovery, &app.docs[0].key);
+        assert!(!path.exists());
+
+        app.persist_for_background();
+
+        let snapshot = std::fs::read_to_string(&path).unwrap();
+        assert!(snapshot.contains("Backgrounded"));
+        assert!(!recovery.has_unflushed_snapshots());
+        assert!(app.recovery_warning.is_none());
+        recovery.finish().unwrap();
     }
 
     #[test]

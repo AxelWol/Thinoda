@@ -416,6 +416,10 @@ impl CanvasLayer {
         self.objects.iter().any(|object| object.stencil.is_some())
     }
 
+    pub fn has_smart_objects(&self) -> bool {
+        self.objects.iter().any(|object| object.smart.is_some())
+    }
+
     pub fn has_drawio_passthrough(&self) -> bool {
         self.objects.iter().any(|object| object.drawio.is_some())
             || self
@@ -448,6 +452,13 @@ impl CanvasLayer {
         self.objects
             .iter()
             .any(|object| object.label_rich_text.is_some())
+    }
+
+    /// Whether a board object label carries syntax metadata.
+    pub fn has_text_markup(&self) -> bool {
+        self.objects
+            .iter()
+            .any(|object| object.label_syntax.is_some())
     }
 
     /// Whether a connector has inline formatting on its primary label.
@@ -758,6 +769,9 @@ pub struct CanvasObject {
     /// Data-defined drawing of a shape; `kind`'s shape is the legacy fallback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stencil: Option<crate::stencil_object::StencilRef>,
+    /// Data-bound chart or timeline instance; `kind` remains the legacy fallback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smart: Option<crate::smart_object::SmartObjectRef>,
     /// Imported draw.io data without a Thinoda field, kept for round trips.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drawio: Option<std::sync::Arc<crate::drawio_passthrough::DrawioCellPassthrough>>,
@@ -773,6 +787,9 @@ pub struct CanvasObject {
     /// Inline formatting in the shape or primary connector label, indexed by Unicode scalars.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label_rich_text: Option<std::sync::Arc<crate::rich_text::InlineText>>,
+    /// Optional syntax metadata; the object label remains the single source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_syntax: Option<crate::markup::MarkupSyntax>,
 }
 
 fn is_zero(v: &f32) -> bool {
@@ -780,6 +797,12 @@ fn is_zero(v: &f32) -> bool {
 }
 
 impl CanvasObject {
+    /// Visible label text: the markup projection when `label_syntax` is valid,
+    /// the stored label otherwise. Used for accessible names.
+    pub fn display_label(&self) -> std::borrow::Cow<'_, str> {
+        crate::model::label_display_text(self.label(), self.label_syntax.as_ref())
+    }
+
     /// New object with default style in the `Above` band; the id is assigned on insertion.
     pub fn new(kind: CanvasObjectKind, rect: Rect) -> Self {
         Self {
@@ -796,11 +819,13 @@ impl CanvasObject {
             rectangle_sides: None,
             double_ellipse_margin: None,
             stencil: None,
+            smart: None,
             drawio: None,
             data: None,
             layer: None,
             label_style: None,
             label_rich_text: None,
+            label_syntax: None,
         }
     }
 
@@ -874,6 +899,19 @@ impl CanvasObject {
         Ok(())
     }
 
+    /// Visible text and equivalent inline styles of a markup primary label,
+    /// for exporters that draw styled runs. `None` for plain or rich labels.
+    pub fn markup_label_projection(&self) -> Option<(String, crate::rich_text::InlineText)> {
+        let syntax = self
+            .label_syntax
+            .as_ref()
+            .filter(|syntax| syntax.validate().is_ok())?;
+        if self.label_rich_text.is_some() {
+            return None;
+        }
+        Some(crate::markup::parse(self.label(), syntax.profile).styled_projection())
+    }
+
     /// Atomically changes a label and its explicitly supplied inline formatting.
     pub fn set_label_with_rich_text(
         &mut self,
@@ -892,6 +930,11 @@ impl CanvasObject {
         self.label_rich_text = rich
             .filter(|rich| !rich.is_empty())
             .map(std::sync::Arc::new);
+        // Rich formatting and source markup are mutually exclusive; a plain
+        // source edit keeps the opt-in syntax.
+        if self.label_rich_text.is_some() {
+            self.label_syntax = None;
+        }
         Ok(())
     }
 
@@ -2609,6 +2652,21 @@ pub fn validate_object(object: &CanvasObject) -> Result<(), String> {
         return Err(format!("canvas object {id} has an invalid rotation"));
     }
     valid_text(&object.alt_text, "alt text")?;
+    if let Some(smart) = &object.smart {
+        if object.stencil.is_some() {
+            return Err(format!(
+                "canvas object {id} cannot carry both a stencil and a Smart Object"
+            ));
+        }
+        if !matches!(object.kind, CanvasObjectKind::Shape { .. }) {
+            return Err(format!(
+                "canvas object {id} has a Smart Object but is not a shape"
+            ));
+        }
+        smart
+            .validate()
+            .map_err(|error| format!("canvas object {id}: {error}"))?;
+    }
     if let Some(drawio) = &object.drawio {
         if drawio.is_empty() {
             return Err(format!("canvas object {id} has empty draw.io data"));
@@ -2672,6 +2730,24 @@ pub fn validate_object(object: &CanvasObject) -> Result<(), String> {
         }
         rich.validate(object.label())
             .map_err(|error| format!("canvas object {id}: {error}"))?;
+        if object.label_syntax.is_some() {
+            return Err(format!(
+                "canvas object {id} cannot combine markup syntax with inline label formatting"
+            ));
+        }
+    }
+    if let Some(syntax) = &object.label_syntax {
+        syntax
+            .validate()
+            .map_err(|error| format!("canvas object {id}: {error}"))?;
+        if syntax.profile != crate::markup::MarkupProfile::Label {
+            return Err(format!(
+                "canvas object {id} label markup must use the label profile"
+            ));
+        }
+        if matches!(object.kind, CanvasObjectKind::Ink(_)) {
+            return Err(format!("canvas object {id} has markup syntax but no label"));
+        }
     }
     if let Some(rounding) = object.rounding
         && (!matches!(
@@ -3649,6 +3725,17 @@ impl Sheet {
                 stencil.set_embedded_package(std::sync::Arc::new(closure), reference);
             }
         }
+        if let Some(smart) = &mut object.smart
+            && smart.view.package_resource.is_none()
+            && let Some(definition) =
+                crate::smart_view::builtin_smart_view(&smart.view.package, &smart.view.definition)
+            && definition.content_hash() == smart.view.definition_hash.to_ascii_lowercase()
+        {
+            let bytes = serde_json::to_vec(definition).map_err(|error| error.to_string())?;
+            let resource =
+                crate::resources::Resource::new("smart-view.json", "application/json", bytes)?;
+            smart.view.package_resource = Some(resources.insert(resource)?);
+        }
         if !object.rotation.is_finite() {
             return Err("rotation must be finite".into());
         }
@@ -3715,6 +3802,33 @@ impl Sheet {
             self.canvas = SceneHierarchy::from_canvas(&candidate)?.stored_canvas();
         }
         self.resources = resources;
+        Ok(id)
+    }
+
+    /// Adds a Smart Object and its table as one sheet mutation.
+    pub fn add_smart_object(
+        &mut self,
+        object: CanvasObject,
+        table: crate::data_table::DataTable,
+    ) -> Result<CanvasObjectId, String> {
+        let smart = object
+            .smart
+            .as_ref()
+            .ok_or("Smart Object reference is required")?;
+        if smart.table != table.id {
+            return Err("Smart Object references a different data table".into());
+        }
+        let mut candidate = self.clone();
+        if candidate.data_tables.contains_key(&table.id) {
+            return Err(format!("data table {} already exists", table.id));
+        }
+        candidate.data_tables.insert(
+            table.id,
+            crate::data_table::DataTableRecord::from_table(table)?,
+        );
+        let id = candidate.add_canvas_object(object)?;
+        candidate.validate_data_tables()?;
+        *self = candidate;
         Ok(id)
     }
 
@@ -3905,7 +4019,16 @@ impl Sheet {
                 }
             }
         }
+        let removed_tables: HashSet<_> = self
+            .canvas
+            .objects
+            .iter()
+            .filter(|object| removed.contains(&object.id))
+            .filter_map(|object| object.smart.as_ref().map(|smart| smart.table))
+            .collect();
         self.canvas.objects.retain(|o| !removed.contains(&o.id));
+        self.data_tables
+            .retain(|table_id, _| !removed_tables.contains(table_id));
         self.canvas
             .scene
             .containers

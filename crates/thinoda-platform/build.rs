@@ -49,6 +49,16 @@ fn main() {
             println!("cargo:rustc-link-lib=dl");
             println!("cargo:rustc-link-lib=m");
         }
+        "ios" => {
+            // iOS is not a native desktop-print target. The app shell stays in the
+            // UIKit app host, and the Xcode build decides which system services are
+            // available. This keeps the build script honest without claiming a
+            // device-validated iOS app is ready.
+            println!(
+                "cargo:warning=thinoda-platform on iOS intentionally omits desktop native printing and menu hooks"
+            );
+            return;
+        }
         _ => panic!("native printing is supported on Windows, macOS and Linux"),
     }
     build.compile("thinoda_native_print");

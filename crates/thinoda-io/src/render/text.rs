@@ -65,6 +65,7 @@ impl Key {
 pub(super) struct ExportText {
     blocks: HashMap<Key, Block>,
     topics: HashMap<TopicId, Key>,
+    fontdb: Arc<Database>,
 }
 
 impl ExportText {
@@ -72,6 +73,7 @@ impl ExportText {
         let mut result = Self {
             blocks: HashMap::new(),
             topics: HashMap::new(),
+            fontdb: fontdb.clone(),
         };
         let options = usvg::Options {
             fontdb,
@@ -148,6 +150,42 @@ impl TextMeasure for ExportText {
         family: Option<&str>,
     ) -> Vec2 {
         self.blocks[&Key::new(text, size, bold, width, family)].size
+    }
+
+    fn measure_markup_run(
+        &self,
+        text: &str,
+        size: f32,
+        style: thinoda_core::MarkupTextStyle,
+        width: f32,
+    ) -> Vec2 {
+        if style.math {
+            let equation_size = size.clamp(8.0, 32.0);
+            if let Ok(layout) = thinoda_core::equations::layout_markup(
+                text,
+                equation_size,
+                |character, glyph_size| {
+                    let glyph =
+                        ApproxMeasure.measure(&character.to_string(), glyph_size, false, width);
+                    (glyph.x, glyph.y)
+                },
+            ) {
+                let scale = size / equation_size;
+                return Vec2::new(layout.width * scale, layout.height * scale);
+            }
+        }
+        let family = if style.code {
+            "monospace"
+        } else {
+            DEFAULT_FAMILY
+        };
+        let options = usvg::Options {
+            fontdb: self.fontdb.clone(),
+            ..Default::default()
+        };
+        wrap(text, size, style.strong, width, family, &options)
+            .map(|block| Vec2::new(block.size.x, size * ApproxMeasure::LINE_HEIGHT))
+            .unwrap_or_else(|_| ApproxMeasure.measure(text, size, style.strong, width))
     }
 }
 
@@ -235,4 +273,60 @@ fn wrap(
         lines,
         line_height,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use thinoda_core::{MarkupProfile, markup};
+
+    #[test]
+    fn export_text_shapes_markup_runs_with_font_database_metrics() {
+        let sheet = Sheet::new("Export", "Root");
+        let export = ExportText::new(&sheet, false, crate::fonts::database()).unwrap();
+        let doc = markup::parse("[x](https://example.test)", MarkupProfile::Inline);
+        let layout = doc.shape(&export, 14.0, 420.0);
+        assert_eq!(layout.lines.len(), 1);
+        assert_eq!(layout.links.len(), 1);
+        assert!(layout.size.x > 0.0 && layout.size.y > 0.0);
+    }
+
+    #[test]
+    fn wrapped_export_layout_matches_shared_fixture_breaks_and_baselines() {
+        let sheet = Sheet::new("Export", "Root");
+        let export = ExportText::new(&sheet, false, crate::fonts::database()).unwrap();
+        let doc = markup::parse(
+            "alpha **bravo** charlie delta echo foxtrot golf hotel india juliet",
+            MarkupProfile::Inline,
+        );
+        let layout = doc.shape(&export, 14.0, 224.0);
+        let line_text = layout
+            .lines
+            .iter()
+            .map(|line| {
+                line.runs
+                    .iter()
+                    .map(|run| run.text.as_str())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            line_text,
+            [
+                "alpha bravo charlie delta echo ",
+                "foxtrot golf hotel india juliet"
+            ]
+        );
+
+        let shared = doc.shape(&ApproxMeasure, 14.0, 224.0);
+        assert_eq!(layout.lines.len(), shared.lines.len());
+        for (export_line, shared_line) in layout.lines.iter().zip(&shared.lines) {
+            assert!(
+                (export_line.baseline - shared_line.baseline).abs() <= 2.0,
+                "export/shared baseline difference exceeds 2 pt: {} vs {}",
+                export_line.baseline,
+                shared_line.baseline
+            );
+        }
+    }
 }

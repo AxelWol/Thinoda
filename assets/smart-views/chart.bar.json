@@ -1,0 +1,12 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 1,
+  "package": "thinoda.smart",
+  "id": "chart.bar",
+  "title": "Bar chart",
+  "revision": 1,
+  "requires": ["mark.axis", "mark.legend", "mark.rect", "mark.text", "scale.band", "scale.linear", "stack.signed"],
+  "roles": ["category", "values"],
+  "mark": "bar"
+}

@@ -1219,6 +1219,7 @@ fn hidden_anchor_cannot_carry_non_title_content() {
         title: String::new(),
         color: None,
         control_points: None,
+        title_syntax: None,
     });
     assert!(s.validate().unwrap_err().contains("relationships"));
 

@@ -24,7 +24,13 @@ fn harness_at(template: &str, size: egui::Vec2, dark: bool) -> Harness<'static, 
     } else {
         builder
     };
-    let mut h = builder.build_ui_state(|ui, app: &mut ThinodaApp| app.draw(ui), app);
+    let mut h = builder.build_ui_state(
+        |ui, app: &mut ThinodaApp| {
+            app.draw(ui);
+            crate::board_smart_data::show(ui.ctx(), app);
+        },
+        app,
+    );
     h.run_steps(6);
     h
 }
@@ -167,6 +173,81 @@ fn add_shape(h: &mut Harness<'_, ThinodaApp>, stencil: bool) -> thinoda_core::Ca
     doc.view.select_board_object(id);
     h.run_steps(6);
     id
+}
+
+fn add_line_chart(h: &mut Harness<'_, ThinodaApp>) -> thinoda_core::CanvasObjectId {
+    crate::install_context(&h.ctx);
+    let doc = h.state_mut().doc_mut().unwrap();
+    let id = doc
+        .view
+        .insert_board_smart_object(&mut doc.doc, "chart.line")
+        .unwrap();
+    h.run_steps(6);
+    id
+}
+
+#[test]
+fn smart_data_settings_live_in_data_not_style() {
+    let mut h = harness("blank-canvas");
+    add_line_chart(&mut h);
+    h.state_mut().settings.show_format_panel = true;
+    h.state_mut().settings.enable_software_board_features = false;
+    h.state_mut().format_tab = FormatTab::Style;
+    h.run_steps(5);
+    assert!(h.query_by_label("Smart chart").is_none());
+    assert!(h.query_by_label("Show legend").is_none());
+
+    h.get_by_role_and_label(Role::Tab, "Data").click();
+    h.run_steps(5);
+    assert!(h.query_by_label("Smart chart").is_some());
+    assert!(
+        h.query_by_role_and_label(Role::CheckBox, "Show legend")
+            .is_some()
+    );
+    click(&mut h, "Edit data…");
+    assert!(h.query_by_label("Smart Object data").is_some());
+}
+
+#[test]
+fn smart_data_opens_from_context_and_floating_actions() {
+    let mut h = harness("blank-canvas");
+    let shape = add_shape(&mut h, false);
+    assert!(!h.state().command_available(&Cmd::EditSmartData));
+    let id = add_line_chart(&mut h);
+    click(&mut h, "Actions");
+    click(&mut h, "Edit data…");
+    assert!(h.query_by_label("Smart Object data").is_some());
+    click(&mut h, "Cancel");
+    assert!(h.query_by_label("Smart Object data").is_none());
+    click(&mut h, "Style");
+
+    let doc = h.state_mut().doc_mut().unwrap();
+    let center = doc.view.selected_board_rect(&doc.doc).unwrap().center();
+    let pos = egui::pos2(center.x, center.y);
+    h.event(egui::Event::PointerMoved(pos));
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run_steps(1);
+    }
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Data").hover();
+    h.run_steps(6);
+    click(&mut h, "Edit data…");
+    assert!(h.query_by_label("Smart Object data").is_some());
+    click(&mut h, "Cancel");
+
+    let doc = h.state_mut().doc_mut().unwrap();
+    doc.view.board_selection.push(shape);
+    assert!(!h.state().command_available(&Cmd::EditSmartData));
+    let doc = h.state_mut().doc_mut().unwrap();
+    doc.view.select_board_object(id);
+    doc.doc.set_canvas_objects_locked(&[id], true).unwrap();
+    assert!(!h.state().command_available(&Cmd::EditSmartData));
 }
 
 #[test]

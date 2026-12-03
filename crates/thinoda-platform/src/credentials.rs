@@ -15,7 +15,12 @@ pub trait CredentialStore {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NativeCredentialStore;
 
-#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+#[cfg(any(
+    target_os = "windows",
+    target_os = "macos",
+    target_os = "linux",
+    target_os = "ios"
+))]
 fn entry() -> std::result::Result<keyring::Entry, String> {
     keyring::Entry::new(SERVICE, ACCOUNT).map_err(|error| error.to_string())
 }
@@ -24,13 +29,19 @@ fn entry() -> std::result::Result<keyring::Entry, String> {
     target_os = "windows",
     target_os = "macos",
     target_os = "linux",
+    target_os = "ios",
     target_arch = "wasm32"
 )))]
 fn entry() -> std::result::Result<(), String> {
     Err("native credential storage is unsupported on this platform".into())
 }
 
-#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+#[cfg(any(
+    target_os = "windows",
+    target_os = "macos",
+    target_os = "linux",
+    target_os = "ios"
+))]
 impl CredentialStore for NativeCredentialStore {
     fn get_password(&self) -> std::result::Result<Option<String>, String> {
         match entry()?.get_password() {
@@ -90,6 +101,7 @@ mod web {
     target_os = "windows",
     target_os = "macos",
     target_os = "linux",
+    target_os = "ios",
     target_arch = "wasm32"
 )))]
 impl CredentialStore for NativeCredentialStore {

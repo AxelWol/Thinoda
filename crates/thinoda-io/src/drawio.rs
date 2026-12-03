@@ -17,7 +17,8 @@ use base64::Engine;
 use cssparser::{ParseError, Parser, ParserInput};
 use cssparser_color::{Color as CssColor, RgbaLegacy, hsl_to_rgb, hwb_to_rgb};
 use quick_xml::events::{BytesStart, Event};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use thinoda_core::drawio_passthrough::{
     DrawioCellPassthrough as Passthrough, DrawioDocumentPassthrough, DrawioPagePassthrough,
@@ -49,6 +50,7 @@ mod html;
 mod label_html;
 
 use label_html::{parse_rich_html, strip_html};
+use thinoda_core::markup::MarkupProfile;
 
 /// Largest accepted input and inflated diagram text.
 const MAX_BYTES: usize = 64 * 1024 * 1024;
@@ -61,6 +63,11 @@ const MAX_PAGES: usize = 1_000;
 const MAX_CELL_DEPTH: usize = 256;
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const DRAWIO_UNSTYLED_FONT_SIZE: f32 = 11.0;
+const MAX_SMART_EXTENSION_BYTES: usize = 12 * 1024 * 1024;
+const MAX_SMART_EXTENSION_RESOURCES_BYTES: usize = 8 * 1024 * 1024;
+const SMART_EXTENSION_ATTRIBUTE: &str = "thinodaSmartObject";
+const SMART_EXTENSION_VERSION_ATTRIBUTE: &str = "thinodaSmartObjectVersion";
+const SMART_EXTENSION_COUNT_ATTRIBUTE: &str = "thinodaSmartObjectCount";
 
 /// Ownership table, revision 1 (architecture §3.1.1): style keys that first-class
 /// fields represent or that import consumes. They are never kept as passthrough,
@@ -2009,6 +2016,23 @@ fn read_cells(model: &Element, warnings: &mut BTreeSet<ImportWarning>) -> Vec<Ce
     cells
 }
 
+fn raw_cell_id_counts(model: &Element) -> HashMap<String, usize> {
+    model
+        .child("root")
+        .into_iter()
+        .flat_map(|root| &root.children)
+        .filter_map(|element| {
+            let id = element
+                .attr("id")
+                .or_else(|| element.child("mxCell").and_then(|cell| cell.attr("id")))?;
+            Some(id.to_owned())
+        })
+        .fold(HashMap::new(), |mut counts, id| {
+            *counts.entry(id).or_default() += 1;
+            counts
+        })
+}
+
 // ---------------------------------------------------------------------------------------
 // Import
 
@@ -2842,6 +2866,7 @@ enum End {
 struct PageImport<'a> {
     cells: &'a [Cell],
     index: HashMap<&'a str, usize>,
+    raw_cell_id_counts: HashMap<String, usize>,
     children: Vec<Vec<usize>>,
     scene_container_cells: HashSet<usize>,
     sheet: Sheet,
@@ -2884,6 +2909,206 @@ type BundledStencils = HashMap<
 impl<'a> PageImport<'a> {
     fn warn(&mut self, warning: ImportWarning) {
         self.warnings.insert(warning);
+    }
+
+    fn apply_smart_object(&mut self, owner_index: usize, json: &str) -> bool {
+        let candidate = (|| -> Result<(CanvasObjectId, Vec<CanvasObjectId>, thinoda_core::resources::ResourceStore, SmartObjectExtension), IoError> {
+            if json.len() > MAX_SMART_EXTENSION_BYTES {
+                return Err(invalid("draw.io Smart Object extension exceeds size limit"));
+            }
+            let extension: SmartObjectExtension = serde_json::from_str(json)?;
+            if extension.version != 1
+                || extension.projection_cells.len() > thinoda_core::smart_view::MAX_EMITTED_MARKS
+                || extension.projection_cells.iter().collect::<HashSet<_>>().len()
+                    != extension.projection_cells.len()
+            {
+                return Err(invalid("unsupported or invalid draw.io Smart Object extension"));
+            }
+            extension.smart.validate().map_err(|error| invalid(&error))?;
+            extension.table.validate().map_err(|error| invalid(&error))?;
+            if extension.table.id != extension.smart.table {
+                return Err(invalid("draw.io Smart Object table reference does not match"));
+            }
+            let encoded_table = serde_json::to_vec(&extension.table)?;
+            if encoded_table.len()
+                > thinoda_core::data_table::MAX_DATA_TABLE_SERIALIZED_BYTES
+            {
+                return Err(invalid("draw.io Smart Object table exceeds size limit"));
+            }
+            let existing_table_bytes = self
+                .sheet
+                .data_tables
+                .values()
+                .try_fold(0usize, |total, record| {
+                    let bytes = match record {
+                        thinoda_core::data_table::DataTableRecord::Typed(table) => {
+                            serde_json::to_vec(table).ok()?.len()
+                        }
+                        thinoda_core::data_table::DataTableRecord::Opaque(_) => return None,
+                    };
+                    total.checked_add(bytes)
+                })
+                .ok_or_else(|| invalid("existing Smart Object table data is invalid"))?;
+            if existing_table_bytes.saturating_add(encoded_table.len())
+                > thinoda_core::smart_object::MAX_SMART_DATA_BYTES_PER_SHEET
+            {
+                return Err(invalid("draw.io Smart Object data exceeds sheet limit"));
+            }
+
+            let resource_bytes = extension
+                .resources
+                .values()
+                .fold(0usize, |total, resource| total.saturating_add(resource.bytes().len()));
+            if extension.resources.len() > 1
+                || resource_bytes > MAX_SMART_EXTENSION_RESOURCES_BYTES
+            {
+                return Err(invalid("draw.io Smart Object resources exceed size limit"));
+            }
+            match extension.smart.view.package_resource.as_deref() {
+                Some(reference) => {
+                    let id = reference
+                        .strip_prefix(thinoda_core::resources::RESOURCE_PREFIX)
+                        .ok_or_else(|| invalid("invalid Smart Object resource reference"))?;
+                    if extension.resources.len() != 1
+                        || !extension.resources.contains_key(id)
+                    {
+                        return Err(invalid("Smart Object pinned resource closure is incomplete"));
+                    }
+                }
+                None if !extension.resources.is_empty() => {
+                    return Err(invalid("unexpected Smart Object resources"));
+                }
+                None => {}
+            }
+            let resources = self
+                .sheet
+                .resources
+                .merged(extension.resources.values().cloned())
+                .map_err(|error| invalid(&format!("invalid Smart Object resources: {error}")))?;
+            let definition = thinoda_core::smart_view::resolve_smart_view_definition(
+                &extension.smart.view,
+                &resources,
+            )
+            .map_err(|error| invalid(&format!("invalid Smart Object definition: {error}")))?
+            .ok_or_else(|| invalid("Smart Object view definition is unavailable"))?;
+            if definition.content_hash() != extension.smart.view.definition_hash.to_ascii_lowercase()
+                || definition.package != extension.smart.view.package
+                || definition.id != extension.smart.view.definition
+            {
+                return Err(invalid("Smart Object view definition hash does not match"));
+            }
+
+            let mut cells = Vec::with_capacity(extension.projection_cells.len());
+            for id in &extension.projection_cells {
+                if self.raw_cell_id_counts.get(id) != Some(&1) {
+                    return Err(invalid("Smart Object projection cell set is missing or duplicated"));
+                }
+                let index = *self
+                    .index
+                    .get(id.as_str())
+                    .ok_or_else(|| invalid("Smart Object projection cell is missing"))?;
+                let cell = &self.cells[index];
+                if !cell.vertex || cell.edge || !cell.has_geometry || cell.geometry.invalid_frame {
+                    return Err(invalid("Smart Object projection cell was edited"));
+                }
+                cells.push(projection_fingerprint_cell(
+                    id,
+                    &cell.value,
+                    &cell.style,
+                    Rect::from_min_size(
+                        Vec2::new(cell.geometry.x, cell.geometry.y),
+                        Vec2::new(cell.geometry.width, cell.geometry.height),
+                    ),
+                ));
+            }
+            let fingerprint = format!("{:x}", Sha256::digest(serde_json::to_vec(&cells)?));
+            if fingerprint != extension.fingerprint {
+                return Err(invalid("Smart Object projection fingerprint does not match"));
+            }
+
+            let owner = self
+                .items
+                .get(&owner_index)
+                .and_then(|item| match item {
+                    Item::Object(id) => Some(*id),
+                    _ => None,
+                })
+                .ok_or_else(|| invalid("Smart Object projection owner is missing"))?;
+            let owner_object = self
+                .sheet
+                .canvas
+                .object(owner)
+                .ok_or_else(|| invalid("Smart Object projection owner is missing"))?;
+            if owner_object.stencil.is_some()
+                || owner_object.smart.is_some()
+                || self.sheet.data_tables.contains_key(&extension.table.id)
+            {
+                return Err(invalid("Smart Object projection owner conflicts with existing data"));
+            }
+            let projected_objects = extension
+                .projection_cells
+                .iter()
+                .map(|id| {
+                    let index = self.index[id.as_str()];
+                    self.items
+                        .get(&index)
+                        .and_then(|item| match item {
+                            Item::Object(id) => Some(*id),
+                            _ => None,
+                        })
+                        .ok_or_else(|| invalid("Smart Object projection shape is unavailable"))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            if projected_objects.contains(&owner) {
+                return Err(invalid("Smart Object projection contains its owner"));
+            }
+            Ok((owner, projected_objects, resources, extension))
+        })();
+
+        match candidate {
+            Ok((owner, projection_objects, resources, extension)) => {
+                if self.sheet.data_tables.len()
+                    >= thinoda_core::smart_object::MAX_SMART_OBJECTS_PER_SHEET
+                    || self
+                        .sheet
+                        .canvas
+                        .objects
+                        .iter()
+                        .filter(|object| object.smart.is_some())
+                        .count()
+                        >= thinoda_core::smart_object::MAX_SMART_OBJECTS_PER_SHEET
+                {
+                    self.warn(ImportWarning::DrawioSmartObjectStale);
+                    return false;
+                }
+                self.sheet.resources = resources;
+                self.sheet.data_tables.insert(
+                    extension.table.id,
+                    thinoda_core::data_table::DataTableRecord::Typed(extension.table),
+                );
+                if let Some(object) = self
+                    .sheet
+                    .canvas
+                    .objects
+                    .iter_mut()
+                    .find(|object| object.id == owner)
+                {
+                    object.smart = Some(extension.smart);
+                }
+                let removed: HashSet<_> = projection_objects.into_iter().collect();
+                self.sheet
+                    .canvas
+                    .objects
+                    .retain(|object| !removed.contains(&object.id));
+                self.items
+                    .retain(|_, item| !matches!(item, Item::Object(id) if removed.contains(id)));
+                true
+            }
+            Err(_) => {
+                self.warn(ImportWarning::DrawioSmartObjectStale);
+                false
+            }
+        }
     }
 
     fn owner_source_id(&mut self, index: usize) -> Option<String> {
@@ -3320,6 +3545,7 @@ impl<'a> PageImport<'a> {
         if self.passthrough_cells.insert(cell) {
             let mut attributes = self.cells[cell].attributes.clone();
             attributes.extend(self.inherited_placeholder_values(cell));
+            attributes.retain(|(name, _)| name != SMART_EXTENSION_ATTRIBUTE);
             let (data, rest) = split_object_data(&attributes);
             object.data = data;
             object.drawio = self.cell_passthrough(cell, &object, rest);
@@ -5605,6 +5831,7 @@ fn import_page(
     import_grid(model, &mut sheet, warnings);
     import_background(model, &mut sheet, warnings);
     let cells = read_cells(model, warnings);
+    let raw_cell_id_counts = raw_cell_id_counts(model);
     let index: HashMap<&str, usize> = cells
         .iter()
         .enumerate()
@@ -5640,6 +5867,7 @@ fn import_page(
     let mut import = PageImport {
         cells: &cells,
         index,
+        raw_cell_id_counts,
         children,
         scene_container_cells,
         sheet,
@@ -5661,6 +5889,38 @@ fn import_page(
         locked_layers: Vec::new(),
     };
     import.run();
+    let smart_extensions = import
+        .cells
+        .iter()
+        .enumerate()
+        .filter_map(|(index, cell)| {
+            let values = cell
+                .attributes
+                .iter()
+                .filter(|(name, _)| name == SMART_EXTENSION_ATTRIBUTE)
+                .map(|(_, value)| value.clone())
+                .collect::<Vec<_>>();
+            (!values.is_empty()).then_some((index, values))
+        })
+        .collect::<Vec<_>>();
+    let mut restored_smart_objects = 0usize;
+    for (index, extensions) in smart_extensions {
+        if extensions.len() != 1 {
+            import.warn(ImportWarning::DrawioSmartObjectStale);
+            continue;
+        }
+        restored_smart_objects += usize::from(import.apply_smart_object(index, &extensions[0]));
+    }
+    let extension_marker = model.attr(SMART_EXTENSION_VERSION_ATTRIBUTE);
+    let declared_smart_objects = model
+        .attr(SMART_EXTENSION_COUNT_ATTRIBUTE)
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|count| *count <= thinoda_core::smart_object::MAX_SMART_OBJECTS_PER_SHEET);
+    if extension_marker.is_some()
+        && (extension_marker != Some("1") || declared_smart_objects != Some(restored_smart_objects))
+    {
+        import.warn(ImportWarning::DrawioSmartObjectStale);
+    }
     if import.cells.iter().enumerate().any(|(i, cell)| {
         !import.passthrough_cells.contains(&i)
             && (cell.tooltip.is_some()
@@ -5747,7 +6007,147 @@ fn import_page(
         warnings.insert(ImportWarning::Other);
     }
     sheet.drawio = drawio;
+    if model.attr("math").is_some_and(|value| value.trim() == "1") {
+        import_page_math(&mut sheet, warnings);
+    }
     Ok(sheet)
+}
+
+/// Markup source for a label on a `math="1"` page (§11.1), or `None` when the
+/// label stays plain. Records why math stayed literal.
+fn math_label_source(
+    label: &str,
+    profile: thinoda_core::markup::MarkupProfile,
+    rich: bool,
+    literal: &mut bool,
+) -> Option<String> {
+    if !thinoda_core::markup::has_drawio_math_delimiters(label) {
+        return None;
+    }
+    let import = thinoda_core::markup::from_drawio_math_label(label);
+    *literal |= import.ascii_math || import.unsupported_tex;
+    let source = import.source?;
+    // D20: formatted HTML labels keep their InlineText and literal math.
+    if rich {
+        *literal = true;
+        return None;
+    }
+    let doc = thinoda_core::markup::parse(&source, profile);
+    if doc.literal_fallback {
+        *literal = true;
+        return None;
+    }
+    Some(source)
+}
+
+/// Turns LaTeX labels of a draw.io `math="1"` page into markup math, keeps
+/// AsciiMath, unsupported TeX and formatted labels literal, and remembers the
+/// page flag for export.
+fn import_page_math(sheet: &mut Sheet, warnings: &mut BTreeSet<ImportWarning>) {
+    use thinoda_core::markup::{MarkupProfile, MarkupSyntax};
+    let mut passthrough = sheet.drawio.as_deref().cloned().unwrap_or_default();
+    passthrough.math = true;
+    sheet.drawio = Some(Arc::new(passthrough));
+    let mut converted = Vec::new();
+    let mut literal_cells = Vec::new();
+    for object in &mut sheet.canvas.objects {
+        let mut literal = false;
+        let source = math_label_source(
+            object.label(),
+            MarkupProfile::Label,
+            object.label_rich_text.is_some(),
+            &mut literal,
+        );
+        let cell = object_cell(object);
+        if literal {
+            literal_cells.push(cell.clone());
+        }
+        if let Some(source) = source
+            && object.set_label_with_rich_text(&source, None).is_ok()
+        {
+            object.label_syntax = Some(MarkupSyntax::gfm(MarkupProfile::Label));
+            converted.push(cell);
+        }
+        if let CanvasObjectKind::Connector(connector) = &object.kind
+            && connector
+                .extra_labels
+                .iter()
+                .any(|label| thinoda_core::markup::has_drawio_math_delimiters(&label.text))
+        {
+            // Additional connector labels have no syntax metadata.
+            literal_cells.push(format!("{} (extra label)", object_cell(object)));
+        }
+    }
+    for topic in sheet.topics.values_mut() {
+        let mut literal = false;
+        let source = math_label_source(
+            &topic.title,
+            MarkupProfile::Inline,
+            !topic.inline_text.is_empty(),
+            &mut literal,
+        );
+        let cell = topic
+            .drawio_source_id
+            .clone()
+            .unwrap_or_else(|| format!("topic {}", topic.id.0));
+        if literal {
+            literal_cells.push(cell.clone());
+        }
+        if let Some(source) = source {
+            topic.title = source;
+            topic.title_syntax = Some(MarkupSyntax::gfm(MarkupProfile::Inline));
+            converted.push(cell);
+        }
+    }
+    if !converted.is_empty() {
+        warnings.insert(ImportWarning::DrawioMathConverted);
+        log::warn!(
+            "draw.io page {:?}: LaTeX labels imported as markup math in cells {}",
+            sheet.title,
+            converted.join(", ")
+        );
+    }
+    if !literal_cells.is_empty() {
+        warnings.insert(ImportWarning::DrawioMathKeptLiteral);
+        log::warn!(
+            "draw.io page {:?}: math kept as literal text in cells {}",
+            sheet.title,
+            literal_cells.join(", ")
+        );
+    }
+}
+
+/// Up to `limit` (page title, label) pairs on `math="1"` pages whose label
+/// holds markup math or a draw.io math delimiter left literal.
+pub(crate) fn math_labels(book: &Workbook, limit: usize) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for sheet in &book.sheets {
+        if !sheet.drawio.as_ref().is_some_and(|page| page.math) {
+            continue;
+        }
+        visit_math_labels(sheet, |text, profile| {
+            let math = match profile {
+                Some(profile) => thinoda_core::markup::parse(text, profile)
+                    .runs
+                    .iter()
+                    .any(|run| run.style.math),
+                None => false,
+            };
+            if out.len() < limit && (math || thinoda_core::markup::has_drawio_math_delimiters(text))
+            {
+                out.push((sheet.title.clone(), text.to_owned()));
+            }
+        });
+    }
+    out
+}
+
+fn object_cell(object: &CanvasObject) -> String {
+    object
+        .drawio
+        .as_ref()
+        .and_then(|cell| cell.source_id.clone())
+        .unwrap_or_else(|| format!("object {}", object.id.0))
 }
 
 /// Record source IDs for represented owners so generated IDs cannot reuse
@@ -5763,6 +6163,7 @@ fn page_passthrough(
         diagram_id: page.id.clone(),
         model_attributes: Vec::new(),
         cell_ids: Vec::new(),
+        math: false,
     };
     let mut seen = HashSet::new();
     let mut dropped = page.dropped_id;
@@ -5872,6 +6273,385 @@ struct SankeyLinkExtension {
     width: f32,
     label: String,
     display_label: String,
+}
+
+/// Versioned Smart Object metadata attached to its editable draw.io projection.
+/// The extension contains only the typed table and resources directly pinned by
+/// the view reference; it never dereferences URLs or package locations.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SmartObjectExtension {
+    version: u32,
+    smart: thinoda_core::smart_object::SmartObjectRef,
+    table: thinoda_core::data_table::DataTable,
+    resources: BTreeMap<String, Resource>,
+    projection_cells: Vec<String>,
+    fingerprint: String,
+}
+
+#[derive(serde::Serialize)]
+struct SmartProjectionFingerprintCell {
+    id: String,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    value: String,
+    named_styles: Vec<String>,
+    style: BTreeMap<String, String>,
+}
+
+struct SmartProjectionCell {
+    id: String,
+    value: String,
+    style: String,
+    rect: Rect,
+}
+
+struct SmartExportProjection {
+    extension_json: String,
+    cells: Vec<SmartProjectionCell>,
+}
+
+fn projection_fingerprint_cell(
+    id: &str,
+    value: &str,
+    style: &Style,
+    rect: Rect,
+) -> SmartProjectionFingerprintCell {
+    SmartProjectionFingerprintCell {
+        id: id.into(),
+        x: rect.min.x,
+        y: rect.min.y,
+        width: rect.size.x,
+        height: rect.size.y,
+        value: value.into(),
+        named_styles: style.tokens.clone(),
+        style: style
+            .map
+            .iter()
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect(),
+    }
+}
+
+fn smart_scene_projection(
+    sheet: &Sheet,
+    object: &CanvasObject,
+    origin: Vec2,
+) -> Result<Vec<SmartProjectionCell>, IoError> {
+    use thinoda_core::smart_view::{
+        InterpreterBudget, SceneRect, SmartMark, SmartTextRole, SmartViewContext,
+        interpret_smart_view, resolve_smart_view_definition,
+    };
+
+    let smart = object
+        .smart
+        .as_ref()
+        .ok_or_else(|| invalid("Smart Object reference is missing"))?;
+    let table = sheet
+        .data_tables
+        .get(&smart.table)
+        .and_then(|record| match record {
+            thinoda_core::data_table::DataTableRecord::Typed(table) => Some(table),
+            thinoda_core::data_table::DataTableRecord::Opaque(_) => None,
+        })
+        .ok_or_else(|| invalid("Smart Object typed table is missing"))?;
+    let definition = resolve_smart_view_definition(&smart.view, &sheet.resources)
+        .map_err(|error| invalid(&format!("Smart Object definition is invalid: {error}")))?;
+    let context = SmartViewContext {
+        rect: SceneRect {
+            x: f64::from(object.rect.min.x),
+            y: f64::from(object.rect.min.y),
+            width: f64::from(object.rect.size.x),
+            height: f64::from(object.rect.size.y),
+        },
+        palette: thinoda_core::theme::Theme::for_settings(&sheet.theme).palette,
+        locale: table.locale_hint.clone().unwrap_or_else(|| "en".into()),
+        as_of: None,
+    };
+    let scene = interpret_smart_view(
+        table,
+        smart,
+        definition.as_ref(),
+        &context,
+        InterpreterBudget::default(),
+    );
+    let mut output = Vec::new();
+    let mut push = |value: String, style: String, rect: Rect| -> Result<(), IoError> {
+        if ![rect.min.x, rect.min.y, rect.size.x, rect.size.y]
+            .into_iter()
+            .all(f32::is_finite)
+        {
+            return Err(invalid("Smart Object projection contains invalid geometry"));
+        }
+        output.push(SmartProjectionCell {
+            id: format!("thinoda-smart-{}-{}", object.id.0, output.len()),
+            value,
+            style,
+            rect: rect.translate(Vec2::ZERO - origin),
+        });
+        if output.len() > thinoda_core::smart_view::MAX_EMITTED_MARKS {
+            return Err(invalid("Smart Object projection exceeds mark limit"));
+        }
+        Ok(())
+    };
+    let rect = |bounds: SceneRect| {
+        Rect::from_min_size(
+            Vec2::new(bounds.x as f32, bounds.y as f32),
+            Vec2::new(bounds.width as f32, bounds.height as f32),
+        )
+    };
+    let color = |color: thinoda_core::Color| color.to_hex();
+    for mark in &scene.marks {
+        match mark {
+            SmartMark::Rect { bounds, fill, .. } => push(
+                String::new(),
+                format!(
+                    "shape=rectangle;html=0;fillColor={};strokeColor=none;strokeWidth=0;",
+                    color(*fill)
+                ),
+                rect(*bounds),
+            )?,
+            SmartMark::Path {
+                points,
+                closed,
+                fill,
+                stroke,
+                ..
+            } => {
+                let min_x = points
+                    .iter()
+                    .map(|point| point[0])
+                    .fold(f64::INFINITY, f64::min);
+                let max_x = points
+                    .iter()
+                    .map(|point| point[0])
+                    .fold(f64::NEG_INFINITY, f64::max);
+                let min_y = points
+                    .iter()
+                    .map(|point| point[1])
+                    .fold(f64::INFINITY, f64::min);
+                let max_y = points
+                    .iter()
+                    .map(|point| point[1])
+                    .fold(f64::NEG_INFINITY, f64::max);
+                if points.is_empty()
+                    || ![min_x, max_x, min_y, max_y].into_iter().all(f64::is_finite)
+                {
+                    continue;
+                }
+                let mut style = format!(
+                    "shape={};html=0;fillColor={};strokeColor={};strokeWidth=1;",
+                    if *closed { "hexagon" } else { "line" },
+                    fill.map_or_else(|| "none".into(), color),
+                    color(*stroke),
+                );
+                style.push_str("rounded=0;");
+                push(
+                    String::new(),
+                    style,
+                    Rect::from_min_size(
+                        Vec2::new(min_x as f32, min_y as f32),
+                        Vec2::new(
+                            (max_x - min_x).max(1.0) as f32,
+                            (max_y - min_y).max(1.0) as f32,
+                        ),
+                    ),
+                )?;
+            }
+            SmartMark::Arc {
+                center,
+                outer_radius,
+                fill,
+                ..
+            } => push(
+                String::new(),
+                format!(
+                    "shape=ellipse;html=0;fillColor={};strokeColor=none;strokeWidth=0;",
+                    color(*fill)
+                ),
+                Rect::from_center_size(
+                    Vec2::new(center[0] as f32, center[1] as f32),
+                    Vec2::new(
+                        (*outer_radius as f32 * 2.0).max(1.0),
+                        (*outer_radius as f32 * 2.0).max(1.0),
+                    ),
+                ),
+            )?,
+            SmartMark::Point {
+                center,
+                radius,
+                fill,
+                ..
+            } => push(
+                String::new(),
+                format!(
+                    "shape=ellipse;html=0;fillColor={};strokeColor=none;strokeWidth=0;",
+                    color(*fill)
+                ),
+                Rect::from_center_size(
+                    Vec2::new(center[0] as f32, center[1] as f32),
+                    Vec2::new(
+                        (*radius as f32 * 2.0).max(1.0),
+                        (*radius as f32 * 2.0).max(1.0),
+                    ),
+                ),
+            )?,
+            SmartMark::Axis { start, end, .. } => push(
+                String::new(),
+                "shape=line;html=0;fillColor=none;strokeColor=#666666;strokeWidth=1;".into(),
+                Rect::from_min_size(
+                    Vec2::new(start[0].min(end[0]) as f32, start[1].min(end[1]) as f32),
+                    Vec2::new(
+                        (end[0] - start[0]).abs().max(1.0) as f32,
+                        (end[1] - start[1]).abs().max(1.0) as f32,
+                    ),
+                ),
+            )?,
+            SmartMark::Legend {
+                bounds,
+                color: fill,
+                ..
+            } => push(
+                String::new(),
+                format!(
+                    "shape=rectangle;html=0;fillColor={};strokeColor=none;strokeWidth=0;",
+                    color(*fill)
+                ),
+                rect(*bounds),
+            )?,
+        }
+    }
+    for run in &scene.text_runs {
+        let font_size = match run.role {
+            SmartTextRole::Title => 16,
+            SmartTextRole::Subtitle => 12,
+            _ => 10,
+        };
+        push(
+            run.text.clone(),
+            format!(
+                "shape=rectangle;html=0;whiteSpace=wrap;fillColor=none;strokeColor=none;fontSize={font_size};align=left;verticalAlign=middle;"
+            ),
+            rect(run.bounds),
+        )?;
+    }
+    if scene.placeholder {
+        push(
+            scene.accessible_summary,
+            "shape=rectangle;html=0;whiteSpace=wrap;fillColor=none;strokeColor=none;fontSize=12;align=center;verticalAlign=middle;".into(),
+            Rect::from_center_size(object.rect.center(), object.rect.size),
+        )?;
+    }
+    Ok(output)
+}
+
+fn fingerprint_projection_cells(cells: &[SmartProjectionCell]) -> Result<String, IoError> {
+    let cells = cells
+        .iter()
+        .map(|cell| {
+            projection_fingerprint_cell(
+                &cell.id,
+                &cell.value,
+                &Style::parse(&cell.style),
+                cell.rect,
+            )
+        })
+        .collect::<Vec<_>>();
+    // Hash exactly the geometry, value and style written to mxCell children.
+    // Style maps are sorted so source attribute ordering is immaterial.
+    Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(&cells)?)))
+}
+
+fn make_smart_export_projection(
+    sheet: &Sheet,
+    object: &CanvasObject,
+    origin: Vec2,
+    used_ids: &mut HashSet<String>,
+) -> Result<SmartExportProjection, IoError> {
+    let smart = object
+        .smart
+        .as_ref()
+        .ok_or_else(|| invalid("Smart Object reference is missing"))?;
+    if object.stencil.is_some() || !matches!(object.kind, CanvasObjectKind::Shape { .. }) {
+        return Err(invalid(
+            "draw.io Smart Objects require an exclusive shape projection",
+        ));
+    }
+    smart.validate().map_err(|error| invalid(&error))?;
+    let table = sheet
+        .data_tables
+        .get(&smart.table)
+        .and_then(|record| match record {
+            thinoda_core::data_table::DataTableRecord::Typed(table) => Some(table),
+            thinoda_core::data_table::DataTableRecord::Opaque(_) => None,
+        })
+        .ok_or_else(|| invalid("Smart Object typed table is missing"))?
+        .clone();
+    table.validate().map_err(|error| invalid(&error))?;
+    let definition =
+        thinoda_core::smart_view::resolve_smart_view_definition(&smart.view, &sheet.resources)
+            .map_err(|error| invalid(&format!("Smart Object definition is invalid: {error}")))?
+            .ok_or_else(|| invalid("Smart Object view definition is unavailable"))?;
+    if definition.content_hash() != smart.view.definition_hash.to_ascii_lowercase()
+        || definition.package != smart.view.package
+        || definition.id != smart.view.definition
+    {
+        return Err(invalid("Smart Object view definition hash does not match"));
+    }
+
+    let mut resources = BTreeMap::new();
+    if let Some(reference) = &smart.view.package_resource {
+        let resource = sheet
+            .resources
+            .get(reference)
+            .map_err(|error| invalid(&format!("Smart Object view resource is missing: {error}")))?
+            .clone();
+        if resource.media_type != "application/json"
+            || resource.bytes().len() > MAX_SMART_EXTENSION_RESOURCES_BYTES
+        {
+            return Err(invalid(
+                "Smart Object view resource is invalid or too large",
+            ));
+        }
+        resources.insert(resource.id(), resource);
+    }
+
+    let mut cells = smart_scene_projection(sheet, object, origin)?;
+    for (index, cell) in cells.iter_mut().enumerate() {
+        let base = cell.id.clone();
+        let mut candidate = base.clone();
+        let mut suffix = 1usize;
+        while used_ids.contains(&candidate) {
+            candidate = format!("{base}-{suffix}");
+            suffix += 1;
+        }
+        if candidate.len() > thinoda_core::drawio_passthrough::MAX_SOURCE_ID_BYTES {
+            return Err(invalid("draw.io Smart Object cell ID exceeds size limit"));
+        }
+        used_ids.insert(candidate.clone());
+        cell.id = candidate;
+        debug_assert!(cell.id.ends_with(&index.to_string()) || !cell.id.is_empty());
+    }
+    let projection_cells = cells.iter().map(|cell| cell.id.clone()).collect::<Vec<_>>();
+    let fingerprint = fingerprint_projection_cells(&cells)?;
+    let extension = SmartObjectExtension {
+        version: 1,
+        smart: smart.clone(),
+        table,
+        resources,
+        projection_cells,
+        fingerprint,
+    };
+    let extension_json = serde_json::to_string(&extension)?;
+    if extension_json.len() > MAX_SMART_EXTENSION_BYTES {
+        return Err(invalid("draw.io Smart Object extension exceeds size limit"));
+    }
+    Ok(SmartExportProjection {
+        extension_json,
+        cells,
+    })
 }
 
 impl SankeyExtension {
@@ -6659,6 +7439,7 @@ struct PageWriter<'a> {
     topic_cells: HashMap<TopicId, String>,
     sankey_topic_ids: HashMap<TopicId, TopicId>,
     sankey_edge_ids: HashMap<CanvasObjectId, CanvasObjectId>,
+    smart_projections: HashMap<CanvasObjectId, SmartExportProjection>,
     /// Generated IDs for mind-map boundaries, links, relationships and summaries.
     map_cells: HashMap<String, String>,
     /// Row cell ids and absolute row origins of each written table.
@@ -6863,6 +7644,7 @@ impl<'a> PageWriter<'a> {
             topic_cells: HashMap::new(),
             sankey_topic_ids: HashMap::new(),
             sankey_edge_ids: HashMap::new(),
+            smart_projections: HashMap::new(),
             map_cells: HashMap::new(),
             table_rows: HashMap::new(),
         };
@@ -7229,6 +8011,38 @@ impl<'a> PageWriter<'a> {
                 _ => "1".into(),
             };
             writer.groups.insert(group.id, (parent, bounds));
+        }
+        let smart_objects = sheet
+            .canvas
+            .objects
+            .iter()
+            .filter(|object| object.smart.is_some())
+            .collect::<Vec<_>>();
+        if smart_objects.len() > thinoda_core::smart_object::MAX_SMART_OBJECTS_PER_SHEET {
+            return Err(invalid("draw.io Smart Object count exceeds sheet limit"));
+        }
+        let mut smart_data_bytes = 0usize;
+        for object in smart_objects {
+            let smart = object.smart.as_ref().expect("filtered Smart Object");
+            let table = sheet
+                .data_tables
+                .get(&smart.table)
+                .and_then(|record| match record {
+                    thinoda_core::data_table::DataTableRecord::Typed(table) => Some(table),
+                    thinoda_core::data_table::DataTableRecord::Opaque(_) => None,
+                })
+                .ok_or_else(|| invalid("Smart Object typed table is missing"))?;
+            table.validate().map_err(|error| invalid(&error))?;
+            smart_data_bytes = smart_data_bytes.saturating_add(serde_json::to_vec(table)?.len());
+            if smart_data_bytes > thinoda_core::smart_object::MAX_SMART_DATA_BYTES_PER_SHEET {
+                return Err(invalid("draw.io Smart Object data exceeds sheet limit"));
+            }
+            // Projection marks are children of their owner, so moving the
+            // owner in draw.io keeps the complete editable projection together.
+            let origin = object.rect.min;
+            let projection =
+                make_smart_export_projection(sheet, object, origin, &mut writer.used_ids)?;
+            writer.smart_projections.insert(object.id, projection);
         }
         Ok(writer)
     }
@@ -7895,6 +8709,12 @@ impl<'a> PageWriter<'a> {
                 shape_effect_style(&mut style, style_ref);
                 passthrough_style(&mut style, drawio);
                 let user = (!object.alt_text.is_empty()).then_some((object.alt_text.as_str(), ""));
+                if let Some(projection) = self.smart_projections.get(&id) {
+                    self.attributes.push((
+                        SMART_EXTENSION_ATTRIBUTE.into(),
+                        projection.extension_json.clone(),
+                    ));
+                }
                 // draw.io keeps a table cell's own slot size as its alternate bounds.
                 let slot = table_cell.map(|(grid, cell, _)| {
                     Rect::from_min_size(
@@ -7921,6 +8741,21 @@ impl<'a> PageWriter<'a> {
                         .as_deref()
                         .map(|rich| (rich, object.label_style.as_deref())),
                 );
+                if let Some(projection) = self.smart_projections.get(&id) {
+                    for cell in &projection.cells {
+                        self.out.push_str(&format!(
+                            "<mxCell id=\"{}\" value=\"{}\" style=\"{}\" vertex=\"1\" parent=\"{}\"><mxGeometry x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" as=\"geometry\"/></mxCell>\n",
+                            esc(&cell.id),
+                            esc(&html(&cell.value)),
+                            esc(&cell.style),
+                            esc(&cell_id),
+                            num(cell.rect.min.x),
+                            num(cell.rect.min.y),
+                            num(cell.rect.size.x),
+                            num(cell.rect.size.y),
+                        ));
+                    }
+                }
                 if table.is_some() {
                     self.table_grid(id, object.rect);
                 }
@@ -8339,13 +9174,16 @@ impl<'a> PageWriter<'a> {
             ));
             let link = topic.hyperlink.clone().unwrap_or_default();
             let cell = self.topic_cells[&id].clone();
-            self.vertex(
+            self.vertex_with_alternate_bounds(
                 &cell,
                 &topic.title,
                 &style,
                 "1",
                 rect,
+                None,
+                false,
                 (!link.is_empty()).then_some(("", link.as_str())),
+                (!topic.inline_text.is_empty()).then_some((&topic.inline_text, None)),
             );
         }
         for relationship in self.layout.relationships.clone() {
@@ -8484,18 +9322,35 @@ fn export_sheets<'a>(
             }
             id
         });
-        let model_attributes: String = sheet
+        let smart_object_count = sheet
+            .canvas
+            .objects
+            .iter()
+            .filter(|object| object.smart.is_some())
+            .count();
+        let mut model_attributes: String = sheet
             .drawio
             .iter()
             .flat_map(|page| &page.model_attributes)
+            .filter(|(name, _)| {
+                name != SMART_EXTENSION_VERSION_ATTRIBUTE && name != SMART_EXTENSION_COUNT_ATTRIBUTE
+            })
             .map(|(name, value)| format!(" {name}=\"{}\"", esc(value)))
             .collect();
+        if smart_object_count > 0 {
+            model_attributes.push_str(&format!(
+                " {SMART_EXTENSION_VERSION_ATTRIBUTE}=\"1\" {SMART_EXTENSION_COUNT_ATTRIBUTE}=\"{smart_object_count}\""
+            ));
+        }
         let (grid, thinoda_grid) = match sheet.board.grid {
             GridKind::None => (0, "none"),
             GridKind::Dots => (1, "dots"),
             GridKind::Lines => (1, "lines"),
         };
         let thinoda_snap = u8::from(sheet.board.snap);
+        let (math, _) = math_export_policy(sheet);
+        let lowered = lower_markup_labels(sheet)?;
+        let sheet: &Sheet = &lowered;
         let writer = PageWriter::new(sheet)?;
         let sankey = if sheet.has_sankey() {
             let extension = SankeyExtension::from_sheet(
@@ -8519,10 +9374,11 @@ fn export_sheets<'a>(
             })
             .unwrap_or_default();
         out.push_str(&format!(
-            "<diagram id=\"{}\" name=\"{}\">\n<mxGraphModel dx=\"0\" dy=\"0\" grid=\"{grid}\" gridSize=\"{}\" thinodaGrid=\"{thinoda_grid}\" thinodaSnap=\"{thinoda_snap}\"{background}{sankey} guides=\"1\" tooltips=\"1\" connect=\"1\" arrows=\"1\" fold=\"1\" page=\"0\" pageScale=\"1\" pageWidth=\"850\" pageHeight=\"1100\" math=\"0\" shadow=\"0\"{model_attributes}>\n<root>\n<mxCell id=\"0\"/>\n<mxCell id=\"1\" parent=\"0\"/>\n",
+            "<diagram id=\"{}\" name=\"{}\">\n<mxGraphModel dx=\"0\" dy=\"0\" grid=\"{grid}\" gridSize=\"{}\" thinodaGrid=\"{thinoda_grid}\" thinodaSnap=\"{thinoda_snap}\"{background}{sankey} guides=\"1\" tooltips=\"1\" connect=\"1\" arrows=\"1\" fold=\"1\" page=\"0\" pageScale=\"1\" pageWidth=\"850\" pageHeight=\"1100\" math=\"{}\" shadow=\"0\"{model_attributes}>\n<root>\n<mxCell id=\"0\"/>\n<mxCell id=\"1\" parent=\"0\"/>\n",
             esc(&diagram_id),
             esc(&sheet.title),
             num(sheet.board.grid_size),
+            u8::from(math),
         ));
         for layer in &sheet.canvas.layers {
             let id = writer
@@ -8547,6 +9403,118 @@ fn export_sheets<'a>(
     }
     out.push_str("</mxfile>\n");
     Ok(out)
+}
+
+/// Calls `visit` with every exported label that draw.io's diagram-wide math
+/// switch could reinterpret, and its valid markup syntax, if any.
+fn visit_math_labels(sheet: &Sheet, mut visit: impl FnMut(&str, Option<MarkupProfile>)) {
+    let profile = |syntax: Option<&thinoda_core::markup::MarkupSyntax>| {
+        syntax
+            .filter(|syntax| syntax.validate().is_ok())
+            .map(|syntax| syntax.profile)
+    };
+    for object in &sheet.canvas.objects {
+        let syntax =
+            profile(object.label_syntax.as_ref()).filter(|_| object.label_rich_text.is_none());
+        visit(object.label(), syntax);
+        if let CanvasObjectKind::Connector(connector) = &object.kind {
+            for label in &connector.extra_labels {
+                visit(&label.text, None);
+            }
+        }
+    }
+    for topic in sheet.topics.values() {
+        let syntax = profile(topic.title_syntax.as_ref()).filter(|_| topic.inline_text.is_empty());
+        visit(&topic.title, syntax);
+    }
+    for relationship in &sheet.relationships {
+        visit(
+            &relationship.title,
+            profile(relationship.title_syntax.as_ref()),
+        );
+    }
+    for boundary in &sheet.boundaries {
+        if let Some(title) = &boundary.title {
+            visit(title, profile(boundary.title_syntax.as_ref()));
+        }
+    }
+    for zone in &sheet.zones {
+        visit(&zone.name, None);
+    }
+}
+
+/// D21: the page's draw.io `math` value and the number of markup labels whose
+/// math is written as literal TeX because enabling math would reinterpret a
+/// plain label. Imported `math="1"` pages keep their value.
+pub(crate) fn math_export_policy(sheet: &Sheet) -> (bool, usize) {
+    if sheet.drawio.as_ref().is_some_and(|page| page.math) {
+        return (true, 0);
+    }
+    let mut math_labels = 0;
+    let mut plain_delimiters = false;
+    visit_math_labels(sheet, |text, profile| match profile {
+        Some(profile) => {
+            let lowered = thinoda_core::markup::drawio_label(text, profile);
+            math_labels += usize::from(lowered.has_math);
+            plain_delimiters |= lowered.plain_has_delimiters;
+        }
+        None => plain_delimiters |= thinoda_core::markup::has_drawio_math_delimiters(text),
+    });
+    if math_labels > 0 && !plain_delimiters {
+        (true, 0)
+    } else {
+        (false, math_labels)
+    }
+}
+
+/// Writes markup labels as draw.io text: emphasis, strike, code and link
+/// styling become HTML runs and math becomes `\(…\)`/`$$…$$` TeX.
+fn lower_markup_labels(sheet: &Sheet) -> Result<std::borrow::Cow<'_, Sheet>, IoError> {
+    use thinoda_core::markup::drawio_label;
+    if !sheet.has_text_markup() {
+        return Ok(std::borrow::Cow::Borrowed(sheet));
+    }
+    let mut sheet = sheet.clone();
+    let valid = |syntax: Option<thinoda_core::markup::MarkupSyntax>| {
+        syntax.filter(|syntax| syntax.validate().is_ok())
+    };
+    for object in &mut sheet.canvas.objects {
+        let Some(syntax) = valid(object.label_syntax.take()) else {
+            continue;
+        };
+        if object.label_rich_text.is_some() {
+            continue;
+        }
+        let lowered = drawio_label(object.label(), syntax.profile);
+        let rich = (!lowered.formatting.is_empty()).then_some(lowered.formatting);
+        object
+            .set_label_with_rich_text(&lowered.text, rich)
+            .map_err(|error| invalid(&error))?;
+    }
+    for topic in sheet.topics.values_mut() {
+        let Some(syntax) = valid(topic.title_syntax.take()) else {
+            continue;
+        };
+        if !topic.inline_text.is_empty() {
+            continue;
+        }
+        let lowered = drawio_label(&topic.title, syntax.profile);
+        topic.title = lowered.text;
+        topic.inline_text = lowered.formatting;
+    }
+    for relationship in &mut sheet.relationships {
+        if let Some(syntax) = valid(relationship.title_syntax.take()) {
+            relationship.title = drawio_label(&relationship.title, syntax.profile).text;
+        }
+    }
+    for boundary in &mut sheet.boundaries {
+        if let (Some(syntax), Some(title)) =
+            (valid(boundary.title_syntax.take()), &mut boundary.title)
+        {
+            *title = drawio_label(title, syntax.profile).text;
+        }
+    }
+    Ok(std::borrow::Cow::Owned(sheet))
 }
 
 fn has_isolated_scene_containers(sheet: &Sheet) -> bool {

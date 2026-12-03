@@ -608,6 +608,11 @@ impl Sheet {
         rich.validate(title).map_err(EditError::Invalid)?;
         let topic = self.topic_mut(id).unwrap();
         topic.title = title.to_owned();
+        // Markup and inline formatting are mutually exclusive; an unformatted
+        // commit keeps the source syntax metadata.
+        if !rich.is_empty() {
+            topic.title_syntax = None;
+        }
         topic.inline_text = rich;
         Ok(())
     }
@@ -626,10 +631,41 @@ impl Sheet {
 
     pub fn set_markdown_notes(&mut self, id: TopicId, notes: Option<String>) -> EditResult<()> {
         self.require(id)?;
-        self.topic_mut(id).unwrap().notes = notes
-            .filter(|n| !n.trim().is_empty())
-            .map(crate::notes::NoteContent::markdown);
+        let topic = self.topic_mut(id).unwrap();
+        let v2 = topic
+            .notes
+            .as_ref()
+            .is_some_and(crate::notes::NoteContent::is_markdown_v2);
+        topic.notes = notes.filter(|n| !n.trim().is_empty()).map(|source| {
+            if v2 {
+                crate::notes::NoteContent::markdown_v2(source)
+            } else {
+                crate::notes::NoteContent::markdown(source)
+            }
+        });
         Ok(())
+    }
+
+    /// Explicitly changes a note's declared format; the source is unchanged.
+    /// Plain notes cannot be reinterpreted this way (use Markdown formatting first).
+    pub fn set_note_format(
+        &mut self,
+        id: TopicId,
+        format: crate::notes::NoteFormat,
+    ) -> EditResult<()> {
+        self.require(id)?;
+        let topic = self.topic_mut(id).unwrap();
+        match &mut topic.notes {
+            Some(crate::notes::NoteContent::Formatted {
+                format: current, ..
+            }) => {
+                *current = format;
+                Ok(())
+            }
+            _ => Err(EditError::Invalid(
+                "only Markdown notes can change their note format".into(),
+            )),
+        }
     }
 
     pub fn set_hyperlink(&mut self, id: TopicId, link: Option<String>) -> EditResult<()> {
@@ -807,6 +843,7 @@ impl Sheet {
             title: String::new(),
             color: None,
             control_points: None,
+            title_syntax: None,
         });
         Ok(id)
     }
@@ -828,6 +865,36 @@ impl Sheet {
             .find(|r| r.id == id)
             .ok_or(EditError::NotFound)?;
         r.title = title.to_string();
+        Ok(())
+    }
+
+    /// Sets or clears the markup syntax of a relationship label (Inline profile).
+    pub fn set_relationship_title_syntax(
+        &mut self,
+        id: RelationshipId,
+        syntax: Option<crate::markup::MarkupSyntax>,
+    ) -> EditResult<()> {
+        let syntax = checked_label_syntax(syntax)?;
+        self.relationships
+            .iter_mut()
+            .find(|r| r.id == id)
+            .ok_or(EditError::NotFound)?
+            .title_syntax = syntax;
+        Ok(())
+    }
+
+    /// Sets or clears the markup syntax of a boundary label (Inline profile).
+    pub fn set_boundary_title_syntax(
+        &mut self,
+        id: BoundaryId,
+        syntax: Option<crate::markup::MarkupSyntax>,
+    ) -> EditResult<()> {
+        let syntax = checked_label_syntax(syntax)?;
+        self.boundaries
+            .iter_mut()
+            .find(|b| b.id == id)
+            .ok_or(EditError::NotFound)?
+            .title_syntax = syntax;
         Ok(())
     }
 
@@ -921,6 +988,7 @@ impl Sheet {
             range,
             title: None,
             color: None,
+            title_syntax: None,
         });
         Ok(id)
     }
@@ -1071,6 +1139,23 @@ fn natural_key(s: &str) -> Vec<(u8, String, u64)> {
     out
 }
 
+/// Relationship and boundary labels accept only valid Inline-profile markup.
+fn checked_label_syntax(
+    syntax: Option<crate::markup::MarkupSyntax>,
+) -> EditResult<Option<crate::markup::MarkupSyntax>> {
+    if let Some(syntax) = &syntax {
+        syntax
+            .validate()
+            .map_err(|error| EditError::Invalid(error.to_string()))?;
+        if syntax.profile != crate::markup::MarkupProfile::Inline {
+            return Err(EditError::Invalid(
+                "label markup must use the Inline profile".into(),
+            ));
+        }
+    }
+    Ok(syntax)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1095,6 +1180,35 @@ mod tests {
         let r = s.insert_sibling_after(s.root, "x").unwrap();
         assert_eq!(s.parent(r), Some(s.root));
         s.validate().unwrap();
+    }
+
+    #[test]
+    fn source_title_edits_preserve_markup_and_rich_text_conversion_clears_it() {
+        let mut sheet = Sheet::new("Markup", "A **title**");
+        let syntax = crate::markup::MarkupSyntax::gfm(crate::markup::MarkupProfile::Inline);
+        sheet.topic_mut(sheet.root).unwrap().title_syntax = Some(syntax.clone());
+        sheet.set_title(sheet.root, "An edited **title**").unwrap();
+        assert_eq!(
+            sheet.topic(sheet.root).unwrap().title_syntax.as_ref(),
+            Some(&syntax)
+        );
+
+        let card = sheet
+            .add_card(
+                "Card",
+                crate::Vec2::ZERO,
+                crate::Card::new(crate::CardKind::Text, crate::Vec2::new(120.0, 80.0)),
+            )
+            .unwrap();
+        let card_syntax = crate::markup::MarkupSyntax::gfm(crate::markup::MarkupProfile::Label);
+        sheet.topic_mut(card).unwrap().title_syntax = Some(card_syntax);
+        let mut rich = crate::InlineText::default();
+        rich.update_range("Card text", 0..4, |style| style.bold = Some(true))
+            .unwrap();
+        sheet
+            .set_card_title_with_rich_text(card, "Card text", rich)
+            .unwrap();
+        assert!(sheet.topic(card).unwrap().title_syntax.is_none());
     }
 
     #[test]

@@ -1,5 +1,5 @@
 use super::{Entry, Manifest, hydrate};
-use crate::{Format, IoError, formats::archive, import_bytes};
+use crate::{ExportOptions, Format, IoError, formats::archive, import_bytes};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Cursor,
@@ -24,6 +24,184 @@ fn empty_book(sheets: usize) -> Workbook {
             .push(Sheet::new(format!("Sheet {index}"), "Root"));
     }
     book
+}
+
+#[test]
+fn markup_syntax_requires_native_format_58_and_round_trips() {
+    let mut book = empty_book(1);
+    let root = book.sheets[0].root;
+    book.sheets[0].topics.get_mut(&root).unwrap().title_syntax = Some(
+        thinoda_core::markup::MarkupSyntax::gfm(thinoda_core::markup::MarkupProfile::Inline),
+    );
+
+    assert_eq!(crate::required_native_version(&book), 58);
+    let encoded = crate::formats::native_export(&book).unwrap();
+    assert_eq!(crate::formats::native_import(&encoded).unwrap(), book);
+    // Text targets keep the exact source after loss consent (P6).
+    book.sheets[0].topics.get_mut(&root).unwrap().title = "**Bold** & $x+y$".into();
+    for format in [
+        Format::Markdown,
+        Format::Opml,
+        Format::PlainText,
+        Format::Csv,
+        Format::FreeMind,
+    ] {
+        assert_eq!(
+            crate::export_losses(&book, format, &ExportOptions::default())
+                .into_iter()
+                .filter(|loss| matches!(loss, crate::ExportLoss::MarkupExportedAsSource(_)))
+                .collect::<Vec<_>>(),
+            vec![crate::ExportLoss::MarkupExportedAsSource(1)],
+            "{format:?}"
+        );
+        crate::export_bytes(&book, format, &ExportOptions::default())
+            .unwrap_or_else(|error| panic!("{format:?}: {error}"));
+    }
+    let markdown = String::from_utf8(
+        crate::export_bytes(&book, Format::Markdown, &ExportOptions::default()).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        markdown.contains("Bold") && markdown.contains("x+y"),
+        "{markdown}"
+    );
+    // draw.io lowers markup to HTML runs and TeX math under the D21 policy.
+    let drawio = String::from_utf8(
+        crate::export_bytes(&book, Format::DrawIo, &ExportOptions::default()).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        drawio.contains("math=\"1\"") && drawio.contains("\\(x+y\\)"),
+        "{drawio}"
+    );
+    assert!(
+        drawio.contains("font-weight:bold;&quot;&gt;Bold&lt;"),
+        "{drawio}"
+    );
+    book.sheets[0].topics.get_mut(&root).unwrap().title = "Root".into();
+
+    let content = serde_json::to_vec(&book).unwrap();
+    let old_manifest = serde_json::to_vec(&serde_json::json!({
+        "format": "thinoda",
+        "version": 57,
+        "resources": [],
+    }))
+    .unwrap();
+    let old = archive(&[
+        ("manifest.json", old_manifest.as_slice()),
+        ("content.json", content.as_slice()),
+    ])
+    .unwrap();
+    assert!(matches!(
+        crate::formats::native_import(&old),
+        Err(IoError::NewerVersion(message)) if message.contains("native format version 58")
+    ));
+}
+
+#[test]
+fn relationship_and_boundary_markup_round_trips_and_renders_projection() {
+    let mut book = empty_book(1);
+    let sheet = &mut book.sheets[0];
+    let a = sheet.insert_child(sheet.root, "A").unwrap();
+    let b = sheet.insert_child(sheet.root, "B").unwrap();
+    let rel = sheet.add_relationship(a, b).unwrap();
+    let boundary = sheet.add_boundary(&[a, b]).unwrap();
+    sheet
+        .set_relationship_title(rel, "**Rel** <x> & y")
+        .unwrap();
+    sheet
+        .set_boundary_title(boundary, Some("_Zone_ one".into()))
+        .unwrap();
+    let inline =
+        thinoda_core::markup::MarkupSyntax::gfm(thinoda_core::markup::MarkupProfile::Inline);
+    sheet
+        .set_relationship_title_syntax(rel, Some(inline.clone()))
+        .unwrap();
+    sheet
+        .set_boundary_title_syntax(boundary, Some(inline))
+        .unwrap();
+
+    assert_eq!(crate::required_native_version(&book), 58);
+    let encoded = crate::formats::native_export(&book).unwrap();
+    assert_eq!(crate::formats::native_import(&encoded).unwrap(), book);
+    assert_eq!(
+        crate::export_losses(&book, Format::XMind, &ExportOptions::default())
+            .into_iter()
+            .filter(|loss| matches!(loss, crate::ExportLoss::MarkupExportedAsSource(_)))
+            .collect::<Vec<_>>(),
+        vec![crate::ExportLoss::MarkupExportedAsSource(2)]
+    );
+    let xmind = crate::export_bytes(&book, Format::XMind, &ExportOptions::default()).unwrap();
+    assert_eq!(import_bytes(Format::XMind, &xmind).unwrap(), book);
+
+    let svg = String::from_utf8(
+        crate::export_bytes(&book, Format::Svg, &ExportOptions::default()).unwrap(),
+    )
+    .unwrap();
+    assert!(svg.contains("Rel &lt;x&gt; &amp; y"), "{svg}");
+    assert!(svg.contains("Zone one"), "{svg}");
+    assert!(!svg.contains("**Rel") && !svg.contains("_Zone_"), "{svg}");
+}
+
+#[test]
+fn table_cell_markup_uses_object_labels_without_changing_column_tracks() {
+    let mut book = Workbook::new(Sheet::new("Board", ""));
+    let sheet = &mut book.sheets[0];
+    let table = sheet.insert_canvas_table(Vec2::ZERO, 2, 2, None).unwrap();
+    let before = sheet.canvas.scene.tables[&table].clone();
+    let cell = before.cells[0].id;
+    let object = sheet.canvas.object_mut(cell).unwrap();
+    object.set_label("**Cell** <1>").unwrap();
+    object.label_syntax = Some(thinoda_core::markup::MarkupSyntax::gfm(
+        thinoda_core::markup::MarkupProfile::Label,
+    ));
+    sheet.validate().unwrap();
+    assert_eq!(sheet.canvas.scene.tables[&table], before);
+    assert_eq!(crate::required_native_version(&book), 58);
+    let encoded = crate::formats::native_export(&book).unwrap();
+    assert_eq!(crate::formats::native_import(&encoded).unwrap(), book);
+    let svg = String::from_utf8(
+        crate::export_bytes(&book, Format::Svg, &ExportOptions::default()).unwrap(),
+    )
+    .unwrap();
+    assert!(svg.contains("Cell") && svg.contains("&lt;1&gt;"), "{svg}");
+    assert!(!svg.contains("**Cell"), "{svg}");
+}
+
+#[test]
+fn markdown_v2_notes_require_native_format_58_and_survive_xmind() {
+    let mut book = empty_book(1);
+    let root = book.sheets[0].root;
+    book.sheets[0].topics.get_mut(&root).unwrap().notes = Some(
+        thinoda_core::notes::NoteContent::markdown_v2("Area $\\pi r^2$".into()),
+    );
+    assert_eq!(crate::required_native_version(&book), 58);
+    let encoded = crate::formats::native_export(&book).unwrap();
+    assert_eq!(crate::formats::native_import(&encoded).unwrap(), book);
+    // Notes are not drawn in visual exports, so v2 notes never block them.
+    assert!(crate::export_bytes(&book, Format::Svg, &ExportOptions::default()).is_ok());
+    assert_eq!(
+        crate::export_losses(&book, Format::XMind, &ExportOptions::default()),
+        vec![crate::ExportLoss::MarkupExportedAsSource(1)]
+    );
+    let xmind = crate::export_bytes(&book, Format::XMind, &ExportOptions::default()).unwrap();
+    assert_eq!(import_bytes(Format::XMind, &xmind).unwrap(), book);
+    let content = serde_json::to_vec(&book).unwrap();
+    let old_manifest = serde_json::to_vec(&serde_json::json!({
+        "format": "thinoda",
+        "version": 57,
+        "resources": [],
+    }))
+    .unwrap();
+    let old = archive(&[
+        ("manifest.json", old_manifest.as_slice()),
+        ("content.json", content.as_slice()),
+    ])
+    .unwrap();
+    assert!(matches!(
+        crate::formats::native_import(&old),
+        Err(IoError::NewerVersion(message)) if message.contains("native format version 58")
+    ));
 }
 
 fn entry(sheet: usize, name: &str, bytes: &[u8]) -> Entry {

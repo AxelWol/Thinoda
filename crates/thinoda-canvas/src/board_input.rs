@@ -615,6 +615,259 @@ impl MapView {
         Ok(id)
     }
 
+    /// Inserts a built-in Smart Object with editable starter data, selecting it.
+    pub fn insert_board_smart_object(
+        &mut self,
+        doc: &mut Document,
+        definition_id: &str,
+    ) -> EditResult<CanvasObjectId> {
+        use thinoda_core::{
+            data_table::{Cell, Column, ColumnKind, DataTable, Row},
+            smart_object::{SmartObjectRef, SmartViewRef},
+            smart_view::{SmartMarkFamily, builtin_smart_view},
+        };
+        self.try_commit_edit(doc)?;
+        self.try_commit_board_label(doc)?;
+        let definition = builtin_smart_view("thinoda.smart", definition_id)
+            .ok_or_else(|| EditError::Invalid("unknown Smart Object view".into()))?;
+        let is_timeline = definition.mark == SmartMarkFamily::Timeline;
+        if !is_timeline
+            && !matches!(
+                definition.mark,
+                SmartMarkFamily::Column
+                    | SmartMarkFamily::Bar
+                    | SmartMarkFamily::Line
+                    | SmartMarkFamily::Area
+                    | SmartMarkFamily::Pie
+                    | SmartMarkFamily::Doughnut
+                    | SmartMarkFamily::Scatter
+            )
+        {
+            return Err(EditError::Invalid(
+                "unsupported Smart Object chart view".into(),
+            ));
+        }
+        let is_scatter = definition.mark == SmartMarkFamily::Scatter;
+        let layout = self.layout_for(doc);
+        let scene = thinoda_core::scene::build_scene(doc.sheet(), &layout);
+        let size = if is_timeline {
+            Vec2::new(480.0, 260.0)
+        } else {
+            Vec2::new(360.0, 240.0)
+        };
+        let center = insert_spot(doc.sheet(), self, &scene, size);
+        let id = doc.edit_sheet("Insert Smart Object", |sheet| {
+            let table_id = sheet.alloc_data_table_id();
+            let mut table = DataTable::new(table_id);
+            let mut bindings = std::collections::BTreeMap::new();
+            if is_timeline {
+                use thinoda_core::timeline::{
+                    DESCRIPTION_ROLE, END_ROLE, EVENT_ID_ROLE, LANE_ROLE, LINK_ROLE, MARKER_ROLE,
+                    START_ROLE, TITLE_ROLE,
+                };
+                let event_id = sheet.alloc_data_column_id();
+                let start = sheet.alloc_data_column_id();
+                let end = sheet.alloc_data_column_id();
+                let title = sheet.alloc_data_column_id();
+                let description = sheet.alloc_data_column_id();
+                let link = sheet.alloc_data_column_id();
+                let lane = sheet.alloc_data_column_id();
+                let marker = sheet.alloc_data_column_id();
+                table.columns = vec![
+                    Column::new(event_id, "Event ID", ColumnKind::Text),
+                    Column::new(start, "Start", ColumnKind::Date),
+                    Column::new(end, "End", ColumnKind::Date),
+                    Column::new(title, "Title", ColumnKind::Text),
+                    Column::new(description, "Description", ColumnKind::Text),
+                    Column::new(link, "Link", ColumnKind::Link),
+                    Column::new(lane, "Lane", ColumnKind::Text),
+                    Column::new(marker, "Marker", ColumnKind::Text),
+                ];
+                let sample_events = [
+                    (
+                        "E1",
+                        (1, 15),
+                        Some((1, 17)),
+                        "Discovery",
+                        "Define scope and users",
+                        "Planning",
+                        "bar",
+                    ),
+                    (
+                        "E2",
+                        (2, 6),
+                        None,
+                        "Prototype",
+                        "Test the core workflow",
+                        "Design",
+                        "dot",
+                    ),
+                    (
+                        "E3",
+                        (3, 12),
+                        Some((3, 18)),
+                        "Build",
+                        "Implement and validate",
+                        "Engineering",
+                        "bar",
+                    ),
+                    (
+                        "E4",
+                        (4, 3),
+                        None,
+                        "Release",
+                        "Review launch readiness",
+                        "Delivery",
+                        "diamond",
+                    ),
+                ];
+                table.rows = sample_events
+                    .into_iter()
+                    .map(
+                        |(
+                            event_id_value,
+                            (start_month, start_day),
+                            end_date,
+                            title_value,
+                            description_value,
+                            lane_value,
+                            marker_value,
+                        )| {
+                            let start_date = thinoda_core::schedule::LocalDate::new(
+                                2025,
+                                start_month,
+                                start_day,
+                            )
+                            .expect("valid starter timeline date");
+                            let end_cell = end_date.map_or(Cell::Empty, |(month, day)| {
+                                Cell::Date(
+                                    thinoda_core::schedule::LocalDate::new(2025, month, day)
+                                        .expect("valid starter timeline date"),
+                                )
+                            });
+                            Row::new(
+                                sheet.alloc_data_row_id(),
+                                vec![
+                                    Cell::Text(event_id_value.into()),
+                                    Cell::Date(start_date),
+                                    end_cell,
+                                    Cell::Text(title_value.into()),
+                                    Cell::Text(description_value.into()),
+                                    Cell::Empty,
+                                    Cell::Text(lane_value.into()),
+                                    Cell::Text(marker_value.into()),
+                                ],
+                            )
+                        },
+                    )
+                    .collect();
+                for (role, column) in [
+                    (EVENT_ID_ROLE, event_id),
+                    (START_ROLE, start),
+                    (END_ROLE, end),
+                    (TITLE_ROLE, title),
+                    (DESCRIPTION_ROLE, description),
+                    (LINK_ROLE, link),
+                    (LANE_ROLE, lane),
+                    (MARKER_ROLE, marker),
+                ] {
+                    bindings.insert(role.into(), vec![column]);
+                }
+            } else {
+                let (x_or_category, y_or_value, extra_series) = (
+                    sheet.alloc_data_column_id(),
+                    sheet.alloc_data_column_id(),
+                    sheet.alloc_data_column_id(),
+                );
+                if is_scatter {
+                    table.columns = vec![
+                        Column::new(x_or_category, "X", ColumnKind::Number),
+                        Column::new(y_or_value, "Y", ColumnKind::Number),
+                    ];
+                    table.rows = [(1.0, 6.0), (2.0, 4.0), (3.0, 8.0), (4.0, 7.0)]
+                        .into_iter()
+                        .map(|(x, y)| {
+                            Row::new(
+                                sheet.alloc_data_row_id(),
+                                vec![Cell::Number(x), Cell::Number(y)],
+                            )
+                        })
+                        .collect();
+                } else {
+                    let part_to_whole = matches!(
+                        definition.mark,
+                        SmartMarkFamily::Pie | SmartMarkFamily::Doughnut
+                    );
+                    table.columns = vec![
+                        Column::new(x_or_category, "Category", ColumnKind::Text),
+                        Column::new(y_or_value, "Series 1", ColumnKind::Number),
+                    ];
+                    if !part_to_whole {
+                        table.columns.push(Column::new(
+                            extra_series,
+                            "Series 2",
+                            ColumnKind::Number,
+                        ));
+                    }
+                    table.rows = [
+                        ("A", 6.0, 4.0),
+                        ("B", 4.0, 7.0),
+                        ("C", 8.0, 5.0),
+                        ("D", 5.0, 6.0),
+                    ]
+                    .into_iter()
+                    .map(|(category, first, second)| {
+                        let mut cells = vec![Cell::Text(category.into()), Cell::Number(first)];
+                        if !part_to_whole {
+                            cells.push(Cell::Number(second));
+                        }
+                        Row::new(sheet.alloc_data_row_id(), cells)
+                    })
+                    .collect();
+                }
+                if is_scatter {
+                    bindings.insert("x".into(), vec![x_or_category]);
+                    bindings.insert("y".into(), vec![y_or_value]);
+                } else {
+                    bindings.insert("category".into(), vec![x_or_category]);
+                    let mut values = vec![y_or_value];
+                    if !matches!(
+                        definition.mark,
+                        SmartMarkFamily::Pie | SmartMarkFamily::Doughnut
+                    ) {
+                        values.push(extra_series);
+                    }
+                    bindings.insert("values".into(), values);
+                }
+            }
+            let smart = SmartObjectRef {
+                table: table_id,
+                view: SmartViewRef {
+                    package: definition.package.clone(),
+                    definition: definition.id.clone(),
+                    definition_hash: definition.content_hash(),
+                    package_resource: None,
+                },
+                edit_revision: 0,
+                bindings,
+                elements: Default::default(),
+                options: Default::default(),
+                series_orientation: Default::default(),
+            };
+            let mut object = CanvasObject::shape(
+                ShapeKind::Rectangle,
+                thinoda_core::Rect::from_center_size(center, size),
+            );
+            object.smart = Some(smart);
+            sheet
+                .add_smart_object(object, table)
+                .map_err(EditError::Invalid)
+        })?;
+        select_hit(self, doc.sheet(), SceneHit::Object(id), false);
+        self.reveal_board_object(id);
+        Ok(id)
+    }
+
     pub fn has_board_label_changes(&self) -> bool {
         self.board_input.label.as_ref().is_some_and(|edit| {
             edit.text != edit.original
@@ -2235,16 +2488,7 @@ pub(super) fn selected_control_rects(
         .filter(|control| !control.hover)
         .map(|control| arrow_rect(view, control.point))
         .filter(|rect| view.canvas_rect.intersects(*rect))
-        .chain(
-            table_append_controls(view, sheet, layout, scene)
-                .into_iter()
-                .map(|(_, _, rect)| rect),
-        )
-        .chain(
-            table_track_controls(view, sheet, layout, scene)
-                .into_iter()
-                .map(|(_, _, _, _, rect)| rect),
-        )
+        .chain(table_control_rects(view, sheet, layout, scene))
         .collect()
 }
 
@@ -2409,8 +2653,17 @@ fn interact_table_track_controls(
             ));
             blocked = true;
         }
-        if response.has_focus() {
-            view.board_input.control_focused = true;
+        view.board_input.control_focused |= response.has_focus();
+        if response.has_focus()
+            && !table_control_keys(
+                ui,
+                doc,
+                view,
+                layout,
+                scene,
+                table_track_id(id, axis, index),
+            )
+        {
             let delta = ui.input_mut(|input| {
                 let (decrease, increase) = match axis {
                     TableAxis::Row => (Key::ArrowUp, Key::ArrowDown),
@@ -2603,6 +2856,8 @@ fn interact_table_append_controls(
                 }
             }
             blocked = true;
+        } else if response.has_focus() {
+            table_control_keys(ui, doc, view, layout, scene, table_append_id(id, axis));
         }
         view.board_input.control_focused |= response.has_focus();
     }
@@ -2627,6 +2882,367 @@ fn paint_table_append_controls(
         painter.line_segment([center - vec2(0.0, 4.0), center + vec2(0.0, 4.0)], stroke);
         if focused {
             painter.circle_stroke(center, 12.0, Stroke::new(1.5, view.accent));
+        }
+    }
+}
+
+/// Delete buttons for the selected cell's start row and column, placed beside
+/// the table frame like the track handles. Hidden on a table's last row or
+/// column and whenever the append and track controls are hidden.
+fn table_delete_controls(
+    view: &MapView,
+    sheet: &Sheet,
+    layout: &Layout,
+    scene: &Scene,
+) -> Vec<(
+    CanvasObjectId,
+    thinoda_core::scene_table::TableAxis,
+    usize,
+    Rect,
+)> {
+    use thinoda_core::scene_table::{TableAxis, selected_table};
+    if view.board_tool != BoardTool::Select
+        || view.editing.is_some()
+        || view.editing_board_object().is_some()
+        || view.board_input.is_active()
+        || !view.selection.is_empty()
+        || view.selected_object.is_some()
+    {
+        return Vec::new();
+    }
+    let [selected] = view.board_selection.as_slice() else {
+        return Vec::new();
+    };
+    let Some((id, table)) = selected_table(&sheet.canvas, *selected) else {
+        return Vec::new();
+    };
+    let Some(cell) = table.cell(*selected) else {
+        return Vec::new();
+    };
+    if !board_actions::member_is_movable(sheet, BoardMember::Object(id)) {
+        return Vec::new();
+    }
+    let (Some(item), Some(object)) = (scene.item(SceneId::Object(id)), sheet.canvas.object(id))
+    else {
+        return Vec::new();
+    };
+    let Ok(body) = thinoda_core::scene_table::table_body(
+        object.rect,
+        thinoda_core::scene_table::table_header(&sheet.canvas, id),
+    ) else {
+        return Vec::new();
+    };
+    let frame = view.xf().rect(object.rect);
+    let existing: Vec<_> = controls(view, sheet, layout, scene)
+        .into_iter()
+        .filter(|control| !control.hover)
+        .map(|control| arrow_rect(view, control.point).expand(2.0))
+        .chain(
+            table_append_controls(view, sheet, layout, scene)
+                .into_iter()
+                .map(|(_, _, rect)| rect.expand(2.0)),
+        )
+        .chain(
+            table_track_controls(view, sheet, layout, scene)
+                .into_iter()
+                .map(|(_, _, _, _, rect)| rect.expand(2.0)),
+        )
+        .collect();
+    [TableAxis::Row, TableAxis::Column]
+        .into_iter()
+        .filter(|axis| table.tracks(*axis).len() > 1)
+        .filter_map(|axis| {
+            let index = cell.start(axis);
+            let tracks = table.tracks(axis);
+            let middle = tracks[..index].iter().sum::<f32>() + tracks[index] * 0.5;
+            [12.0, 36.0, 60.0, 84.0, 108.0]
+                .into_iter()
+                .find_map(|distance| {
+                    let center = match axis {
+                        TableAxis::Row => pos2(
+                            frame.left() - distance,
+                            view.xf().pos(Vec2::new(body.min.x, body.min.y + middle)).y,
+                        ),
+                        TableAxis::Column => pos2(
+                            view.xf().pos(Vec2::new(body.min.x + middle, body.min.y)).x,
+                            frame.top() - distance,
+                        ),
+                    };
+                    let rect = Rect::from_center_size(center, vec2(20.0, 20.0));
+                    (view.canvas_rect.contains(rect.min)
+                        && view.canvas_rect.contains(rect.max)
+                        && !existing.iter().any(|other| other.intersects(rect))
+                        && item.clip.is_none_or(|clip| {
+                            let clip = view.xf().rect(clip);
+                            clip.contains(rect.min) && clip.contains(rect.max)
+                        }))
+                    .then_some((id, axis, index, rect))
+                })
+        })
+        .collect()
+}
+
+fn table_delete_id(id: CanvasObjectId, axis: thinoda_core::scene_table::TableAxis) -> Id {
+    MapCanvas::id().with(("table-delete", id, axis))
+}
+
+/// Every on-canvas table control rectangle; hover arrows yield to them.
+fn table_control_rects(view: &MapView, sheet: &Sheet, layout: &Layout, scene: &Scene) -> Vec<Rect> {
+    table_append_controls(view, sheet, layout, scene)
+        .into_iter()
+        .map(|(_, _, rect)| rect)
+        .chain(
+            table_track_controls(view, sheet, layout, scene)
+                .into_iter()
+                .map(|(_, _, _, _, rect)| rect),
+        )
+        .chain(
+            table_delete_controls(view, sheet, layout, scene)
+                .into_iter()
+                .map(|(_, _, _, rect)| rect),
+        )
+        .collect()
+}
+
+/// Table control IDs in Tab order: track handles, delete buttons, append buttons.
+fn table_control_ids(view: &MapView, sheet: &Sheet, layout: &Layout, scene: &Scene) -> Vec<Id> {
+    table_track_controls(view, sheet, layout, scene)
+        .into_iter()
+        .map(|(id, axis, index, _, _)| table_track_id(id, axis, index))
+        .chain(
+            table_delete_controls(view, sheet, layout, scene)
+                .into_iter()
+                .map(|(id, axis, _, _)| table_delete_id(id, axis)),
+        )
+        .chain(
+            table_append_controls(view, sheet, layout, scene)
+                .into_iter()
+                .map(|(id, axis, _)| table_append_id(id, axis)),
+        )
+        .collect()
+}
+
+/// Keyboard-reachable control IDs, in Tab order.
+fn tab_targets(view: &MapView, sheet: &Sheet, layout: &Layout, scene: &Scene) -> Vec<Id> {
+    tab_controls(view, sheet, layout, scene)
+        .into_iter()
+        .map(control_id)
+        .chain(table_control_ids(view, sheet, layout, scene))
+        .collect()
+}
+
+/// Moves focus from the control `current` (owned by `item`) to its Tab
+/// neighbour: back to the item before the first control, or on to the next
+/// item after the last. Returns whether `current` is a Tab target.
+#[allow(clippy::too_many_arguments)]
+fn move_control_focus(
+    ui: &Ui,
+    doc: &Document,
+    view: &mut MapView,
+    layout: &Layout,
+    scene: &Scene,
+    current: Id,
+    item: SceneId,
+    reverse: bool,
+) -> bool {
+    let targets = tab_targets(view, doc.sheet(), layout, scene);
+    let Some(index) = targets.iter().position(|target| *target == current) else {
+        return false;
+    };
+    if reverse && index == 0 {
+        ui.ctx()
+            .memory_mut(|memory| memory.request_focus(item_id(item)));
+    } else if reverse || index + 1 < targets.len() {
+        let next = if reverse { index - 1 } else { index + 1 };
+        ui.ctx()
+            .memory_mut(|memory| memory.request_focus(targets[next]));
+    } else {
+        cycle_selection(ui, doc, view, layout, scene, false);
+    }
+    true
+}
+
+/// Tab, Shift+Tab and Escape for a focused table control, matching the
+/// standard selection controls. Returns whether a key was handled.
+fn table_control_keys(
+    ui: &Ui,
+    doc: &Document,
+    view: &mut MapView,
+    layout: &Layout,
+    scene: &Scene,
+    current: Id,
+) -> bool {
+    if view.board_input.gesture.is_some() {
+        return false;
+    }
+    let [selected] = view.board_selection.as_slice() else {
+        return false;
+    };
+    let item = SceneId::Object(*selected);
+    ui.ctx().memory_mut(|memory| {
+        memory.set_focus_lock_filter(
+            current,
+            EventFilter {
+                tab: true,
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                escape: true,
+            },
+        )
+    });
+    for (modifiers, reverse) in [(Modifiers::SHIFT, true), (Modifiers::NONE, false)] {
+        if ui.input_mut(|input| input.consume_key(modifiers, Key::Tab)) {
+            move_control_focus(ui, doc, view, layout, scene, current, item, reverse);
+            return true;
+        }
+    }
+    if ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)) {
+        ui.ctx()
+            .memory_mut(|memory| memory.request_focus(MapCanvas::id()));
+        return true;
+    }
+    false
+}
+
+fn interact_table_delete_controls(
+    ui: &mut Ui,
+    doc: &mut Document,
+    view: &mut MapView,
+    layout: &Layout,
+    scene: &Scene,
+    enabled: bool,
+    out: &mut CanvasOutput,
+) -> bool {
+    use thinoda_core::scene_table::TableAxis;
+    if !enabled {
+        return false;
+    }
+    let mut blocked = false;
+    let mut pending = None;
+    for (id, axis, index, rect) in table_delete_controls(view, doc.sheet(), layout, scene) {
+        let control = table_delete_id(id, axis);
+        let response = ui.interact(rect, control, Sense::click() | Sense::FOCUSABLE);
+        let label = match axis {
+            TableAxis::Row => &view.board_labels.delete_table_row,
+            TableAxis::Column => &view.board_labels.delete_table_column,
+        };
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+        response.clone().on_hover_text(label);
+        blocked |= response.hovered()
+            || response.is_pointer_button_down_on()
+            || ui
+                .input(|input| input.pointer.press_origin())
+                .is_some_and(|point| rect.contains(point));
+        let focused = response.has_focus();
+        let keyboard = focused
+            && ui.input_mut(|input| {
+                input.consume_key(Modifiers::NONE, Key::Enter)
+                    || input.consume_key(Modifiers::NONE, Key::Space)
+            });
+        if (response.clicked() || keyboard) && pending.is_none() {
+            pending = Some((id, axis, index, focused));
+            blocked = true;
+        } else if focused {
+            table_control_keys(ui, doc, view, layout, scene, control);
+        }
+        view.board_input.control_focused |= focused;
+    }
+    // Deleting changes the grid, so it runs once every delete button of this
+    // frame has registered against the same geometry.
+    if let Some((id, axis, index, focused)) = pending {
+        delete_table_track(
+            ui,
+            doc,
+            view,
+            layout,
+            scene,
+            (id, axis, index),
+            focused,
+            out,
+        );
+    }
+    blocked
+}
+
+/// Deletes one table row or column, then selects the cell that now covers the
+/// deleted cell's slot (or keeps a merged cell that survives) so deletion can
+/// repeat. Focus stays on the button while it remains, else on the selection.
+#[allow(clippy::too_many_arguments)]
+fn delete_table_track(
+    ui: &Ui,
+    doc: &mut Document,
+    view: &mut MapView,
+    layout: &Layout,
+    scene: &Scene,
+    (id, axis, index): (CanvasObjectId, thinoda_core::scene_table::TableAxis, usize),
+    focused: bool,
+    out: &mut CanvasOutput,
+) {
+    use thinoda_core::scene_table::TableAxis;
+    if !prepare_edit(doc, view, out) {
+        return;
+    }
+    let selected = view.board_selection.first().copied();
+    let slot = selected.and_then(|cell| {
+        let cell = doc.sheet().canvas.scene.tables.get(&id)?.cell(cell)?;
+        Some((cell.start(TableAxis::Row), cell.start(TableAxis::Column)))
+    });
+    if let Err(error) = doc.delete_canvas_table_track(id, axis, index) {
+        out.error = Some(error);
+        return;
+    }
+    let next = doc
+        .sheet()
+        .canvas
+        .scene
+        .tables
+        .get(&id)
+        .and_then(|table| {
+            selected
+                .filter(|cell| table.cell(*cell).is_some())
+                .or_else(|| {
+                    let (row, column) = slot?;
+                    let last = table.tracks(axis).len().checked_sub(1)?;
+                    let (row, column) = match axis {
+                        TableAxis::Row => (row.min(last), column),
+                        TableAxis::Column => (row, column.min(last)),
+                    };
+                    table.cell_at(row, column).map(|cell| cell.id)
+                })
+        })
+        .unwrap_or(id);
+    view.select_board_object(next);
+    if focused
+        && !table_delete_controls(view, doc.sheet(), layout, scene)
+            .iter()
+            .any(|(table, other, _, _)| *table == id && *other == axis)
+    {
+        ui.ctx()
+            .memory_mut(|memory| memory.request_focus(item_id(SceneId::Object(next))));
+    }
+    ui.ctx().request_repaint();
+}
+
+fn paint_table_delete_controls(
+    painter: &egui::Painter,
+    view: &MapView,
+    sheet: &Sheet,
+    layout: &Layout,
+    scene: &Scene,
+) {
+    let danger = painter.ctx().global_style().visuals.error_fg_color;
+    for (id, axis, _, rect) in table_delete_controls(view, sheet, layout, scene) {
+        let focused = painter
+            .ctx()
+            .memory(|memory| memory.has_focus(table_delete_id(id, axis)));
+        let center = rect.center();
+        painter.circle_filled(center, 9.0, danger);
+        let stroke = Stroke::new(if focused { 2.2 } else { 1.6 }, Color32::WHITE);
+        let arm = 3.5;
+        painter.line_segment([center - vec2(arm, arm), center + vec2(arm, arm)], stroke);
+        painter.line_segment([center + vec2(-arm, arm), center + vec2(arm, -arm)], stroke);
+        if focused {
+            painter.circle_stroke(center, 12.0, Stroke::new(1.5, danger));
         }
     }
 }
@@ -3761,22 +4377,16 @@ fn keyboard_control(
     });
     for (modifiers, reverse) in [(Modifiers::SHIFT, true), (Modifiers::NONE, false)] {
         if ui.input_mut(|input| input.consume_key(modifiers, Key::Tab)) {
-            let controls = tab_controls(view, doc.sheet(), layout, scene);
-            if let Some(index) = controls
-                .iter()
-                .position(|candidate| control_id(*candidate) == control_id(control))
-            {
-                if reverse && index == 0 {
-                    ui.ctx()
-                        .memory_mut(|memory| memory.request_focus(item_id(control.item)));
-                } else if reverse || index + 1 < controls.len() {
-                    let next = if reverse { index - 1 } else { index + 1 };
-                    ui.ctx()
-                        .memory_mut(|memory| memory.request_focus(control_id(controls[next])));
-                } else {
-                    cycle_selection(ui, doc, view, layout, scene, false);
-                }
-            }
+            move_control_focus(
+                ui,
+                doc,
+                view,
+                layout,
+                scene,
+                control_id(control),
+                control.item,
+                reverse,
+            );
             return;
         }
     }
@@ -4014,15 +4624,7 @@ fn interact_controls(
     let mut blocked = view.board_input.is_active();
     let mut arrow_hovered = false;
     let now = ui.input(|input| input.time);
-    let table_rects: Vec<_> = table_append_controls(view, doc.sheet(), layout, scene)
-        .into_iter()
-        .map(|(_, _, rect)| rect)
-        .chain(
-            table_track_controls(view, doc.sheet(), layout, scene)
-                .into_iter()
-                .map(|(_, _, _, _, rect)| rect),
-        )
-        .collect();
+    let table_rects = table_control_rects(view, doc.sheet(), layout, scene);
     for control in controls(view, doc.sheet(), layout, scene) {
         let rect = arrow_rect(view, control.point);
         if !view.canvas_rect.intersects(rect)
@@ -4768,7 +5370,9 @@ pub(super) fn interact(
     let standard_controls = interact_controls(ui, doc, view, layout, scene, enabled, out);
     let table_controls = interact_table_append_controls(ui, doc, view, layout, scene, enabled, out);
     let track_controls = interact_table_track_controls(ui, doc, view, layout, scene, enabled, out);
-    let over_controls = standard_controls || table_controls || track_controls;
+    let delete_controls =
+        interact_table_delete_controls(ui, doc, view, layout, scene, enabled, out);
+    let over_controls = standard_controls || table_controls || track_controls || delete_controls;
     update_hover_shape(view, doc.sheet(), scene, response, over_controls);
     if !over_controls
         && view.board_input.gesture.is_none()
@@ -5459,7 +6063,7 @@ fn endpoint_description(
             .filter(|_| !sheet.is_anchor(id))
             .map_or_else(
                 || view.board_labels.free_point.clone(),
-                |topic| topic.title.clone(),
+                |topic| topic.display_title().into_owned(),
             ),
         Endpoint::Object(id) => index.objects.get(&id).map_or_else(
             || view.board_labels.free_point.clone(),
@@ -5467,7 +6071,7 @@ fn endpoint_description(
                 if !object.alt_text.is_empty() {
                     object.alt_text.clone()
                 } else if !object.label().is_empty() {
-                    object.label().to_owned()
+                    object.display_label().into_owned()
                 } else {
                     object_kind_name(view, &object.kind).to_owned()
                 }
@@ -5511,7 +6115,7 @@ fn item_label(
                 None => String::new(),
             };
             (
-                format!("{kind}{}", topic.title),
+                format!("{kind}{}", topic.display_title()),
                 selected_topics.contains(&id),
                 !index.topic_is_unlocked(sheet, id),
             )
@@ -5524,9 +6128,9 @@ fn item_label(
                 object_kind_name(view, &object.kind)
             };
             let description = if !object.alt_text.is_empty() {
-                object.alt_text.as_str()
+                std::borrow::Cow::Borrowed(object.alt_text.as_str())
             } else {
-                object.label()
+                object.display_label()
             };
             let mut label = if description.is_empty() {
                 kind.to_owned()
@@ -5732,9 +6336,10 @@ fn cycle_selection(
     let id = items[index].id;
     select_item(view, doc.sheet(), id);
     let target = if reverse {
-        tab_controls(view, doc.sheet(), layout, scene)
+        tab_targets(view, doc.sheet(), layout, scene)
             .last()
-            .map_or_else(|| item_id(id), |control| control_id(*control))
+            .copied()
+            .unwrap_or_else(|| item_id(id))
     } else {
         item_id(id)
     };
@@ -5851,13 +6456,21 @@ pub(super) fn keyboard(
         if ctx.input_mut(|input| input.consume_key(modifiers, Key::Tab)) {
             let focused = ctx.memory(|memory| memory.focused());
             let first = tab_controls(view, doc.sheet(), layout, scene)
-                .into_iter()
-                .next();
+                .first()
+                .map(|control| (control_id(*control), control.item))
+                .or_else(|| {
+                    let [id] = view.board_selection.as_slice() else {
+                        return None;
+                    };
+                    table_control_ids(view, doc.sheet(), layout, scene)
+                        .first()
+                        .map(|target| (*target, SceneId::Object(*id)))
+                });
             if !reverse
-                && let Some(control) = first
-                && focused == Some(item_id(control.item))
+                && let Some((target, item)) = first
+                && focused == Some(item_id(item))
             {
-                ctx.memory_mut(|memory| memory.request_focus(control_id(control)));
+                ctx.memory_mut(|memory| memory.request_focus(target));
             } else {
                 cycle_selection(ui, doc, view, layout, scene, reverse);
             }
@@ -6041,6 +6654,7 @@ pub(super) fn paint(
     let xf = view.xf();
     paint_table_append_controls(painter, view, sheet, layout, scene);
     paint_table_track_controls(painter, view, sheet, layout, scene);
+    paint_table_delete_controls(painter, view, sheet, layout, scene);
     for id in &view.board_selection {
         let Some(item) = scene.item(SceneId::Object(*id)) else {
             continue;
@@ -6095,15 +6709,7 @@ pub(super) fn paint(
         }
     }
 
-    let table_rects: Vec<_> = table_append_controls(view, sheet, layout, scene)
-        .into_iter()
-        .map(|(_, _, rect)| rect)
-        .chain(
-            table_track_controls(view, sheet, layout, scene)
-                .into_iter()
-                .map(|(_, _, _, _, rect)| rect),
-        )
-        .collect();
+    let table_rects = table_control_rects(view, sheet, layout, scene);
     for control in controls(view, sheet, layout, scene) {
         let center = xf.pos(control.point);
         if !view.canvas_rect.contains(center)

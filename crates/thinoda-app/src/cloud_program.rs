@@ -137,6 +137,8 @@ pub(crate) const CLOUD_UI_KEYS: &[&str] = &[
     "draw.io collapsed container state was not preserved; imported containers are expanded",
     "draw.io cards nested in a scene were imported as standalone board cards; their containment is not preserved",
     "draw.io cards, frames or extra layers were placed on the base layer; their layer assignment is not preserved",
+    "draw.io LaTeX math labels were imported as Markdown math; Thinoda draws its equation subset",
+    "Some draw.io math stayed literal text: AsciiMath, unsupported LaTeX commands, formatted labels or additional connector labels",
     "Other unsupported map data",
     "Parent folder",
     "Progress is indeterminate. Cancel cannot undo an upload already accepted by the provider.",
@@ -997,7 +999,7 @@ impl ThinodaApp {
         let allowed = activation_allowed
             && widgets::touch_activation_allowed(ui.ctx())
             && !self.file_ops.inline();
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         widgets::page_section(ui, t("Local backups"), |ui| {
             widgets::caption(
                 ui,

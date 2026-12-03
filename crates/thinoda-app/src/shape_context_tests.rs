@@ -1850,3 +1850,92 @@ fn arrange_card_geometry_hides_rotation_for_sankey_connections() {
             .is_none()
     );
 }
+
+#[test]
+fn compact_inspector_rail_opens_one_tab_and_closes_the_pane() {
+    let mut app = ThinodaApp::headless();
+    app.settings.ai.enabled = false;
+    app.settings.show_format_panel = false;
+    app.new_doc(templates::instantiate("blank-canvas"));
+    let mut h = harness_with_size(app, vec2(390.0, 800.0));
+    h.run_steps(4);
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Format Panel")
+            .is_none()
+    );
+
+    h.get_by_role_and_label(Role::Button, "Data panel").click();
+    h.run_steps(4);
+    assert!(h.state().settings.show_format_panel);
+    assert_eq!(h.state().format_tab, crate::app::FormatTab::Data);
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Close panel")
+            .is_some()
+    );
+
+    h.get_by_role_and_label(Role::Button, "Style panel").click();
+    h.run_steps(4);
+    assert!(h.state().settings.show_format_panel);
+    assert_eq!(h.state().format_tab, crate::app::FormatTab::Style);
+
+    h.get_by_role_and_label(Role::Button, "Style panel").click();
+    h.run_steps(4);
+    assert!(!h.state().settings.show_format_panel);
+
+    h.get_by_role_and_label(Role::Button, "Stencils panel")
+        .click();
+    h.run_steps(4);
+    assert!(h.state().settings.show_format_panel);
+    h.get_by_role_and_label(Role::Button, "Close panel").click();
+    h.run_steps(4);
+    assert!(!h.state().settings.show_format_panel);
+}
+
+#[test]
+fn compact_inspector_tabs_fit_the_phone_width() {
+    let mut app = ThinodaApp::headless();
+    app.settings.ai.enabled = false;
+    app.settings.show_format_panel = false;
+    app.new_doc(templates::instantiate("mind-map"));
+    let root = app.doc().unwrap().doc.sheet().root;
+    app.doc_mut().unwrap().view.selection = vec![root];
+    let mut h = harness_with_size(app, vec2(390.0, 800.0));
+    h.run_steps(4);
+    for rail in ["Style panel", "Data panel", "Map panel", "Stencils panel"] {
+        h.get_by_role_and_label(Role::Button, rail).click();
+        h.run_steps(6);
+        let close = h.get_by_role_and_label(Role::Button, "Close panel").rect();
+        let rail_rect = h.get_by_role_and_label(Role::Button, rail).rect();
+        let canvas = h.get_by_label("Mind map canvas").rect();
+        let wide: Vec<_> = h
+            .query_all_by(|n| {
+                n.bounding_box()
+                    .is_some_and(|b| b.y0 < 765.0 && b.x1 > 390.0 && b.width() < 390.0)
+            })
+            .map(|n| format!("{:?}", n.accesskit_node().label()))
+            .collect();
+        assert!(wide.is_empty(), "{rail} overflows the phone: {wide:?}");
+        assert!(close.right() <= 390.0, "{rail}: {close:?}");
+        // The pane keeps its fixed width, so the canvas and the rail do not shift.
+        assert!(canvas.right() <= 390.0 - 262.0, "{rail}: {canvas:?}");
+        assert!(rail_rect.right() <= canvas.right(), "{rail}: {rail_rect:?}");
+    }
+}
+
+#[test]
+fn wide_layout_keeps_header_toggles_and_has_no_inspector_rail() {
+    let mut app = ThinodaApp::headless();
+    app.settings.ai.enabled = false;
+    app.settings.show_format_panel = false;
+    app.new_doc(templates::instantiate("blank-canvas"));
+    let mut h = harness(app);
+    h.run_steps(4);
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Format Panel")
+            .is_some()
+    );
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Stencils panel")
+            .is_none()
+    );
+}

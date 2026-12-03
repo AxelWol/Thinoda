@@ -470,6 +470,17 @@ graph TD
   label and scroll-to-focus keep controls reachable in narrow/scaled windows.
   The shared `search_field` uses a fixed-size icon font and centered single-line
   text alignment for both its hint and entered query.
+- **Text markup (#183)**: titles, board labels, relationship/boundary labels and
+  table cells store exact Markdown source plus an optional `MarkupSyntax`
+  (`title_syntax`/`label_syntax`); `thinoda_core::markup` parses it with bounded
+  `Inline`/`Label` profiles into a `MarkupDoc` that owns every source byte and
+  yields visible, search, styled, HTML+MathML and run-shaped projections. Math
+  uses the notes equation engine subset; other LaTeX stays literal with a
+  diagnostic. Canvas, SVG/raster/PDF/print and PPTX render the same projection;
+  text/office formats keep source after loss consent; XMind keeps source plus
+  the private snapshot; draw.io/FIM refuse. Markup requires native format 58 and
+  board clipboard 47 and is mutually exclusive with `InlineText` runs. Status
+  and cuts: `docs/markup-issue-183-p1a.md`.
 - **Text input ownership**: Map and Outline use `MapView`'s per-edit IME
   state with the shared `protect_ime_candidate_keys` guard before drawing their
   title text widgets. Candidate

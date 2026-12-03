@@ -71,6 +71,8 @@ Use the board toolbar to add sticky notes, text cards, shapes, connectors and fr
 Board > Hide central topic moves any central-topic content to a floating topic. Board > Show central topic shows the central topic again; floating topics stay separate. FIM sheets always show a central topic.|Quadro > Ocultar tópico central move o conteúdo do tópico central, se houver, para um tópico flutuante. Quadro > Mostrar tópico central exibe o tópico central novamente; os tópicos flutuantes permanecem separados. As folhas FIM sempre exibem um tópico central.
 Save boards as .thinoda to preserve cards, shapes, connectors, frames and board settings. Other formats may change or omit board content; review the export warnings.|Salve os quadros como .thinoda para preservar cartões, formas, conectores, molduras e configurações do quadro. Outros formatos podem alterar ou omitir conteúdo do quadro; confira os avisos de exportação.
 Inline card text and list formatting omitted|Formatação e listas do texto dos cartões omitidas
+Markup formatting exported as literal source text|Formatação de marcação exportada como texto-fonte literal
+Math written as LaTeX text because other draw.io labels contain math delimiters|Fórmulas escritas como texto LaTeX porque outros rótulos do draw.io contêm delimitadores matemáticos
 Card text and list structure may be flattened|A estrutura do texto e das listas dos cartões pode ser simplificada
 Mind-map topics and links flattened to shapes|Tópicos e conexões do mapa mental convertidos em formas
 Connector-to-connector attachments detached|Conexões entre conectores desfeitas
@@ -371,6 +373,10 @@ Cancel AI Request|Cancelar solicitação de IA
 Apply AI Result|Aplicar resultado de IA
 Discard AI Result|Descartar resultado de IA
 Nothing changes until you apply this result.|Nada muda até você aplicar este resultado.
+AI cannot change FIM sheets. Use Explain or Summarize to read them.|A IA não pode alterar folhas FIM. Use Explicar ou Resumir para lê-las.
+The selected item no longer exists|O item selecionado não existe mais
+Choose the changes to apply.|Escolha as alterações para aplicar.
+This answer is shown only and is not applied.|Esta resposta só é exibida e não é aplicada.
 Review the current AI result first.|Revise primeiro o resultado de IA atual.
 AI settings changed. Try again.|As configurações de IA mudaram. Tente novamente.
 The AI response has an unexpected format.|A resposta de IA tem um formato inesperado.
@@ -497,6 +503,7 @@ Choose a different destination to preserve the imported source.|Escolha outro de
 This import may omit unsupported content. The source file is preserved.|Esta importação pode omitir conteúdo não suportado. O arquivo de origem é preservado.
 Converted outline preview|Pré-visualização da estrutura convertida
 Converted drawing labels (up to 8)|Rótulos do desenho convertido (até 8)
+draw.io math labels (up to 8)|Rótulos matemáticos do draw.io (até 8)
 Conversion warnings|Avisos de conversão
 showing the first 8 topics|exibindo os 8 primeiros tópicos
 MindManager export cannot preserve all content. Use Export with confirmation, or save as .thinoda.|A exportação para MindManager não pode preservar todo o conteúdo. Use Exportar com confirmação ou salve como .thinoda.
@@ -661,6 +668,7 @@ Map Shot (F7) captures the visible GPU-rendered canvas, with a crop preview and 
 External image references are not embedded attachments. Check imported content and exported files before relying on them in another application.|As referências a imagens externas não são anexos incorporados. Verifique o conteúdo importado e os arquivos exportados antes de usá-los em outro aplicativo.
 Settings controls system/light/dark appearance, language, scaling and editor preferences. Installed fonts are local to each machine; companion devices may need the same fonts.|As configurações controlam a aparência do sistema/clara/escura, idioma, escala e preferências do editor. As fontes instaladas são locais; outros dispositivos podem precisar das mesmas fontes.
 AI commands require a configured provider and may send selected topic content to that provider. Review provider settings and do not submit confidential content without permission.|Os comandos de IA exigem um provedor configurado e podem enviar a ele o conteúdo dos tópicos selecionados. Revise as configurações e não envie conteúdo confidencial sem autorização.
+AI on boards works on selected cards, shapes, connectors, containers and table cells. Only visible text, shape kinds and structure are sent; notes and attachments stay local. Every change is listed for review and applied only when you confirm; one Undo reverts it. FIM sheets are read-only for AI: Explain and Summarize show an answer without changing the document. Generate Diagram adds a new board sheet from your description, laid out by Thinoda.|A IA nos quadros trabalha com cartões, formas, conectores, contêineres e células de tabela selecionados. Só são enviados o texto visível, os tipos de forma e a estrutura; as notas e os anexos ficam locais. Cada alteração é listada para revisão e só é aplicada quando você confirma; um Desfazer a reverte. As planilhas FIM são somente leitura para a IA: Explicar e Resumir mostram uma resposta sem alterar o documento. Gerar diagrama adiciona uma nova planilha de quadro a partir da sua descrição, organizada pelo Thinoda.
 Send Feedback opens the public GitHub issue chooser in your browser. It does not upload maps, settings or logs. Review anything you include before submitting an issue.|Enviar comentários abre o seletor público de problemas do GitHub no navegador. Não envia mapas, configurações ou registros. Revise o conteúdo antes de enviar um problema.
 Printing cancelled|Impressão cancelada
 Print job submitted to the OS. Physical output is not confirmed.|Trabalho de impressão enviado ao sistema operacional. A impressão física não está confirmada.
@@ -1167,3 +1175,5 @@ Repeated failure|Falha repetida
 Recovery request|Pedido de recuperação
 Alert|Alerta
 draw.io cards, frames or extra layers were placed on the base layer; their layer assignment is not preserved|Os cartões, molduras ou camadas adicionais do draw.io foram colocados na camada base; sua atribuição de camada não é preservada
+draw.io LaTeX math labels were imported as Markdown math; Thinoda draws its equation subset|Os rótulos matemáticos LaTeX do draw.io foram importados como fórmulas Markdown; o Thinoda desenha seu subconjunto de equações
+Some draw.io math stayed literal text: AsciiMath, unsupported LaTeX commands, formatted labels or additional connector labels|Algumas fórmulas do draw.io ficaram como texto literal: AsciiMath, comandos LaTeX não suportados, rótulos formatados ou rótulos adicionais de conectores

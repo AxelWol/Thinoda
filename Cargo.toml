@@ -8,6 +8,7 @@ members = [
     "crates/thinoda-canvas",
     "crates/thinoda-ai",
     "crates/thinoda-app",
+    "crates/thinoda-ios",
     "crates/thinoda-web",
     "xtask",
 ]
@@ -72,6 +73,12 @@ wasm-bindgen-futures = "0.4"
 js-sys = "0.3.103"
 web-sys = "0.3.103"
 pulldown-cmark = { version = "0.13", default-features = false }
+
+[patch.crates-io]
+# iOS 27 requires UIScene. Remove this 0.30.13 backport once a compatible winit release has it.
+# AxelWol/winit adds one commit on top of molenick/winit@94d6a23: iOS inner_size/inner_position
+# report the full view, so eframe sizes its wgpu surface to match touches (no stretched frame).
+winit = { git = "https://github.com/AxelWol/winit.git", rev = "93261ec47f5acfec19ba5804b25495a27c001fa9" }
 
 [profile.release]
 lto = "thin"

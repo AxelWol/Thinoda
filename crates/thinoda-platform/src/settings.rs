@@ -454,6 +454,8 @@ pub struct Settings {
     pub format_tab: FormatTab,
     pub show_topic_toolbar: bool,
     pub show_topic_add_buttons: bool,
+    /// Preview-feature rollout gate for authoring Markdown on map text.
+    pub markup_preview: bool,
     /// Last Layers panel position in logical points relative to the app window.
     pub layers_panel_position: Option<[f32; 2]>,
     /// Visual free-placement alignment feedback; does not snap or change positions.
@@ -511,6 +513,7 @@ impl Default for Settings {
             format_tab: FormatTab::default(),
             show_topic_toolbar: true,
             show_topic_add_buttons: true,
+            markup_preview: false,
             layers_panel_position: None,
             show_alignment_guides: false,
             default_cjk_font: None,
@@ -917,10 +920,20 @@ impl Settings {
             .iter()
             .filter(|r| {
                 crate::browser_storage::known_document(&r.path)
-                    .unwrap_or_else(|| crate::fs::is_file(&r.path))
+                    .unwrap_or_else(|| crate::fs::is_file(&r.path) || external_known(&r.path))
             })
             .collect()
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn external_known(path: &Path) -> bool {
+    crate::fs::external::is_known(path)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn external_known(_: &Path) -> bool {
+    false
 }
 
 fn path_key(path: &Path) -> String {

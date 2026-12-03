@@ -1997,6 +1997,7 @@ name = "thinoda-io-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
+ "thinoda-core",
  "thinoda-io",
  "zip",
 ]

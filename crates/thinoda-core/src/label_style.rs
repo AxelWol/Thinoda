@@ -534,7 +534,8 @@ fn rich_lines(glyphs: &[RichGlyph], width: f32, wrap: bool, indent: usize) -> Ve
     lines
 }
 
-fn layout_rich(
+/// Rich layout for an explicit text/formatting pair (markup export projection).
+pub fn layout_rich(
     style: &LabelStyle,
     rect: Rect,
     rotation: f32,

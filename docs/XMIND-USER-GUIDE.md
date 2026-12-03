@@ -170,6 +170,13 @@ plain text. Other foreign formats, Gantt and Map Shot refuse equation-bearing
 content, and malformed/incomplete blocks are rejected before output replacement.
 Native save remains the complete source-preserving path.
 
+**Thinoda #183 Markdown text (preview):** topic titles, board labels, relationship
+labels and table cells can opt in to Markdown with inline `$...$` math using the
+equation subset above; this is still not XMind's topic equation object. XMind
+export writes the exact source as the public title (XMind shows the markers)
+and restores the syntax metadata from Thinoda's private snapshot; edited files
+re-import as plain titles. Opening XMind never infers Markdown (D14 default).
+
 ## Export
 - File > Export supports PNG, SVG, PDF, Excel, Word, OPML, TextBundle, PowerPoint, Markdown, and other formats; exact availability can vary by app/version.
 - PDF options include Mind Map, Outliner, or Pitch Mode and current map or current file; background color and watermark can be retained. Landscape PDF can be produced via File > Print and Save as PDF.

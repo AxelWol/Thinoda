@@ -291,6 +291,169 @@ fn table_track_drag_cancel_preserves_original_geometry() {
 }
 
 #[test]
+fn table_delete_controls_remove_tracks_with_pointer_and_keyboard() {
+    let mut sheet = board();
+    let table = sheet.insert_canvas_table(Vec2::ZERO, 3, 3, None).unwrap();
+    let cell = sheet.canvas.scene.tables[&table].cell_at(1, 1).unwrap().id;
+    let mut h = harness(sheet);
+    h.state_mut().view.select_board_object(cell);
+    h.run_steps(3);
+    let button = h.get_by_label("Delete row").rect().center();
+    click(&mut h, button, Modifiers::NONE);
+    h.run_steps(2);
+    let tables = |h: &Harness<'_, State>| h.state().doc.sheet().canvas.scene.tables[&table].clone();
+    assert_eq!(tables(&h).rows.len(), 2);
+    assert!(h.state().doc.sheet().canvas.object(cell).is_none());
+    let below = tables(&h).cell_at(1, 1).unwrap().id;
+    assert_eq!(h.state().view.board_selection, vec![below]);
+
+    h.get_by_label("Delete column").focus();
+    h.run_steps(2);
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    assert_eq!(tables(&h).columns.len(), 2);
+    let next = tables(&h).cell_at(1, 1).unwrap().id;
+    assert_eq!(h.state().view.board_selection, vec![next]);
+    assert!(h.get_by_label("Delete column").is_focused());
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    assert_eq!(tables(&h).columns.len(), 1);
+    assert!(h.query_by_label("Delete column").is_none());
+    let last = tables(&h).cell_at(1, 0).unwrap().id;
+    assert_eq!(h.state().view.board_selection, vec![last]);
+    assert!(h.query_by_label("Delete row").is_some());
+    assert!(h.state().errors.is_empty(), "{:?}", h.state().errors);
+
+    assert!(h.state_mut().doc.undo());
+    assert!(h.state_mut().doc.undo());
+    assert!(h.state_mut().doc.undo());
+    assert_eq!(tables(&h).rows.len(), 3);
+    assert_eq!(tables(&h).columns.len(), 3);
+    assert!(h.state().doc.sheet().canvas.object(cell).is_some());
+    assert!(h.state_mut().doc.redo());
+    assert_eq!(tables(&h).rows.len(), 2);
+}
+
+#[test]
+fn table_delete_controls_keep_merged_cells_and_respect_limits() {
+    let mut sheet = board();
+    let table = sheet.insert_canvas_table(Vec2::ZERO, 3, 2, None).unwrap();
+    let cells = &sheet.canvas.scene.tables[&table];
+    let merge = [
+        cells.cell_at(0, 0).unwrap().id,
+        cells.cell_at(1, 0).unwrap().id,
+    ];
+    let merged = sheet.merge_canvas_table_cells(table, &merge).unwrap();
+    let mut h = harness(sheet);
+    h.state_mut().view.select_board_object(merged);
+    h.run_steps(3);
+    h.get_by_label("Delete row").click();
+    h.run_steps(3);
+    let current = h.state().doc.sheet().canvas.scene.tables[&table].clone();
+    assert_eq!(current.rows.len(), 2);
+    assert_eq!(current.cell(merged).unwrap().row_span, 1);
+    assert_eq!(h.state().view.board_selection, vec![merged]);
+
+    let one_row = {
+        let mut sheet = board();
+        let table = sheet.insert_canvas_table(Vec2::ZERO, 1, 2, None).unwrap();
+        (sheet.canvas.scene.tables[&table].cells[0].id, sheet)
+    };
+    let mut h = harness(one_row.1);
+    h.state_mut().view.select_board_object(one_row.0);
+    h.run_steps(3);
+    assert!(h.query_by_label("Delete row").is_none());
+    assert!(h.query_by_label("Delete column").is_some());
+
+    let mut sheet = board();
+    let table = sheet.insert_canvas_table(Vec2::ZERO, 2, 2, None).unwrap();
+    let cell = sheet.canvas.scene.tables[&table].cells[0].id;
+    sheet.canvas.object_mut(table).unwrap().locked = true;
+    let mut h = harness(sheet);
+    h.state_mut().view.select_board_object(cell);
+    h.run_steps(3);
+    assert!(h.query_by_label("Delete row").is_none());
+    assert!(h.query_by_label("Delete column").is_none());
+}
+
+#[test]
+fn table_delete_controls_avoid_other_handles_and_work_on_maps() {
+    let mut sheet = Sheet::new("Map", "Root");
+    let table = sheet
+        .insert_canvas_table(Vec2::new(400.0, 200.0), 2, 2, None)
+        .unwrap();
+    let cell = sheet.canvas.scene.tables[&table].cell_at(0, 0).unwrap().id;
+    let mut h = harness(sheet);
+    h.state_mut().view.select_board_object(cell);
+    h.run_steps(3);
+    let deletes = [
+        h.get_by_label("Delete row").rect(),
+        h.get_by_label("Delete column").rect(),
+    ];
+    assert!(!deletes[0].intersects(deletes[1]));
+    for label in [
+        "Insert row below",
+        "Insert column right",
+        "Row height",
+        "Column width",
+        "Add connected shape below",
+        "Add connected shape to the right",
+        "Resize board item",
+    ] {
+        for handle in h.query_all_by_label(label) {
+            for delete in deletes {
+                assert!(!delete.intersects(handle.rect()), "{label}");
+            }
+        }
+    }
+    let button = deletes[1].center();
+    click(&mut h, button, Modifiers::NONE);
+    assert_eq!(
+        h.state().doc.sheet().canvas.scene.tables[&table]
+            .columns
+            .len(),
+        1
+    );
+    assert!(h.state().errors.is_empty(), "{:?}", h.state().errors);
+}
+
+#[test]
+fn tab_traverses_table_controls_including_delete_buttons() {
+    let mut sheet = board();
+    let table = sheet.insert_canvas_table(Vec2::ZERO, 2, 2, None).unwrap();
+    let cell = sheet.canvas.scene.tables[&table].cell_at(0, 0).unwrap().id;
+    let mut h = harness(sheet);
+    h.state_mut().view.select_board_object(cell);
+    h.run_steps(3);
+    h.get_by_label("Row height").focus();
+    h.run_steps(2);
+    let order = [
+        "Column width",
+        "Delete row",
+        "Delete column",
+        "Insert row below",
+        "Insert column right",
+    ];
+    for label in order {
+        h.key_press(Key::Tab);
+        h.run_steps(2);
+        assert!(h.get_by_label(label).is_focused(), "{label}");
+    }
+    for label in order.iter().rev().skip(1) {
+        h.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+        h.run_steps(2);
+        assert!(h.get_by_label(label).is_focused(), "{label}");
+    }
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    assert!(!h.get_by_label("Delete row").is_focused());
+    assert_eq!(
+        h.state().doc.sheet().canvas.scene.tables[&table].rows.len(),
+        2
+    );
+}
+
+#[test]
 fn editing_table_cell_grows_row_and_undoes_in_one_step() {
     let mut sheet = board();
     let table = sheet.insert_canvas_table(Vec2::ZERO, 1, 1, None).unwrap();
@@ -5826,6 +5989,21 @@ fn keyboard_moves_deletes_and_undoes_shapes_but_respects_locks() {
 }
 
 #[test]
+fn markup_labels_expose_the_visible_projection_to_accesskit() {
+    let mut sheet = board();
+    let id = shape(&mut sheet, 0.0, 0.0, "A **bold** `code` label");
+    sheet.canvas.object_mut(id).unwrap().label_syntax = Some(
+        thinoda_core::markup::MarkupSyntax::gfm(thinoda_core::markup::MarkupProfile::Label),
+    );
+    let h = harness(sheet);
+    assert!(h.query_by_label("Rectangle: A bold code label").is_some());
+    assert!(
+        h.query_by_label("Rectangle: A **bold** `code` label")
+            .is_none()
+    );
+}
+
+#[test]
 fn shape_accessibility_and_keyboard_label_editing() {
     let mut sheet = board();
     let anchor = sheet.root;
@@ -10293,5 +10471,142 @@ fn automatic_layout_keeps_floating_branches_apart_with_their_subtopics() {
         second_branch.min.x >= first_branch.max().x,
         "the edge points right"
     );
+    assert!(h.state().errors.is_empty(), "{:?}", h.state().errors);
+}
+
+fn distribute(h: &mut Harness<'_, State>, arrangement: crate::FloatingArrangement) -> bool {
+    let state = h.state_mut();
+    let action = Action::AlignFloating(arrangement);
+    let available = action.available(&state.doc, &state.view);
+    let applied = crate::apply_action(&mut state.doc, &mut state.view, action).unwrap();
+    assert_eq!(available, applied, "{arrangement:?}");
+    applied
+}
+
+#[test]
+fn matrix_distribution_builds_rows_skips_locked_items_and_undoes_once() {
+    use crate::FloatingArrangement::DistributeMatrixRows;
+    let mut sheet = board();
+    let a = shape(&mut sheet, 0.0, 0.0, "A");
+    let b = shape(&mut sheet, 300.0, 10.0, "B");
+    let c = shape(&mut sheet, 10.0, 200.0, "C");
+    let d = shape(&mut sheet, 290.0, 190.0, "D");
+    let pinned = shape(&mut sheet, 900.0, 900.0, "Pinned");
+    sheet.set_canvas_objects_locked(&[pinned], true).unwrap();
+    let mut h = harness(sheet);
+    h.state_mut().view.board_selection = vec![d, pinned, c, b, a];
+    let before = h.state().doc.workbook().clone();
+
+    assert!(distribute(&mut h, DistributeMatrixRows));
+    // 120x80 cells with 40 units of spacing, anchored at the original top left.
+    assert_eq!(center_of(&h, a), Vec2::new(0.0, 0.0));
+    assert_eq!(center_of(&h, b), Vec2::new(160.0, 0.0));
+    assert_eq!(center_of(&h, c), Vec2::new(0.0, 120.0));
+    assert_eq!(center_of(&h, d), Vec2::new(160.0, 120.0));
+    assert_eq!(center_of(&h, pinned), Vec2::new(900.0, 900.0));
+    assert_eq!(h.state().doc.undo_label(), Some("Distribute as matrix"));
+    let state = h.state_mut();
+    let action = Action::AlignFloating(DistributeMatrixRows);
+    assert!(
+        !crate::apply_action(&mut state.doc, &mut state.view, action).unwrap(),
+        "a settled matrix is a no-op"
+    );
+
+    // Reassign D to a new last row by moving it, then distribute again.
+    h.state_mut().view.board_selection = vec![d];
+    let state = h.state_mut();
+    assert!(
+        apply_board_action(
+            &mut state.doc,
+            &mut state.view,
+            BoardAction::Move(Vec2::new(-150.0, 380.0)),
+        )
+        .unwrap()
+    );
+    h.state_mut().view.board_selection = vec![a, b, c, d];
+    assert!(distribute(&mut h, DistributeMatrixRows));
+    assert_eq!(center_of(&h, b), Vec2::new(160.0, 0.0));
+    assert_eq!(center_of(&h, d), Vec2::new(0.0, 240.0));
+
+    while h.state_mut().doc.undo() {}
+    assert_eq!(h.state().doc.workbook(), &before);
+    assert!(h.state().errors.is_empty(), "{:?}", h.state().errors);
+}
+
+#[test]
+fn matrix_distribution_orders_columns_or_balances_cells() {
+    use crate::FloatingArrangement::{
+        DistributeMatrixAuto, DistributeMatrixColumns, DistributeMatrixRows,
+    };
+    let mut sheet = board();
+    let ids = [0.0, 1.0, 2.0, 3.0].map(|i| shape(&mut sheet, i * 100.0, i * 300.0, "Step"));
+    let mut h = harness(sheet);
+    h.state_mut().view.board_selection = ids.to_vec();
+    let distinct = |h: &Harness<'_, State>, axis: fn(Vec2) -> f32| {
+        let mut values: Vec<_> = ids.iter().map(|id| axis(center_of(h, *id))).collect();
+        values.sort_by(f32::total_cmp);
+        values.dedup();
+        values.len()
+    };
+
+    assert!(distribute(&mut h, DistributeMatrixColumns));
+    assert_eq!((distinct(&h, |p| p.x), distinct(&h, |p| p.y)), (4, 1));
+    assert!(h.state_mut().doc.undo());
+    assert!(distribute(&mut h, DistributeMatrixRows));
+    assert_eq!((distinct(&h, |p| p.x), distinct(&h, |p| p.y)), (1, 4));
+    assert!(h.state_mut().doc.undo());
+    assert!(distribute(&mut h, DistributeMatrixAuto));
+    assert_eq!((distinct(&h, |p| p.x), distinct(&h, |p| p.y)), (2, 2));
+    // Auto fills cells in reading order by stable item identity.
+    assert!(center_of(&h, ids[0]).x < center_of(&h, ids[1]).x);
+    assert!(center_of(&h, ids[1]).y < center_of(&h, ids[2]).y);
+}
+
+#[test]
+fn matrix_distribution_mixes_topics_with_shapes_and_requires_floating_topics() {
+    use crate::FloatingArrangement::DistributeMatrixAuto;
+    let mut sheet = Sheet::new("Map", "Root");
+    let floating = sheet.add_floating("Floating", Vec2::new(600.0, 0.0));
+    let child = sheet.add_child(floating, None, "Child");
+    let other = sheet.add_floating("Other", Vec2::new(900.0, 400.0));
+    let object = shape(&mut sheet, 500.0, 600.0, "Shape");
+    let mut h = harness(sheet);
+    h.state_mut().view.selection = vec![floating, child];
+    assert!(
+        !distribute(&mut h, DistributeMatrixAuto),
+        "an attached topic blocks it"
+    );
+    h.state_mut().view.selection = vec![floating];
+    assert!(
+        !distribute(&mut h, DistributeMatrixAuto),
+        "one item has no matrix"
+    );
+
+    h.state_mut().view.selection = vec![other, floating];
+    h.state_mut().view.board_selection = vec![object];
+    let measure = |h: &mut Harness<'_, State>| {
+        h.run();
+        let state = h.state_mut();
+        let layout = state.view.layout_for(&state.doc);
+        let scene = thinoda_core::build_scene(state.doc.sheet(), &layout);
+        let rect = |id| scene.item(id).unwrap().bounds;
+        (
+            rect(SceneId::Topic(child)).center() - rect(SceneId::Topic(floating)).center(),
+            [
+                rect(SceneId::Topic(floating)).union(&rect(SceneId::Topic(child))),
+                rect(SceneId::Topic(other)),
+                rect(SceneId::Object(object)),
+            ],
+        )
+    };
+    let (offset, _) = measure(&mut h);
+    assert!(distribute(&mut h, DistributeMatrixAuto));
+    let (moved, rects) = measure(&mut h);
+    assert_eq!(moved, offset, "a floating topic carries its branch");
+    for (index, first) in rects.iter().enumerate() {
+        for second in &rects[index + 1..] {
+            assert!(!first.intersects(second));
+        }
+    }
     assert!(h.state().errors.is_empty(), "{:?}", h.state().errors);
 }

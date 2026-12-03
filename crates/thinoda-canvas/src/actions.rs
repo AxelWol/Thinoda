@@ -73,6 +73,26 @@ pub enum FloatingArrangement {
     Bottom,
     DistributeHorizontal,
     DistributeVertical,
+    /// Arrange items in a grid whose rows follow their current vertical order.
+    DistributeMatrixRows,
+    /// Arrange items in a grid whose columns follow their current horizontal order.
+    DistributeMatrixColumns,
+    /// Arrange items in a near-square grid of uniform cells in reading order.
+    DistributeMatrixAuto,
+}
+
+impl FloatingArrangement {
+    /// The grid order for the matrix variants, which run as a board layout
+    /// over the same items as Lay Out rather than as a one-axis distribution.
+    pub fn matrix_order(self) -> Option<thinoda_core::matrix_layout::MatrixOrder> {
+        use thinoda_core::matrix_layout::MatrixOrder;
+        match self {
+            Self::DistributeMatrixRows => Some(MatrixOrder::RowsFirst),
+            Self::DistributeMatrixColumns => Some(MatrixOrder::ColumnsFirst),
+            Self::DistributeMatrixAuto => Some(MatrixOrder::Auto),
+            _ => None,
+        }
+    }
 }
 
 /// Host-drivable commands for the current board selection.

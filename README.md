@@ -1,4 +1,4 @@
-_Last updated: 2026-11-21 13:21:20 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-01 12:30:59 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 <p align="center"><img src="assets/icon.svg" alt="Thinoda logo" width="128"></p>
 
@@ -158,6 +158,21 @@ those system-owned controls. WinGet publishing remains paused.
   waypoints or markers. Layout is basic, without crossing minimization. The color
   legend is inspector-only; exports retain numeric labels. Physical touch/pen,
   high-DPI devices and external-viewer appearance still require exploratory QA.
+- **Smart Objects and Timelines (v1):** Insert > Smart Objects adds bounded,
+  editable chart and event-timeline views to a board. Each object owns a typed
+  table. The Format Panel’s **Data** tab contains the chart or timeline settings.
+  Choose **Edit data…** there, under **Data** in the right-click menu, or under
+  **Actions** in the floating selection menu. The resizable editor supports cell
+  edits, row/column changes, role bindings, diagnostics and a live draft preview.
+  Chart definitions are versioned and pinned in the document; timeline events
+  use the same table and link rules. Apply commits one undoable edit, and native
+  files retain the data.
+  SVG, raster, PDF and Office exports render a static view; hover details are
+  unavailable there and export preflight identifies omitted timeline details
+  and the captured local date for an enabled today marker. Thinoda's draw.io
+  extension and XMind private snapshot preserve Thinoda-specific semantics;
+  other editors may show only the visual shape projection. This is not a claim
+  of PowerPoint, Excel, draw.io or XMind feature fidelity.
 - **Live Pitch** presents saved slides and crops inside the app. Previous/Next
   buttons, arrows/Page Up/Page Down/Space, Home/End and First/Last buttons navigate;
   Escape or Exit Pitch closes only the player. Choose None, Fade, Slide, Push or
@@ -382,6 +397,12 @@ those system-owned controls. WinGet publishing remains paused.
   titles and toolbars. If they cannot fit, use the main menu or the topic's
   context menu instead. **Board** is a first-level main-menu category. Board
   commands provide grid, snapping, grouping, locking, arrangement and a minimap.
+- Selecting a table cell on a board or map shows on-canvas table handles: **+**
+  inserts a row below or a column to the right, row/column handles resize by
+  dragging or arrow keys, and **×** deletes the cell's row or column. Tab moves
+  between handles and Enter/Space activates them. Deletion keeps at least one
+  row and one column, shrinks merged cells that span the deleted track, selects
+  the neighbouring cell and is one undo step; locked tables show no handles.
 - Open **Layers** from the View or Board menu or the board toolbar. Drag the
   panel's title or empty background to move it; its last position is remembered.
   At least six layer rows fit when the window has room, with scrolling in
@@ -505,6 +526,15 @@ those system-owned controls. WinGet publishing remains paused.
   conservatively, even when malformed or mentioned in prose; remove it from the
   note source when it is not intended as an equation. Pasted LF, CRLF and CR
   fence line endings are accepted without rewriting surrounding note text.
+- **Markdown text (preview)** for topic titles, board cards/shapes/connector
+  labels, table cells and relationship labels: turn on **Markdown** in the Styles
+  context menu (or the relationship panel). Bold, italic, strikethrough, code,
+  link text and `$...$` math (the notes equation subset) render on the canvas
+  and in SVG/PNG/JPEG/WebP/GIF/PDF/print and PowerPoint; other LaTeX stays
+  literal. The exact source is saved (native format 58, board clipboard 47),
+  searched and replaced. XMind keeps source plus Thinoda's private snapshot;
+  text and office formats export the source after loss consent; draw.io refuses
+  markup for now. See [the markup concept](docs/MARKUP-ISSUE-183.md).
 - Sheet menu and sheet-tab context menu offer Copy/Paste of complete sheets through
   the OS clipboard (including across Thinoda instances), and Save Sheet As for a
   separate `.thinoda`/`.xmind` copy without changing the source save state.
@@ -513,6 +543,11 @@ those system-owned controls. WinGet publishing remains paused.
 - Select submenu offers visible siblings, descendants, inversion and central-topic
   navigation. Arrange offers natural child-title sorting and floating-topic edge/
   center alignment or equal center spacing, each in one undo step.
+  Distribute as Matrix (Rows First, Columns First or Auto) places two or more
+  floating topics, cards, shapes or groups in a grid anchored at the selection's
+  top-left; rows follow vertical order and columns horizontal order. Move an item
+  and distribute again to reassign it. Locked items stay in place; interior empty
+  cells are not kept.
   Sorting is rejected if it would split a Summary/boundary's source membership.
 - Tools > Merge Map Files appends complete `.thinoda`/`.xmind` sheets in one undo step.
   All inputs must load successfully; source files stay untouched and destination
@@ -955,6 +990,12 @@ those system-owned controls. WinGet publishing remains paused.
   generate a whole map — with any OpenAI-compatible server
   Replies use the selected UI language (Auto follows the OS locale) and fall back to
   English when the model cannot write it; *Translate* keeps the target language you ask for.
+- AI on boards and objects (#180): the same commands work on selected cards, shapes,
+  connectors, containers and table cells; *AI: Generate Diagram…* creates a new board
+  sheet laid out by Thinoda. Models return a bounded, typed proposal that is listed for
+  review; only the changes you accept are applied, as one undo step. Notes and
+  attachments are never sent, positions are never taken from the model, and FIM sheets
+  are read-only (answers are shown, not applied). See [AI issue #180 plan](docs/AI-ISSUE-180.md).
 
 ## AI setup (LM Studio)
 

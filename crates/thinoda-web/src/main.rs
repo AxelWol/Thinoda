@@ -7,6 +7,8 @@ mod cursor;
 mod browser_input;
 #[cfg(target_arch = "wasm32")]
 mod web_main;
+#[cfg(any(target_arch = "wasm32", test))]
+mod web_safe_area;
 
 #[cfg(target_arch = "wasm32")]
 fn main() {

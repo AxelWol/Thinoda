@@ -14,6 +14,7 @@ use thinoda_ui::widgets;
 use crate::app::ThinodaApp;
 use crate::i18n::t;
 
+mod board;
 mod chat;
 mod prompts;
 mod review;
@@ -36,6 +37,8 @@ pub enum AiCommand {
     Summarize,
     /// Opens the prompt dialog to create a whole new map.
     GenerateMap,
+    /// Opens the prompt dialog to create a new board sheet with shapes and connectors.
+    GenerateDiagram,
     Rewrite,
     Translate,
     Grow,
@@ -44,12 +47,13 @@ pub enum AiCommand {
 }
 
 impl AiCommand {
-    pub const ALL: [AiCommand; 10] = [
+    pub const ALL: [AiCommand; 11] = [
         AiCommand::Brainstorm,
         AiCommand::Breakdown,
         AiCommand::Explain,
         AiCommand::Summarize,
         AiCommand::GenerateMap,
+        AiCommand::GenerateDiagram,
         AiCommand::Rewrite,
         AiCommand::Translate,
         AiCommand::Grow,
@@ -64,6 +68,7 @@ impl AiCommand {
             AiCommand::Explain => "AI: Explain Topic",
             AiCommand::Summarize => "AI: Summarize Branch",
             AiCommand::GenerateMap => "AI: Generate Map…",
+            AiCommand::GenerateDiagram => "AI: Generate Diagram…",
             AiCommand::Rewrite => "AI: Rewrite Topic…",
             AiCommand::Translate => "AI: Translate Branch…",
             AiCommand::Grow => "AI: Grow Ideas…",
@@ -73,7 +78,7 @@ impl AiCommand {
     }
 
     pub fn needs_topic(self) -> bool {
-        self != AiCommand::GenerateMap
+        !matches!(self, AiCommand::GenerateMap | AiCommand::GenerateDiagram)
     }
 
     fn transformation(self) -> Option<thinoda_ai::TransformAction> {
@@ -94,6 +99,7 @@ impl AiCommand {
             Self::Breakdown => OutputKind::Todos,
             Self::Explain | Self::Summarize => OutputKind::Note,
             Self::GenerateMap => OutputKind::Map,
+            Self::GenerateDiagram => OutputKind::Proposal,
             Self::Rewrite => OutputKind::Title,
             Self::Translate | Self::Reorganize | Self::Refine => OutputKind::Sheet,
         }
@@ -183,6 +189,55 @@ fn config_with_api_key(s: &AiSettings, api_key: &str) -> AiConfig {
             api_key.to_owned()
         };
     config
+}
+
+/// Where a selection-based AI command is handled (issue #180, plan §2.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Route {
+    /// Read-only answer that is shown and never applied.
+    Display,
+    /// Refused with a localized reason.
+    Blocked(&'static str),
+    /// Typed board proposal.
+    Board,
+    /// Existing topic/outline path.
+    Map,
+}
+
+pub(crate) fn route(sheet: &Sheet, selected: &board::Selected, cmd: AiCommand) -> Route {
+    let fim = sheet.fim.is_some();
+    let board = board::is_board_selection(sheet, selected);
+    if matches!(cmd, AiCommand::Explain | AiCommand::Summarize)
+        && (selected.is_empty() || (fim && board))
+    {
+        return Route::Display;
+    }
+    if fim && matches!(cmd, AiCommand::Rewrite | AiCommand::Grow) {
+        return Route::Blocked(
+            "AI cannot change FIM sheets. Use Explain or Summarize to read them.",
+        );
+    }
+    if board {
+        return Route::Board;
+    }
+    Route::Map
+}
+
+/// The current board/object selection of a document.
+pub(crate) fn board_selected(d: &crate::doc::OpenDoc) -> board::Selected {
+    use thinoda_canvas::ObjectSelection;
+    board::Selected {
+        topics: d.view.selection.clone(),
+        objects: d.view.board_selection.clone(),
+        relationship: match d.view.selected_object {
+            Some(ObjectSelection::Relationship(id)) => Some(id),
+            _ => None,
+        },
+        boundary: match d.view.selected_object {
+            Some(ObjectSelection::Boundary(id)) => Some(id),
+            _ => None,
+        },
+    }
 }
 
 /// Topic path, children and subtree used as model context.
@@ -381,6 +436,27 @@ impl ThinodaApp {
             self.ai.prompt_viewport = Some(self.current_viewport);
             return;
         }
+        if cmd == AiCommand::GenerateDiagram {
+            let Some(d) = self.doc() else {
+                self.toasts.warning(t("Not possible here"));
+                return;
+            };
+            let target = AiTarget {
+                command: cmd,
+                doc_key: Some(d.key.clone()),
+                topic: None,
+                source: Some((d.doc.active_index(), d.doc.sheet().root, d.doc.state_id())),
+                viewport: self.current_viewport,
+                config: config(&self.settings.ai),
+                board: Some(std::sync::Arc::new(board::diagram_request())),
+                display_only: false,
+                context_truncated: false,
+            };
+            self.ai.prompted_target = Some((target, String::new()));
+            self.ai.prompt = Some(String::new());
+            self.ai.prompt_viewport = Some(self.current_viewport);
+            return;
+        }
         if let Some(d) = self.doc_mut()
             && let Err(error) = d.commit_canvas_drafts()
         {
@@ -388,6 +464,23 @@ impl ThinodaApp {
             return;
         }
         let Some(d) = self.doc() else { return };
+        let selected = board_selected(d);
+        let fim = d.doc.sheet().fim.is_some();
+        match route(d.doc.sheet(), &selected, cmd) {
+            Route::Display => {
+                self.start_display_ai(cmd, &selected);
+                return;
+            }
+            Route::Blocked(error) => {
+                self.toasts.warning(t(error));
+                return;
+            }
+            Route::Board => {
+                self.start_board_ai(cmd, &selected);
+                return;
+            }
+            Route::Map => {}
+        }
         let Some(id) = d.view.primary() else {
             self.toasts.warning(t("Select a topic first"));
             return;
@@ -413,6 +506,9 @@ impl ThinodaApp {
                     source: Some((d.doc.active_index(), d.doc.sheet().root, d.doc.state_id())),
                     viewport: self.current_viewport,
                     config: config(&self.settings.ai),
+                    board: None,
+                    display_only: false,
+                    context_truncated: false,
                 },
                 source,
             ));
@@ -439,7 +535,85 @@ impl ThinodaApp {
                 source,
                 viewport: self.current_viewport,
                 config: config(&self.settings.ai),
+                board: None,
+                display_only: fim,
+                context_truncated: false,
             },
+            preview: String::new(),
+            started: web_time::Instant::now(),
+        });
+    }
+
+    /// Starts a display-only Explain/Summarize of the whole sheet (empty selection);
+    /// the answer is shown for reading and never applied.
+    fn start_display_ai(&mut self, cmd: AiCommand, selected: &board::Selected) {
+        let Some(d) = self.doc() else { return };
+        let (context, truncated) = board::read_context(d.doc.sheet(), selected);
+        let task = AiTask::Describe {
+            summarize: cmd == AiCommand::Summarize,
+            context,
+        };
+        self.ai.pending = Some(PendingAi {
+            job: AiStreamJob::spawn(config(&self.settings.ai), task),
+            target: AiTarget {
+                command: cmd,
+                doc_key: Some(d.key.clone()),
+                topic: None,
+                source: Some((d.doc.active_index(), d.doc.sheet().root, d.doc.state_id())),
+                viewport: self.current_viewport,
+                config: config(&self.settings.ai),
+                board: None,
+                display_only: true,
+                context_truncated: truncated,
+            },
+            preview: String::new(),
+            started: web_time::Instant::now(),
+        });
+    }
+
+    /// Starts a typed proposal request for a board/object selection (issue #180).
+    fn start_board_ai(&mut self, cmd: AiCommand, selected: &board::Selected) {
+        let Some(d) = self.doc() else { return };
+        let request = match board::build(d.doc.sheet(), selected, cmd) {
+            Ok(request) => request,
+            Err(error) => {
+                self.toasts.warning(t(error));
+                return;
+            }
+        };
+        let target = AiTarget {
+            command: cmd,
+            doc_key: Some(d.key.clone()),
+            topic: None,
+            source: Some((d.doc.active_index(), d.doc.sheet().root, d.doc.state_id())),
+            viewport: self.current_viewport,
+            config: config(&self.settings.ai),
+            context_truncated: request.truncated,
+            display_only: false,
+            board: Some(std::sync::Arc::new(request)),
+        };
+        if cmd.transformation().is_some() {
+            self.ai.prompted_target = Some((target, String::new()));
+            self.ai.prompt = Some(String::new());
+            self.ai.prompt_viewport = Some(self.current_viewport);
+            return;
+        }
+        self.spawn_board_ai(target, String::new());
+    }
+
+    fn spawn_board_ai(&mut self, target: AiTarget, instruction: String) {
+        let Some(request) = target.board.clone() else {
+            return;
+        };
+        let task = AiTask::Propose {
+            action: request.action,
+            context: request.context.clone(),
+            instruction,
+            schema: request.policy.schema_prompt(),
+        };
+        self.ai.pending = Some(PendingAi {
+            job: AiStreamJob::spawn(config(&self.settings.ai), task),
+            target,
             preview: String::new(),
             started: web_time::Instant::now(),
         });
@@ -470,6 +644,9 @@ impl ThinodaApp {
                 source: None,
                 viewport: self.current_viewport,
                 config: config(&self.settings.ai),
+                board: None,
+                display_only: false,
+                context_truncated: false,
             },
             preview: String::new(),
             started: web_time::Instant::now(),
@@ -495,6 +672,10 @@ impl ThinodaApp {
         }
         self.validate_ai_target(target).map_err(str::to_owned)?;
         let (target, source) = self.ai.prompted_target.take().unwrap();
+        if target.board.is_some() {
+            self.spawn_board_ai(target, instruction.into());
+            return Ok(());
+        }
         let task = AiTask::Transform {
             action: target.command.transformation().unwrap(),
             source,
@@ -588,9 +769,37 @@ impl ThinodaApp {
         ctx.request_repaint_of(p.target.viewport);
         match result {
             Ok(result) => {
+                let (proposal, accepted) = match &p.target.board {
+                    None => (None, Vec::new()),
+                    Some(request) => {
+                        let parsed = match (&result.kind, &result.output) {
+                            (OutputKind::Proposal, AiOutput::Text(text)) => {
+                                thinoda_ai::parse_proposal(text, &request.policy)
+                                    .map_err(|e| e.to_string())
+                            }
+                            _ => Err(t("The AI response has an unexpected format.").to_owned()),
+                        };
+                        match parsed {
+                            Ok(proposal) => {
+                                let accepted = vec![true; proposal.ops.len()];
+                                (Some(proposal), accepted)
+                            }
+                            Err(error) => {
+                                self.toasts.error(format!(
+                                    "{}: {}: {error}",
+                                    t(p.target.command.label()),
+                                    t("The AI proposal was rejected")
+                                ));
+                                return;
+                            }
+                        }
+                    }
+                };
                 self.ai.review = Some(AiReview {
                     target: p.target,
                     result,
+                    proposal,
+                    accepted,
                 });
                 ctx.request_repaint();
             }
@@ -616,7 +825,13 @@ impl ThinodaApp {
         if self.current_viewport != p.viewport {
             return Err(t("Not possible here").to_owned());
         }
+        if p.display_only {
+            return Err(t("This answer is shown only and is not applied.").to_owned());
+        }
         self.validate_ai_target(p).map_err(str::to_owned)?;
+        if p.board.is_some() {
+            return Err(t("The AI response has an unexpected format.").to_owned());
+        }
         if r.kind != p.command.output_kind()
             || matches!(r.output, AiOutput::Text(_))
                 != matches!(r.kind, OutputKind::Note | OutputKind::Title)
@@ -699,6 +914,53 @@ impl ThinodaApp {
         }
     }
 
+    /// Applies the accepted changes of a reviewed board proposal as one undo step
+    /// (or as one new sheet for a generated diagram). Returns the number applied.
+    pub(crate) fn apply_board_ai(&mut self, review: &AiReview) -> Result<usize, String> {
+        let p = &review.target;
+        if self.current_viewport != p.viewport {
+            return Err(t("Not possible here").to_owned());
+        }
+        self.validate_ai_target(p).map_err(str::to_owned)?;
+        let (Some(request), Some(proposal)) = (&p.board, &review.proposal) else {
+            return Err(t("The AI response has an unexpected format.").to_owned());
+        };
+        if !review.accepted.iter().any(|accepted| *accepted) {
+            return Err(t("Select at least one change.").to_owned());
+        }
+        let Some(i) = self
+            .docs
+            .iter()
+            .position(|d| Some(&d.key) == p.doc_key.as_ref())
+        else {
+            return Err(t("The selected item no longer exists").to_owned());
+        };
+        let d = &mut self.docs[i];
+        d.ensure_no_pending_ink()?;
+        let label = t(p.command.label());
+        let applied = if request.new_sheet {
+            let mut sheet = Sheet::new(t("AI Diagram"), t("AI Diagram"));
+            sheet
+                .hide_central_topic()
+                .map_err(|e| format!("{label}: {e}"))?;
+            let applied = board::apply(&mut sheet, request, proposal, &review.accepted)
+                .map_err(|e| format!("{label}: {e}"))?;
+            d.doc
+                .add_sheet(sheet)
+                .map_err(|e| format!("{label}: {e}"))?;
+            d.view.reset();
+            applied
+        } else {
+            d.doc
+                .edit_sheet(label, |s| {
+                    board::apply(s, request, proposal, &review.accepted)
+                })
+                .map_err(|e| format!("{label}: {e}"))?
+        };
+        self.toasts.info(format!("{label} ✔"));
+        Ok(applied)
+    }
+
     /// "Generate Map" prompt dialog.
     pub fn ai_prompt_dialog(&mut self, ctx: &Context) {
         if self
@@ -734,17 +996,32 @@ impl ThinodaApp {
             .show(ctx, |ui| {
                 let l = ui.label(if command == Some(AiCommand::Translate) {
                     t("Target language and translation instructions")
+                } else if command == Some(AiCommand::GenerateDiagram) {
+                    t("Describe the diagram to create:")
                 } else if command.is_some() {
                     t("Instructions for this transformation")
                 } else {
                     t("Describe the topic of your mind map:")
                 });
                 if let Some((target, source)) = &self.ai.prompted_target {
+                    let source = match &target.board {
+                        Some(request) => request.context.as_str(),
+                        None => source.as_str(),
+                    };
                     widgets::caption(
                         ui,
-                        t("Only titles and hierarchy are sent. Notes and attachments stay local."),
+                        if target.board.is_some() {
+                            t("Only visible text, shape kinds and structure are sent. Notes and attachments stay local.")
+                        } else {
+                            t("Only titles and hierarchy are sent. Notes and attachments stay local.")
+                        },
                     );
-                    if target.command.output_kind() == OutputKind::Sheet {
+                    if target.context_truncated {
+                        widgets::caption(ui, t("Some items were left out of the AI context."));
+                    }
+                    if target.command.output_kind() == OutputKind::Sheet
+                        || target.board.as_ref().is_some_and(|r| r.new_sheet)
+                    {
                         widgets::caption(
                             ui,
                             t("Apply creates a new sheet. The source stays unchanged."),
@@ -761,7 +1038,7 @@ impl ThinodaApp {
                             .max_height(120.0)
                             .show(ui, |ui| {
                                 ui.add(
-                                    egui::TextEdit::multiline(&mut source.as_str())
+                                    egui::TextEdit::multiline(&mut &*source)
                                         .desired_width(f32::INFINITY),
                                 );
                             });
@@ -1327,6 +1604,77 @@ mod tests {
 
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
+    fn ai_subtopics_render_and_round_trip_in_every_structure() {
+        use thinoda_core::{ApproxMeasure, Structure, layout_sheet};
+        use thinoda_io::{ExportOptions, Format, export_bytes, import_bytes};
+        let node = |title: &str, children| thinoda_ai::OutlineNode {
+            title: title.into(),
+            children,
+        };
+        for structure in Structure::ALL {
+            let mut app = ThinodaApp::headless();
+            let request_config = config(&app.settings.ai);
+            let d = app.doc_mut().unwrap();
+            let root = d.doc.sheet().root;
+            let child = d
+                .doc
+                .edit_sheet("setup", |s| {
+                    s.set_structure(None, Some(structure))?;
+                    Ok(s.add_child(root, None, "Child"))
+                })
+                .unwrap();
+            for (command, kind) in [
+                (AiCommand::Brainstorm, OutputKind::Subtopics),
+                (AiCommand::Breakdown, OutputKind::Todos),
+            ] {
+                let d = app.doc().unwrap();
+                let target = AiTarget {
+                    command,
+                    doc_key: Some(d.key.clone()),
+                    topic: Some(child),
+                    source: Some((d.doc.active_index(), root, d.doc.state_id())),
+                    viewport: egui::ViewportId::ROOT,
+                    config: request_config.clone(),
+                    board: None,
+                    display_only: false,
+                    context_truncated: false,
+                };
+                let title = format!("{command:?} idea");
+                let result = AiResult {
+                    kind,
+                    output: AiOutput::Outline(thinoda_ai::Outline {
+                        title: None,
+                        items: vec![node(&title, vec![node("Detail", vec![])])],
+                    }),
+                    model: "local-mock".into(),
+                };
+                app.apply_ai(&target, &result)
+                    .unwrap_or_else(|e| panic!("{structure:?} {command:?}: {e}"));
+            }
+            let d = app.doc().unwrap();
+            let sheet = d.doc.sheet();
+            assert_eq!(sheet.children(child).len(), 2, "{structure:?}");
+            let layout = layout_sheet(sheet, &ApproxMeasure, false);
+            for id in sheet.children(child) {
+                assert!(layout.topics.contains_key(id), "{structure:?}");
+            }
+            let bytes =
+                export_bytes(d.doc.workbook(), Format::XMind, &ExportOptions::default()).unwrap();
+            let back = import_bytes(Format::XMind, &bytes).unwrap();
+            let sheet = &back.sheets[0];
+            assert_eq!(sheet.structure, structure);
+            let titles: Vec<_> = sheet
+                .subtree_ids(sheet.root)
+                .into_iter()
+                .filter_map(|id| sheet.topic(id).map(|t| t.title.clone()))
+                .collect();
+            for title in ["Brainstorm idea", "Breakdown idea", "Detail"] {
+                assert!(titles.iter().any(|t| t == title), "{structure:?} {title}");
+            }
+        }
+    }
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
     fn finished_ai_does_not_overwrite_an_uncommitted_inspector_draft() {
         use crate::doc::{InspectorEdit, InspectorField};
         for field in [InspectorField::Notes, InspectorField::Hyperlink] {
@@ -1341,6 +1689,9 @@ mod tests {
                 source: Some((d.doc.active_index(), root, d.doc.state_id())),
                 viewport: egui::ViewportId::ROOT,
                 config: request_config,
+                board: None,
+                display_only: false,
+                context_truncated: false,
             };
             let draft = InspectorEdit {
                 buffer_id: None,

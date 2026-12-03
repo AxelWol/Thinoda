@@ -9,6 +9,7 @@ use thinoda_core::{
     board::{BoardMember, MIN_CARD_SIZE},
     clipboard::{self, BoardClipboardPayload},
     graph_layout::{DEFAULT_LAYOUT_SPACING, GraphLayout, layout_graph},
+    matrix_layout::{MatrixOrder, layout_matrix},
     scene::build_scene,
     scene_hierarchy::SceneHierarchy,
 };
@@ -335,6 +336,12 @@ pub(super) fn shared_available(doc: &Document, view: &MapView, action: &Action) 
             !movable_board_members(sheet, view).is_empty()
                 || !plain_selected_topics(sheet, view).is_empty(),
         ),
+        Action::AlignFloating(arrangement) if arrangement.matrix_order().is_some() => Some(
+            view.selection
+                .iter()
+                .all(|id| sheet.is_floating(*id) || sheet.board_member_for_topic(*id).is_some())
+                && layout_units(sheet, view).len() >= 2,
+        ),
         Action::AlignFloating(arrangement) if has_board_selection(sheet, view) => {
             Some(available(doc, view, BoardAction::Arrange(*arrangement)))
         }
@@ -392,6 +399,9 @@ pub(super) fn available(doc: &Document, view: &MapView, action: BoardAction) -> 
                         BoardMember::Card(_) => false,
                     }))
             }
+        }
+        BoardAction::Arrange(arrangement) if arrangement.matrix_order().is_some() => {
+            layout_units(sheet, view).len() >= 2
         }
         BoardAction::Arrange(arrangement) => {
             let minimum = if matches!(
@@ -641,6 +651,9 @@ fn arrange(
     view: &mut MapView,
     arrangement: FloatingArrangement,
 ) -> EditResult<bool> {
+    if let Some(order) = arrangement.matrix_order() {
+        return layout(doc, view, Placement::Matrix(order));
+    }
     let layout = view.layout_for(doc);
     let sheet = doc.sheet();
     let scene = build_scene(sheet, &layout);
@@ -732,6 +745,9 @@ fn arrange(
                 FloatingArrangement::DistributeVertical => {
                     delta.y = start + step * index as f32 - rect.center().y
                 }
+                FloatingArrangement::DistributeMatrixRows
+                | FloatingArrangement::DistributeMatrixColumns
+                | FloatingArrangement::DistributeMatrixAuto => unreachable!("routed to layout"),
             }
             (unit, delta)
         })
@@ -849,10 +865,46 @@ fn layout_units(sheet: &Sheet, view: &MapView) -> Vec<LayoutUnit> {
     merged
 }
 
-fn layout(doc: &mut Document, view: &mut MapView, kind: GraphLayout) -> EditResult<bool> {
-    let units = layout_units(doc.sheet(), view);
+/// How [`layout`] places its units.
+#[derive(Clone, Copy)]
+enum Placement {
+    Graph(GraphLayout),
+    Matrix(MatrixOrder),
+}
+
+/// Stable order for matrix ties: topics before objects, then the smallest id.
+fn unit_key(unit: &LayoutUnit) -> (u8, u64) {
+    let topic = unit.topics.iter().map(|id| id.0).min().or_else(|| {
+        unit.members
+            .iter()
+            .filter_map(|member| match member {
+                BoardMember::Card(id) => Some(id.0),
+                BoardMember::Object(_) => None,
+            })
+            .min()
+    });
+    if let Some(topic) = topic {
+        return (0, topic);
+    }
+    let object = unit
+        .members
+        .iter()
+        .filter_map(|member| match member {
+            BoardMember::Object(id) => Some(id.0),
+            BoardMember::Card(_) => None,
+        })
+        .min()
+        .unwrap_or(u64::MAX);
+    (1, object)
+}
+
+fn layout(doc: &mut Document, view: &mut MapView, placement: Placement) -> EditResult<bool> {
+    let mut units = layout_units(doc.sheet(), view);
     if units.len() < 2 {
         return Ok(false);
+    }
+    if matches!(placement, Placement::Matrix(_)) {
+        units.sort_by_key(unit_key);
     }
     let layout = view.layout_for(doc);
     let sheet = doc.sheet();
@@ -935,8 +987,11 @@ fn layout(doc: &mut Document, view: &mut MapView, kind: GraphLayout) -> EditResu
             crossing.push((object.id, from, to));
         }
     }
-    let centers =
-        layout_graph(kind, &nodes, &edges, DEFAULT_LAYOUT_SPACING).map_err(EditError::Invalid)?;
+    let centers = match placement {
+        Placement::Graph(kind) => layout_graph(kind, &nodes, &edges, DEFAULT_LAYOUT_SPACING),
+        Placement::Matrix(order) => layout_matrix(order, &nodes, DEFAULT_LAYOUT_SPACING),
+    }
+    .map_err(EditError::Invalid)?;
     let deltas: Vec<Vec2> = nodes
         .iter()
         .zip(&centers)
@@ -952,7 +1007,11 @@ fn layout(doc: &mut Document, view: &mut MapView, kind: GraphLayout) -> EditResu
         .filter(|&(_, from, to)| deltas[from] != deltas[to])
         .map(|(id, _, _)| id)
         .collect();
-    doc.edit_sheet("Lay out board items", |sheet| {
+    let label = match placement {
+        Placement::Graph(_) => "Lay out board items",
+        Placement::Matrix(_) => "Distribute as matrix",
+    };
+    doc.edit_sheet(label, |sheet| {
         for (unit, delta) in units.iter().zip(&deltas) {
             if *delta == Vec2::ZERO {
                 continue;
@@ -1233,7 +1292,7 @@ pub(super) fn apply(
         BoardAction::Resize(delta) => resize_selection(doc, view, delta),
         BoardAction::Rotate(delta) => rotate_selection(doc, view, delta),
         BoardAction::Arrange(arrangement) => arrange(doc, view, arrangement),
-        BoardAction::Layout(kind) => layout(doc, view, kind),
+        BoardAction::Layout(kind) => layout(doc, view, Placement::Graph(kind)),
         BoardAction::ZOrder(order) => {
             let ids = movable_objects(doc.sheet(), view);
             if ids.is_empty() {
@@ -1375,6 +1434,13 @@ pub(super) fn apply_shared(
             Ok(view.begin_board_label(doc, id))
         }
         Action::StartEdit if !view.board_selection.is_empty() => Ok(false),
+        Action::AlignFloating(arrangement) if arrangement.matrix_order().is_some() => {
+            if shared_available(doc, view, action) == Some(true) {
+                arrange(doc, view, arrangement)
+            } else {
+                Ok(false)
+            }
+        }
         Action::AlignFloating(arrangement) if has_board_selection(doc.sheet(), view) => {
             arrange(doc, view, arrangement)
         }

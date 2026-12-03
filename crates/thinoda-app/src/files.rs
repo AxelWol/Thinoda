@@ -130,7 +130,8 @@ pub const fn is_web() -> bool {
 }
 
 /// Shows an open dialog. Returns the picked files on desktop; on the web the
-/// upload completes later and is returned by [`take_picked`].
+/// upload completes later and is returned by [`take_picked`]. iOS also reports
+/// its Files picker results through [`take_picked`].
 pub fn pick_files(
     purpose: Purpose,
     title: Option<&str>,
@@ -138,7 +139,7 @@ pub fn pick_files(
     directory: Option<&Path>,
     multiple: bool,
 ) -> Option<Vec<PathBuf>> {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     {
         let _ = purpose;
         let mut dialog = rfd::FileDialog::new();
@@ -157,6 +158,20 @@ pub fn pick_files(
             dialog.pick_file().map(|path| vec![path])
         }
     }
+    #[cfg(target_os = "ios")]
+    {
+        let _ = (title, directory);
+        let extensions: Vec<_> = filters
+            .iter()
+            .flat_map(|(_, types)| types.iter().copied())
+            .collect();
+        if let Err(error) =
+            crate::ios_bridge::with_host(|host| host.open(purpose, &extensions, multiple))
+        {
+            crate::ios_bridge::finish_pick(purpose, Vec::new(), vec![error]);
+        }
+        None
+    }
     #[cfg(target_arch = "wasm32")]
     {
         let _ = directory;
@@ -166,7 +181,7 @@ pub fn pick_files(
 }
 
 /// Asks for a save destination. Desktop: native save dialog. Web: a file name
-/// prompt; the path points into the browser VFS.
+/// prompt into the browser VFS. iOS: a reserved local Documents or scratch path.
 pub fn save_target(
     title: Option<&str>,
     filters: &[Filter<'_>],
@@ -174,7 +189,7 @@ pub fn save_target(
     directory: Option<&Path>,
     target: Target,
 ) -> Option<PathBuf> {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     {
         let _ = target;
         let mut dialog = rfd::FileDialog::new();
@@ -189,6 +204,17 @@ pub fn save_target(
             dialog = dialog.set_directory(directory);
         }
         dialog.save_file()
+    }
+    #[cfg(target_os = "ios")]
+    {
+        let _ = (title, filters, directory);
+        match crate::ios_bridge::files::save_target(file_name, target) {
+            Ok(path) => Some(path),
+            Err(error) => {
+                log::warn!("Could not choose an iOS save destination: {error}");
+                None
+            }
+        }
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -210,6 +236,7 @@ pub fn save_target(
 
 /// Hands a written file to the user. Desktop: no-op (it is already on disk).
 /// Web: downloads it; scratch exports are removed from browser storage afterwards.
+/// iOS: presents the Files destination picker for scratch exports.
 pub fn deliver(path: &Path) -> Result<(), String> {
     #[cfg(target_arch = "wasm32")]
     {
@@ -229,7 +256,11 @@ pub fn deliver(path: &Path) -> Result<(), String> {
 
         result
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(target_os = "ios")]
+    {
+        crate::ios_bridge::files::deliver(path)
+    }
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     {
         let _ = path;
         Ok(())
@@ -367,23 +398,29 @@ pub fn forget_picked(path: &Path) {
     let _ = path;
 }
 
-/// Uploads that finished since the last call (always empty on desktop).
+/// Browser uploads and iOS Files picks that finished since the last call.
 pub fn take_picked() -> Vec<Picked> {
     #[cfg(target_arch = "wasm32")]
     {
         web::take_picked()
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(target_os = "ios")]
+    {
+        crate::ios_bridge::files::take_picked()
+    }
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     {
         Vec::new()
     }
 }
 
-/// Lets asynchronous web uploads wake the UI when they finish.
+/// Lets asynchronous browser uploads and iOS Files picks wake the UI.
 pub fn set_repaint_context(ctx: &egui::Context) {
     #[cfg(target_arch = "wasm32")]
     web::set_context(ctx);
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(target_os = "ios")]
+    crate::ios_bridge::files::set_context(ctx);
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     let _ = ctx;
 }
 

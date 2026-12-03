@@ -16,6 +16,7 @@ pub mod board_layers;
 mod board_semantics;
 pub mod clipboard;
 pub mod custom_theme;
+pub mod data_table;
 pub mod document;
 pub mod drawio_passthrough;
 pub mod edit;
@@ -26,7 +27,11 @@ pub mod graph_layout;
 pub mod images;
 pub mod label_style;
 pub mod layout;
+pub mod link_policy;
 pub mod markers;
+pub mod markup;
+pub mod mathml;
+pub mod matrix_layout;
 pub mod model;
 pub mod navigation;
 pub mod notes;
@@ -47,10 +52,13 @@ pub mod schedule;
 pub mod search;
 pub mod semantic;
 pub mod shape_style;
+pub mod smart_object;
+pub mod smart_view;
 pub mod stencil;
 pub mod stencil_object;
 pub mod templates;
 pub mod theme;
+pub mod timeline;
 pub mod todo;
 
 pub use board::{
@@ -65,7 +73,14 @@ pub use board_layers::{BoardLayer, BoardLayerId};
 pub use document::Document;
 pub use edit::{EditError, EditResult};
 pub use geometry::{Color, Rect, Vec2};
-pub use layout::{ApproxMeasure, Layout, TextMeasure, TopicLayout, layout_sheet};
+pub use layout::{
+    ApproxMeasure, Layout, LinkHitRect, MarkupLayout, MarkupLine, MarkupShapeRun,
+    PositionedMarkupRun, TextMeasure, TopicLayout, layout_sheet, shape_markup_runs,
+};
+pub use markup::{
+    DiagnosticKind as MarkupDiagnosticKind, MarkupDiagnostic, MarkupDoc, MarkupProfile, MarkupRun,
+    MarkupSyntax, MarkupTextStyle,
+};
 pub use model::{
     AttachChildError, Boundary, BoundaryId, BranchSide, ChildRange, LineShape,
     MAX_PRESENTATION_COORDINATE, MAX_PRESENTATION_NAME_BYTES, MAX_PRESENTATION_SLIDES,

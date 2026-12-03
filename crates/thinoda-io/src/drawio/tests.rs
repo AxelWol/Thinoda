@@ -8157,7 +8157,15 @@ fn malformed_connector_endpoints_are_reported_without_fabricating_points() {
                 ));
                 let sheet = &report.workbook.sheets[0];
                 assert!(connectors(sheet).is_empty());
-                assert_eq!(shapes(sheet).len(), 1);
+                assert_eq!(
+                    shapes(sheet).len(),
+                    1,
+                    "{:?}",
+                    shapes(sheet)
+                        .iter()
+                        .map(|object| (object.id, object.label(), object.smart.is_some()))
+                        .collect::<Vec<_>>()
+                );
                 sheet.validate().unwrap();
             }
         }
@@ -14961,4 +14969,433 @@ fn native_tables_export_to_drawio_and_back() {
     let (&id, _) = round_trip.canvas.scene.tables.iter().next().unwrap();
     assert_eq!(round_trip.canvas.object(id).unwrap().rect, frame);
     assert!(thinoda_core::scene_table::table_header(&round_trip.canvas, id).is_none());
+}
+
+fn math_page(math: &str, cells: &str) -> String {
+    format!(
+        "<mxfile><diagram name=\"P\"><mxGraphModel math=\"{math}\"><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>{cells}</root></mxGraphModel></diagram></mxfile>"
+    )
+}
+
+fn math_cell(id: &str, value: &str, style: &str, y: u32) -> String {
+    format!(
+        "<mxCell id=\"{id}\" value=\"{value}\" style=\"{style}\" vertex=\"1\" parent=\"1\"><mxGeometry x=\"10\" y=\"{y}\" width=\"120\" height=\"40\" as=\"geometry\"/></mxCell>"
+    )
+}
+
+fn labelled<'a>(sheet: &'a Sheet, text: &str) -> &'a CanvasObject {
+    sheet
+        .canvas
+        .objects
+        .iter()
+        .find(|object| object.label() == text)
+        .unwrap_or_else(|| {
+            let labels: Vec<_> = sheet.canvas.objects.iter().map(|o| o.label()).collect();
+            panic!("no label {text:?} in {labels:?}")
+        })
+}
+
+#[test]
+fn drawio_math_page_imports_latex_as_markup_math() {
+    let cells = [
+        math_cell("a", "$$x^{2}$$", "rounded=0;", 0),
+        math_cell("b", "Area \\(r^{2}\\)", "rounded=0;", 60),
+        math_cell("c", "plain label", "rounded=0;", 120),
+        math_cell("d", "costs $5", "rounded=0;", 180),
+        math_cell("e", "&#36;&#36;y_{i}&#36;&#36;", "rounded=0;", 240),
+    ]
+    .concat();
+    let report = load(&math_page("1", &cells));
+    assert!(
+        report
+            .warnings
+            .contains(&ImportWarning::DrawioMathConverted),
+        "{:?}",
+        report.warnings
+    );
+    assert!(
+        !report
+            .warnings
+            .contains(&ImportWarning::DrawioMathKeptLiteral)
+    );
+    let sheet = &report.workbook.sheets[0];
+    assert!(sheet.drawio.as_ref().unwrap().math);
+    let syntax = Some(thinoda_core::markup::MarkupSyntax::gfm(
+        thinoda_core::markup::MarkupProfile::Label,
+    ));
+    assert_eq!(labelled(sheet, "$$x^{2}$$").label_syntax, syntax);
+    assert_eq!(labelled(sheet, "Area $r^{2}$").label_syntax, syntax);
+    assert_eq!(labelled(sheet, "$$y_{i}$$").label_syntax, syntax);
+    assert_eq!(labelled(sheet, "plain label").label_syntax, None);
+    assert_eq!(labelled(sheet, "costs $5").label_syntax, None);
+    assert_eq!(
+        crate::drawio_math_labels(&report.workbook, 8).len(),
+        3,
+        "{:?}",
+        crate::drawio_math_labels(&report.workbook, 8)
+    );
+    assert_eq!(crate::required_native_version(&report.workbook), 58);
+}
+
+#[test]
+fn drawio_math_keeps_ascii_math_unsupported_tex_and_rich_labels_literal() {
+    let cells = [
+        math_cell("a", "`x^2`", "rounded=0;", 0),
+        math_cell("b", "$$\\alpha$$", "rounded=0;", 60),
+        math_cell(
+            "c",
+            "&lt;b&gt;Bold&lt;/b&gt; \\(x^{2}\\)",
+            "rounded=0;html=1;",
+            120,
+        ),
+    ]
+    .concat();
+    let report = load(&math_page("1", &cells));
+    assert!(
+        report
+            .warnings
+            .contains(&ImportWarning::DrawioMathKeptLiteral),
+        "{:?}",
+        report.warnings
+    );
+    assert!(
+        !report
+            .warnings
+            .contains(&ImportWarning::DrawioMathConverted)
+    );
+    let sheet = &report.workbook.sheets[0];
+    assert!(
+        sheet
+            .canvas
+            .objects
+            .iter()
+            .all(|o| o.label_syntax.is_none())
+    );
+    labelled(sheet, "`x^2`");
+    labelled(sheet, "$$\\alpha$$");
+}
+
+#[test]
+fn drawio_math_zero_never_interprets_delimiters() {
+    let cells = [
+        math_cell("a", "$$x^{2}$$", "rounded=0;", 0),
+        math_cell("b", "\\(y\\)", "rounded=0;", 60),
+    ]
+    .concat();
+    let sheet = clean(&math_page("0", &cells));
+    assert!(sheet.drawio.as_ref().is_none_or(|page| !page.math));
+    assert!(
+        sheet
+            .canvas
+            .objects
+            .iter()
+            .all(|o| o.label_syntax.is_none())
+    );
+    labelled(&sheet, "$$x^{2}$$");
+}
+
+#[test]
+fn drawio_math_flag_is_per_page() {
+    let xml = format!(
+        "<mxfile><diagram name=\"A\"><mxGraphModel math=\"1\"><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>{}</root></mxGraphModel></diagram><diagram name=\"B\"><mxGraphModel><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>{}</root></mxGraphModel></diagram></mxfile>",
+        math_cell("a", "$$x^{2}$$", "rounded=0;", 0),
+        math_cell("a", "$$x^{2}$$", "rounded=0;", 0),
+    );
+    let report = load(&xml);
+    let [a, b] = &report.workbook.sheets[..] else {
+        panic!("two pages expected")
+    };
+    assert!(labelled(a, "$$x^{2}$$").label_syntax.is_some());
+    assert!(labelled(b, "$$x^{2}$$").label_syntax.is_none());
+    assert!(a.drawio.as_ref().unwrap().math);
+    assert!(b.drawio.as_ref().is_none_or(|page| !page.math));
+}
+
+#[test]
+fn drawio_math_page_round_trips_idempotently() {
+    let cells = [
+        math_cell("a", "$$x^{2}$$", "rounded=0;", 0),
+        math_cell("b", "Area \\(r^{2}\\)", "rounded=0;", 60),
+        math_cell("c", "`x^2`", "rounded=0;", 120),
+    ]
+    .concat();
+    let first = load(&math_page("1", &cells)).workbook;
+    let bytes = export(&first).unwrap();
+    let xml = std::str::from_utf8(&bytes).unwrap();
+    assert!(xml.contains("math=\"1\""), "{xml}");
+    let second = load(xml).workbook;
+    let summary = |book: &Workbook| -> Vec<_> {
+        book.sheets[0]
+            .canvas
+            .objects
+            .iter()
+            .map(|o| (o.label().to_owned(), o.label_syntax.is_some()))
+            .collect()
+    };
+    assert_eq!(summary(&first), summary(&second));
+    assert!(second.sheets[0].drawio.as_ref().unwrap().math);
+}
+
+#[test]
+fn drawio_export_applies_d21_math_page_policy() {
+    use thinoda_core::markup::{MarkupProfile, MarkupSyntax};
+    let has_loss = |book: &Workbook| {
+        export_losses(book, Format::DrawIo, &ExportOptions::default())
+            .iter()
+            .any(|loss| matches!(loss, ExportLoss::DrawioMathLiteral(_)))
+    };
+    let mut sheet = Sheet::new("Board", "Root");
+    let mut object = CanvasObject::shape(ShapeKind::Rectangle, rect(0.0, 0.0, 120.0, 40.0));
+    object.set_label_with_rich_text("$x_{i}$", None).unwrap();
+    object.label_syntax = Some(MarkupSyntax::gfm(MarkupProfile::Label));
+    sheet.add_canvas_object(object).unwrap();
+    let book = Workbook::new(sheet.clone());
+    assert!(!has_loss(&book));
+    let bytes = export(&book).unwrap();
+    let xml = std::str::from_utf8(&bytes).unwrap();
+    assert!(xml.contains("math=\"1\""), "{xml}");
+    let imported = load(xml).workbook;
+    assert!(
+        labelled(&imported.sheets[0], "$x_{i}$")
+            .label_syntax
+            .is_some()
+    );
+
+    let mut plain = CanvasObject::shape(ShapeKind::Rectangle, rect(200.0, 0.0, 120.0, 40.0));
+    plain
+        .set_label_with_rich_text("price $$ list", None)
+        .unwrap();
+    sheet.add_canvas_object(plain).unwrap();
+    let book = Workbook::new(sheet);
+    assert!(
+        export_losses(&book, Format::DrawIo, &ExportOptions::default())
+            .contains(&ExportLoss::DrawioMathLiteral(1)),
+        "{:?}",
+        export_losses(&book, Format::DrawIo, &ExportOptions::default())
+    );
+    let bytes = export(&book).unwrap();
+    let xml = std::str::from_utf8(&bytes).unwrap();
+    assert!(xml.contains("math=\"0\""), "{xml}");
+    assert!(xml.contains("\\(x_{i}\\)"), "{xml}");
+}
+
+#[test]
+fn drawio_math_flag_survives_native_save() {
+    let report = load(&math_page(
+        "1",
+        &math_cell("a", "$$x^{2}$$", "rounded=0;", 0),
+    ));
+    let bytes = export_bytes(&report.workbook, Format::Thinoda, &ExportOptions::default()).unwrap();
+    let loaded = crate::import_bytes(Format::Thinoda, &bytes).unwrap();
+    assert!(loaded.sheets[0].drawio.as_ref().unwrap().math);
+}
+
+fn smart_object_drawio_book() -> Workbook {
+    use thinoda_core::{
+        CanvasObject, ShapeKind,
+        data_table::{Cell, Column, ColumnId, ColumnKind, DataTable, DataTableId, Row, RowId},
+        resources::Resource,
+        smart_object::{SmartObjectRef, SmartViewRef},
+    };
+
+    let definition =
+        thinoda_core::smart_view::builtin_smart_view("thinoda.smart", "chart.column").unwrap();
+    let definition_bytes = serde_json::to_vec(definition).unwrap();
+    let mut sheet = Sheet::new("Smart chart", "Root");
+    let resource = Resource::new("column-view.json", "application/json", definition_bytes).unwrap();
+    let package_resource = sheet.resources.insert(resource).unwrap();
+    let category = ColumnId(1);
+    let value = ColumnId(2);
+    let table_id = DataTableId(1);
+    let mut table = DataTable::new(table_id);
+    table.columns = vec![
+        Column::new(category, "Category", ColumnKind::Text),
+        Column::new(value, "Value", ColumnKind::Number),
+    ];
+    table.rows.push(Row::new(
+        RowId(1),
+        vec![Cell::Text("A".into()), Cell::Number(12.5)],
+    ));
+    let mut object = CanvasObject::shape(ShapeKind::Rectangle, rect(10.0, 20.0, 240.0, 150.0));
+    object.smart = Some(SmartObjectRef {
+        table: table_id,
+        view: SmartViewRef {
+            package: definition.package.clone(),
+            definition: definition.id.clone(),
+            definition_hash: definition.content_hash(),
+            package_resource: Some(package_resource),
+        },
+        edit_revision: 3,
+        bindings: BTreeMap::from([
+            ("category".into(), vec![category]),
+            ("values".into(), vec![value]),
+        ]),
+        elements: BTreeMap::new(),
+        options: BTreeMap::new(),
+        series_orientation: Default::default(),
+    });
+    sheet.add_smart_object(object.clone(), table).unwrap();
+    Workbook::new(sheet)
+}
+
+fn replace_smart_extension_attribute(xml: &mut String, replacement: Option<&str>) {
+    let attribute = "thinodaSmartObject=\"";
+    let start = xml
+        .find(attribute)
+        .expect("Smart Object extension attribute");
+    let value_start = start + attribute.len();
+    let end = xml[value_start..]
+        .find('"')
+        .map(|offset| value_start + offset)
+        .expect("extension attribute terminator");
+    let replacement = replacement.map_or_else(String::new, |value| {
+        format!("thinodaSmartObject=\"{value}\"")
+    });
+    xml.replace_range(start..end + 1, &replacement);
+}
+
+#[test]
+fn drawio_smart_object_round_trips_typed_data_and_pinned_definition() {
+    let source = smart_object_drawio_book();
+    let exported = String::from_utf8(export(&source).unwrap()).unwrap();
+    assert!(exported.contains("thinodaSmartObjectVersion=\"1\""));
+    assert!(exported.contains("thinodaSmartObjectCount=\"1\""));
+    assert!(exported.contains("thinoda-smart-"));
+
+    let report = load(&exported);
+    assert!(
+        !report
+            .warnings
+            .contains(&ImportWarning::DrawioSmartObjectStale),
+        "{:?}",
+        report.warnings
+    );
+    let sheet = report.workbook.active();
+    let original = source.active().canvas.objects[0].smart.as_ref().unwrap();
+    let restored = shapes(sheet)
+        .into_iter()
+        .find_map(|object| object.smart.as_ref())
+        .expect("restored Smart Object");
+    assert_eq!(restored, original);
+    let table = sheet.data_tables.get(&restored.table).unwrap();
+    assert_eq!(
+        table,
+        source.active().data_tables.get(&restored.table).unwrap()
+    );
+    let resource = sheet
+        .resources
+        .get(restored.view.package_resource.as_deref().unwrap())
+        .unwrap();
+    assert_eq!(resource.media_type, "application/json");
+    // The verified projection cells are replaced by the one restored semantic object.
+    assert_eq!(shapes(sheet).len(), 2);
+}
+
+#[test]
+fn drawio_smart_object_fingerprint_mismatch_keeps_editable_shapes() {
+    let mut xml = String::from_utf8(export(&smart_object_drawio_book()).unwrap()).unwrap();
+    let projection = xml.find("<mxCell id=\"thinoda-smart-").unwrap();
+    let width = projection + xml[projection..].find("width=\"").unwrap() + "width=\"".len();
+    let end = width + xml[width..].find('"').unwrap();
+    xml.replace_range(width..end, "9999");
+
+    let report = load(&xml);
+    let sheet = report.workbook.active();
+    assert!(
+        report
+            .warnings
+            .contains(&ImportWarning::DrawioSmartObjectStale),
+        "{:?}",
+        report.warnings
+    );
+    assert!(
+        sheet
+            .canvas
+            .objects
+            .iter()
+            .all(|object| object.smart.is_none())
+    );
+    assert!(sheet.data_tables.is_empty());
+    assert!(
+        shapes(sheet).len() > 1,
+        "projection shapes must remain editable"
+    );
+}
+
+#[test]
+fn drawio_smart_object_missing_extension_warns_and_retains_projection() {
+    let mut xml = String::from_utf8(export(&smart_object_drawio_book()).unwrap()).unwrap();
+    replace_smart_extension_attribute(&mut xml, None);
+
+    let report = load(&xml);
+    let sheet = report.workbook.active();
+    assert!(
+        report
+            .warnings
+            .contains(&ImportWarning::DrawioSmartObjectStale),
+        "{:?}",
+        report.warnings
+    );
+    assert!(
+        sheet
+            .canvas
+            .objects
+            .iter()
+            .all(|object| object.smart.is_none())
+    );
+    assert!(sheet.data_tables.is_empty());
+    assert!(
+        shapes(sheet).len() > 1,
+        "projection shapes must remain editable"
+    );
+}
+
+#[test]
+fn drawio_smart_object_rejects_malicious_and_oversized_extensions() {
+    let exported = String::from_utf8(export(&smart_object_drawio_book()).unwrap()).unwrap();
+    let mut malformed = exported.clone();
+    replace_smart_extension_attribute(&mut malformed, Some("not-json"));
+    let report = load(&malformed);
+    assert!(
+        report
+            .warnings
+            .contains(&ImportWarning::DrawioSmartObjectStale)
+    );
+    assert!(report.workbook.active().data_tables.is_empty());
+    assert!(shapes(report.workbook.active()).len() > 1);
+
+    let mut oversized = exported;
+    replace_smart_extension_attribute(&mut oversized, Some(&"x".repeat(12 * 1024 * 1024 + 1)));
+    let report = load(&oversized);
+    assert!(
+        report
+            .warnings
+            .contains(&ImportWarning::DrawioSmartObjectStale)
+    );
+    assert!(report.workbook.active().data_tables.is_empty());
+    assert!(shapes(report.workbook.active()).len() > 1);
+}
+
+#[test]
+fn native_version_takes_the_max_of_smart_objects_and_markup() {
+    use thinoda_core::markup::{MarkupProfile, MarkupSyntax};
+    let smart = smart_object_drawio_book();
+    assert_eq!(crate::required_native_version(&smart), 57);
+
+    let mut markup = Workbook::new(Sheet::new("Markup", "Root"));
+    let root = markup.sheets[0].root;
+    markup.sheets[0].topics.get_mut(&root).unwrap().title_syntax =
+        Some(MarkupSyntax::gfm(MarkupProfile::Inline));
+    assert_eq!(crate::required_native_version(&markup), 58);
+
+    let mut both = smart.clone();
+    let root = both.sheets[0].root;
+    let topic = both.sheets[0].topics.get_mut(&root).unwrap();
+    topic.title = "**Root** $x^{2}$".into();
+    topic.title_syntax = Some(MarkupSyntax::gfm(MarkupProfile::Inline));
+    assert_eq!(crate::required_native_version(&both), 58);
+    let bytes = export_bytes(&both, Format::Thinoda, &ExportOptions::default()).unwrap();
+    let restored = crate::import_bytes(Format::Thinoda, &bytes).unwrap();
+    assert_eq!(restored, both);
+    assert!(restored.has_smart_objects() && restored.has_text_markup());
 }

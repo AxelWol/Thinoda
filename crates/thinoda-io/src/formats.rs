@@ -56,6 +56,11 @@ pub(crate) fn native_import(bytes: &[u8]) -> Result<Workbook, IoError> {
             crate::native_resources::validate_directory(&z, bytes)?;
         }
         let mut book: Workbook = serde_json::from_slice(&zip_entry(&mut z, "content.json")?)?;
+        if version < 58 && (book.has_text_markup() || book.has_drawio_page_math()) {
+            return Err(IoError::NewerVersion(
+                "markup syntax metadata requires native format version 58".into(),
+            ));
+        }
         if version < 36 && book.has_semantic_model() {
             return Err(IoError::NewerVersion(
                 "socio-technical data requires native format version 36".into(),
@@ -69,6 +74,11 @@ pub(crate) fn native_import(bytes: &[u8]) -> Result<Workbook, IoError> {
         if version < 56 && book.has_drawio_group_source_ids() {
             return Err(IoError::NewerVersion(
                 "draw.io group source IDs require native format version 56".into(),
+            ));
+        }
+        if version < 57 && (book.has_smart_objects() || book.has_data_tables()) {
+            return Err(IoError::NewerVersion(
+                "Smart Objects and data tables require native format version 57".into(),
             ));
         }
         if version < 55 && book.has_drawio_topic_source_ids() {
@@ -344,6 +354,16 @@ pub(crate) fn native_import(bytes: &[u8]) -> Result<Workbook, IoError> {
         Ok(book)
     } else {
         let book: Workbook = serde_json::from_slice(bytes)?;
+        if book.has_text_markup() || book.has_drawio_page_math() {
+            return Err(IoError::NewerVersion(
+                "markup syntax metadata requires native format version 58".into(),
+            ));
+        }
+        if book.has_smart_objects() || book.has_data_tables() {
+            return Err(IoError::NewerVersion(
+                "Smart Objects and data tables require native format version 57".into(),
+            ));
+        }
         if book.has_drawio_group_source_ids() {
             return Err(IoError::NewerVersion(
                 "draw.io group source IDs require native format version 56".into(),

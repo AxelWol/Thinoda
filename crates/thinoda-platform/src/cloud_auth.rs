@@ -294,6 +294,13 @@ pub trait CloudCredentialStore {
 #[derive(Default)]
 pub struct ProviderCredentialStore;
 
+#[cfg(any(
+    target_arch = "wasm32",
+    target_os = "windows",
+    target_os = "macos",
+    target_os = "linux",
+    target_os = "ios"
+))]
 fn decode_credential(raw: &str, provider: CloudAccountType) -> Result<CloudCredential> {
     if raw.len() > MAX_BODY {
         return Err(AuthError::Storage);
@@ -307,7 +314,12 @@ fn decode_credential(raw: &str, provider: CloudAccountType) -> Result<CloudCrede
 
 #[cfg(all(
     not(target_arch = "wasm32"),
-    any(target_os = "windows", target_os = "macos", target_os = "linux")
+    any(
+        target_os = "windows",
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "ios"
+    )
 ))]
 impl CloudCredentialStore for ProviderCredentialStore {
     fn read(&self, provider: CloudAccountType) -> Result<Option<CloudCredential>> {
@@ -341,7 +353,12 @@ impl CloudCredentialStore for ProviderCredentialStore {
 }
 #[cfg(all(
     not(target_arch = "wasm32"),
-    not(any(target_os = "windows", target_os = "macos", target_os = "linux"))
+    not(any(
+        target_os = "windows",
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "ios"
+    ))
 ))]
 impl CloudCredentialStore for ProviderCredentialStore {
     fn read(&self, _: CloudAccountType) -> Result<Option<CloudCredential>> {

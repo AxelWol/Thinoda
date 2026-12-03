@@ -7,6 +7,7 @@ mod board_clipboard;
 mod board_label_style_ui;
 mod board_layers_ui;
 mod board_shape_style_ui;
+mod board_smart_data;
 mod board_table_ui;
 mod board_ui;
 pub mod brand;
@@ -30,12 +31,15 @@ mod images;
 #[cfg(test)]
 mod ink_host_tests;
 mod ink_ui;
+#[cfg(any(target_os = "ios", test))]
+pub mod ios_bridge;
 mod keymap_editor;
 pub mod keymaps;
 mod labels;
 mod legal;
 mod legal_markdown;
 mod map_shot;
+mod markup_text;
 mod menu_usage;
 pub mod menus;
 pub mod native_menus;
@@ -105,6 +109,7 @@ impl eframe::App for ThinodaApp {
             self.poll_native_menus(ui.ctx());
         }
         self.draw(ui);
+        crate::board_smart_data::show(ui.ctx(), self);
         #[cfg(target_os = "macos")]
         if root_native_menu_focused {
             self.sync_native_menus(ui.ctx());

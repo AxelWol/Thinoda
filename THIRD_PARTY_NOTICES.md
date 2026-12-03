@@ -287,7 +287,7 @@ LGPL/MPL licensing:
 
 ## Rust crates
 
-637 crates.
+638 crates.
 
 | Crate | Version | License | Source |
 |---|---|---|---|
@@ -402,7 +402,7 @@ LGPL/MPL licensing:
 | dlib | 0.5.3 | MIT | <https://github.com/elinorbgr/dlib> |
 | document-features | 0.2.12 | MIT OR Apache-2.0 | <https://github.com/slint-ui/document-features> |
 | downcast-rs | 1.2.1 | MIT/Apache-2.0 | <https://github.com/marcianx/downcast-rs> |
-| dpi | 0.1.2 | Apache-2.0 AND MIT | <https://github.com/rust-windowing/winit> |
+| dpi | 0.1.1 | Apache-2.0 | <https://github.com/rust-windowing/winit> |
 | dtoa | 1.0.11 | MIT OR Apache-2.0 | <https://github.com/dtolnay/dtoa> |
 | dtoa-short | 0.3.5 | MPL-2.0 | <https://github.com/upsuper/dtoa-short> |
 | earcutr | 0.5.0 | ISC | <https://github.com/frewsxcv/earcutr/> |
@@ -605,6 +605,7 @@ LGPL/MPL licensing:
 | objc2-ui-kit | 0.2.2 | MIT | <https://github.com/madsmtm/objc2> |
 | objc2-ui-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> |
 | objc2-uniform-type-identifiers | 0.2.2 | MIT | <https://github.com/madsmtm/objc2> |
+| objc2-uniform-type-identifiers | 0.3.2 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> |
 | objc2-user-notifications | 0.2.2 | MIT | <https://github.com/madsmtm/objc2> |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 | <https://github.com/matklad/once_cell> |
 | once_cell_polyfill | 1.70.2 | MIT OR Apache-2.0 | <https://github.com/polyfill-rs/once_cell_polyfill> |

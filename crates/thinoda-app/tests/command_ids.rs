@@ -94,12 +94,14 @@ fn stable_namespace_is_pinned_independently_of_palette_order() {
         .collect::<std::collections::BTreeSet<_>>();
     // This list is a persistence contract, not a snapshot to regenerate on rename.
     let expected = "
-        ai.brainstorm ai.breakdown ai.chat ai.explain ai.generate-map ai.grow ai.refine ai.reorganize ai.rewrite ai.settings ai.summarize ai.translate
+        ai.brainstorm ai.breakdown ai.chat ai.explain ai.generate-diagram ai.generate-map ai.grow ai.refine ai.reorganize ai.rewrite ai.settings ai.summarize ai.translate
         appearance.dark appearance.light appearance.system
         arrange.bottom arrange.distribute-horizontal arrange.distribute-vertical
+        arrange.distribute-matrix-auto arrange.distribute-matrix-columns arrange.distribute-matrix-rows
         arrange.horizontal-center arrange.left arrange.right arrange.top arrange.vertical-center
         board.above-map board.align-bottom board.align-horizontal-center board.align-left board.align-right
         board.align-top board.align-vertical-center board.back board.backward board.below-map board.distribute-horizontal
+        board.distribute-matrix-auto board.distribute-matrix-columns board.distribute-matrix-rows
         board.distribute-vertical board.forward board.front board.grid.dots board.grid.lines board.grid.none
         board.group board.hide-central-topic board.image board.layers board.lock board.minimap board.rotate-clockwise
         board.layout.circle board.layout.horizontal-flow board.layout.horizontal-tree board.layout.organic

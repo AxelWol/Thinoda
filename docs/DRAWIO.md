@@ -1240,6 +1240,12 @@ approximations:
 - Resizing the table frame scales its tracks proportionally; there is no
   general full-grid divider dragging. Selected-cell track handles support drag
   and arrow keys, alongside the inspector's Row height and Column width fields.
+- A selected cell also shows × buttons beside the frame that delete its start
+  row and column through the same transactional deletion as the context menu
+  and inspector. They are hidden on a table's last row or column and on locked
+  tables, avoid the append/track/arrow handles, join the board Tab order, and
+  move selection to the cell now covering the deleted slot (a merged cell that
+  survives stays selected).
 - Export does not write `adaptiveColors`, so re-importing an exported page
   can warn about Formatting for fixed colours.
 

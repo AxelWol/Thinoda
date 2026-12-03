@@ -1,0 +1,12 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 1,
+  "package": "thinoda.smart",
+  "id": "chart.pie",
+  "title": "Pie chart",
+  "revision": 1,
+  "requires": ["mark.arc", "mark.legend", "mark.text"],
+  "roles": ["category", "values"],
+  "mark": "pie"
+}

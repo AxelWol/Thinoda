@@ -63,6 +63,9 @@ const MAX_SHEET_CLIPBOARD_BYTES: usize = 16 * 1024 * 1024;
 /// A versioned OS text payload retaining content but not source ownership.
 pub fn encode_sheet(sheet: &Sheet) -> Result<String, String> {
     sheet.validate()?;
+    if sheet.has_text_markup() {
+        return Err("sheet clipboard cannot preserve markup syntax metadata".into());
+    }
     let mut copied;
     let sheet = if sheet.has_drawio_zone_source_ids()
         || sheet.has_drawio_topic_source_ids()
@@ -396,6 +399,9 @@ pub fn decode_sheet(text: &str) -> Result<Sheet, String> {
     }
     if sheet.has_drawio_group_source_ids() {
         return Err("sheet clipboard cannot carry draw.io group source IDs".into());
+    }
+    if sheet.has_text_markup() {
+        return Err("sheet clipboard cannot preserve markup syntax metadata".into());
     }
     if version < 41 && sheet.has_card_baseline_overrides() {
         return Err("card baseline overrides require sheet clipboard version 41".into());
@@ -773,6 +779,51 @@ fn same_normalized(left: &str, right: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sheet_clipboard_refuses_markup_until_its_version_is_assigned() {
+        let mut sheet = Sheet::new("Markup", "Root");
+        sheet.topics.get_mut(&sheet.root).unwrap().title_syntax = Some(
+            crate::markup::MarkupSyntax::gfm(crate::markup::MarkupProfile::Inline),
+        );
+
+        assert!(
+            encode_sheet(&sheet)
+                .unwrap_err()
+                .contains("cannot preserve markup syntax metadata")
+        );
+    }
+
+    #[test]
+    fn topic_clipboard_refuses_markup_until_its_version_is_assigned() {
+        let mut sheet = Sheet::new("Markup", "Root");
+        sheet.topics.get_mut(&sheet.root).unwrap().title_syntax = Some(
+            crate::markup::MarkupSyntax::gfm(crate::markup::MarkupProfile::Inline),
+        );
+        let payload = copy_topics(&sheet, &[sheet.root]).unwrap().unwrap();
+
+        assert!(
+            encode_topic_payload(&payload)
+                .unwrap_err()
+                .contains("cannot preserve markup syntax metadata")
+        );
+    }
+
+    #[test]
+    fn sticky_card_title_markup_uses_the_label_profile() {
+        let mut sheet = Sheet::new("Markup", "Root");
+        let card = sheet.add_floating("Card", crate::geometry::Vec2::new(0.0, 0.0));
+        let topic = sheet.topics.get_mut(&card).unwrap();
+        topic.card = Some(crate::board::Card::new(
+            crate::board::CardKind::Sticky,
+            crate::geometry::Vec2::new(120.0, 80.0),
+        ));
+        topic.title_syntax = Some(crate::markup::MarkupSyntax::gfm(
+            crate::markup::MarkupProfile::Label,
+        ));
+
+        assert!(sheet.validate().is_ok());
+    }
 
     #[test]
     fn socio_technical_sheet_clipboard_is_versioned_and_lossless() {

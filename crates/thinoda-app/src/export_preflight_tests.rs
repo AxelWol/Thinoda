@@ -9,6 +9,23 @@ fn shape() -> CanvasObject {
 }
 
 #[test]
+fn markup_text_exports_require_source_loss_consent() {
+    let mut workbook = Workbook::default();
+    let sheet = workbook.active_mut();
+    let root = sheet.root;
+    let topic = sheet.topic_mut(root).unwrap();
+    topic.title = "**Bold** $x$".into();
+    topic.title_syntax = Some(thinoda_core::MarkupSyntax::gfm(
+        thinoda_core::MarkupProfile::Inline,
+    ));
+    let options = ExportOptions::default();
+    let error = require_board_consent(&workbook, Format::Markdown, &options, false).unwrap_err();
+    assert!(error.contains(t("Markup formatting exported as literal source text")));
+    assert!(require_board_consent(&workbook, Format::Markdown, &options, true).is_ok());
+    assert!(thinoda_io::export_bytes(&workbook, Format::Markdown, &options).is_ok());
+}
+
+#[test]
 fn jpeg_transparency_loss_is_disclosed() {
     let message = "JPEG cannot preserve transparency; the sheet background will be used.";
     assert!(i18n::has_translations(message));

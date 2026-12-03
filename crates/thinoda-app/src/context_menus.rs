@@ -59,6 +59,20 @@ pub enum CtxEntry {
     Caption(&'static str),
     /// The rich-text toolbar for sticky and text cards (not a `Cmd`).
     CardText,
+    /// Opt-in source-markup switch for the currently selected text field(s).
+    MarkupToggle {
+        enabled: bool,
+        available: bool,
+        /// Selected text carries rich formatting that can become GFM source.
+        convertible: bool,
+    },
+}
+
+/// Markup action picked from a context menu row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MarkupMenuAction {
+    Toggle,
+    ConvertFormatting,
 }
 
 fn cmd(label: &'static str, command: Cmd) -> CtxEntry {
@@ -249,10 +263,16 @@ impl ThinodaApp {
             vec![CtxEntry::Submenu {
                 label: "AI",
                 icon: Some(thinoda_ui::icons::AI),
-                entries: vec![cmd(
-                    AiCommand::GenerateMap.label(),
-                    Cmd::Ai(AiCommand::GenerateMap),
-                )],
+                entries: vec![
+                    cmd(
+                        AiCommand::GenerateMap.label(),
+                        Cmd::Ai(AiCommand::GenerateMap),
+                    ),
+                    cmd(
+                        AiCommand::GenerateDiagram.label(),
+                        Cmd::Ai(AiCommand::GenerateDiagram),
+                    ),
+                ],
             }],
             vec![cmd("Command Palette…", Cmd::Palette)],
         ])
@@ -335,16 +355,21 @@ impl ThinodaApp {
             self.short_select_menu(),
             self.tools_menu(),
         ]);
-        if target.cards && !target.objects {
+        if target.cards || target.objects {
             submenus.push(self.ai_menu());
         }
         submenus.push(self.view_menu(false));
         let mut clipboard = clipboard();
         clipboard.insert(2, cmd("Copy as draw.io", Cmd::CopyAsDrawio));
+        let mut properties = vec![self.format_menu(target)];
+        if self.selected_smart_object().is_some() {
+            properties.push(submenu("Data", vec![cmd("Edit data…", Cmd::EditSmartData)]));
+        }
+        properties.push(self.zones_menu());
         grouped(vec![
             create,
             clipboard,
-            vec![self.format_menu(target), self.zones_menu()],
+            properties,
             submenus,
             vec![cmd("Command Palette…", Cmd::Palette)],
             vec![canvas("Delete", Action::Delete)],
@@ -428,6 +453,16 @@ impl ThinodaApp {
         if target.single {
             first.push(cmd("Topic style", Cmd::TopicStyle));
         }
+        if self.settings.markup_preview
+            && ((target.topics && !target.objects) || (target.objects && !target.topics))
+        {
+            let available = self.markup_toggle_available();
+            first.push(CtxEntry::MarkupToggle {
+                enabled: self.selected_markup_enabled(),
+                available,
+                convertible: self.markup_conversion_available(),
+            });
+        }
         if self.card_text_target_available() {
             first.push(CtxEntry::CardText);
         }
@@ -451,7 +486,7 @@ impl ThinodaApp {
 
     /// Floating topics use canvas alignment; board selections use board alignment.
     fn align_menu(&self, board: bool) -> CtxEntry {
-        let (mut align, mut distribute) = (Vec::new(), Vec::new());
+        let (mut align, mut distribute, mut matrix) = (Vec::new(), Vec::new(), Vec::new());
         for (action, label) in Self::arrangement_commands() {
             let Action::AlignFloating(arrangement) = action else {
                 continue;
@@ -461,7 +496,9 @@ impl ThinodaApp {
             } else {
                 Cmd::Canvas(Action::AlignFloating(arrangement))
             };
-            if matches!(
+            if arrangement.matrix_order().is_some() {
+                matrix.push(cmd(label, command));
+            } else if matches!(
                 arrangement,
                 FloatingArrangement::DistributeHorizontal | FloatingArrangement::DistributeVertical
             ) {
@@ -470,7 +507,7 @@ impl ThinodaApp {
                 align.push(cmd(label, command));
             }
         }
-        submenu("Align", grouped(vec![align, distribute]))
+        submenu("Align", grouped(vec![align, distribute, matrix]))
     }
 
     fn select_menu(&self) -> CtxEntry {
@@ -787,6 +824,27 @@ mod tests {
     }
 
     #[test]
+    fn markup_authoring_toggle_is_hidden_until_preview_rollout_is_enabled() {
+        fn has_markup_toggle(entries: &[CtxEntry]) -> bool {
+            entries.iter().any(|entry| match entry {
+                CtxEntry::MarkupToggle { .. } => true,
+                CtxEntry::Submenu { entries, .. } => has_markup_toggle(entries),
+                _ => false,
+            })
+        }
+
+        let target = Target {
+            topics: true,
+            single: true,
+            ..Target::default()
+        };
+        let mut app = ThinodaApp::headless();
+        assert!(!has_markup_toggle(&app.topic_menu(target)));
+        app.settings.markup_preview = true;
+        assert!(has_markup_toggle(&app.topic_menu(target)));
+    }
+
+    #[test]
     fn context_groups_keep_image_grid_and_alignment_in_the_requested_menus() {
         let app = ThinodaApp::headless();
         let target = Target {
@@ -874,7 +932,7 @@ mod tests {
                     .iter()
                     .filter(|entry| matches!(entry, CtxEntry::Command { .. }))
                     .count(),
-                8
+                11
             );
         }
         for entries in [&topic, &board] {

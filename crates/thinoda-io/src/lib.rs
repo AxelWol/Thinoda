@@ -257,11 +257,21 @@ impl Default for ExportOptions {
     }
 }
 
-/// Optional view appearance for visual exports. The default retains the
-/// historical export colors, independently of any application UI settings.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// Captured view context for a visual export. The default retains historical
+/// colors and captures the local clock once for timeline markers and disclosure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VisualExportContext {
     automatic_board_stroke: Option<thinoda_core::Color>,
+    as_of: Option<thinoda_core::smart_view::SmartViewAsOf>,
+}
+
+impl Default for VisualExportContext {
+    fn default() -> Self {
+        Self {
+            automatic_board_stroke: None,
+            as_of: current_local_as_of(),
+        }
+    }
 }
 
 impl VisualExportContext {
@@ -275,6 +285,36 @@ impl VisualExportContext {
         self.automatic_board_stroke = Some(color);
         self
     }
+
+    /// Fix the local-clock and UTC reference instant for deterministic exports.
+    pub fn with_as_of(mut self, as_of: thinoda_core::smart_view::SmartViewAsOf) -> Self {
+        self.as_of = Some(as_of);
+        self
+    }
+
+    pub fn as_of(self) -> Option<thinoda_core::smart_view::SmartViewAsOf> {
+        self.as_of
+    }
+}
+
+fn current_local_as_of() -> Option<thinoda_core::smart_view::SmartViewAsOf> {
+    use chrono::{Datelike, Timelike};
+
+    let now = chrono::Local::now();
+    let local_date = thinoda_core::schedule::LocalDate::new(
+        u16::try_from(now.year()).ok()?,
+        u8::try_from(now.month()).ok()?,
+        u8::try_from(now.day()).ok()?,
+    )
+    .ok()?;
+    let local = thinoda_core::data_table::DateTimeValue::floating(
+        local_date,
+        u8::try_from(now.hour()).ok()?,
+        u8::try_from(now.minute()).ok()?,
+        u8::try_from(now.second()).ok()?,
+    );
+    let utc_seconds = now.timestamp().checked_add(62_135_596_800)?;
+    Some(thinoda_core::smart_view::SmartViewAsOf { local, utc_seconds })
 }
 
 /// Import/export error.
@@ -381,8 +421,8 @@ pub enum DrawIoHtmlError {
 }
 
 pub use board_export::{
-    ExportLoss, NATIVE_FORMAT_VERSION, export_losses, outline_sheet, required_native_version,
-    synthesized_root_title, uses_board_semantics,
+    ExportLoss, NATIVE_FORMAT_VERSION, export_losses, export_losses_with_visual_context,
+    outline_sheet, required_native_version, synthesized_root_title, uses_board_semantics,
 };
 pub use gantt::{
     GanttBounds, GanttDocument, GanttRow, MAX_GANTT_CSV_BYTES, MAX_GANTT_IMAGE_PIXELS,
@@ -417,6 +457,8 @@ pub enum ImportWarning {
     DrawioGridAdjusted,
     /// Stale/edited semantic metadata was discarded; ordinary editable cells retained.
     DrawioSankeyStale,
+    /// Stale/edited Smart Object metadata was discarded; editable shapes were retained.
+    DrawioSmartObjectStale,
     /// A draw.io page background was approximated or omitted.
     DrawioBackgroundAdjusted,
     /// A draw.io folded note's appearance was approximated.
@@ -434,6 +476,11 @@ pub enum ImportWarning {
     /// draw.io cards and frames on named or hidden layers (or layers beyond the
     /// layer limit) were placed on the base layer.
     DrawioLayerContentFlattened,
+    /// LaTeX labels of a draw.io `math="1"` page became Markdown math.
+    DrawioMathConverted,
+    /// draw.io math stayed literal text: AsciiMath, TeX outside the equation
+    /// subset, formatted labels or additional connector labels.
+    DrawioMathKeptLiteral,
     Other,
 }
 
@@ -839,6 +886,17 @@ pub fn export_bytes_with_consent_and_visual_context(
     if !format.can_export() {
         return Err(IoError::UnsupportedFormat(format.label().into()));
     }
+    if book.has_text_markup()
+        && !matches!(format, Format::Thinoda | Format::XMind)
+        && !format.is_drawio()
+        && !markup_exports_as_source(format)
+        && !visual_markup_is_supported(book, format, opts)
+    {
+        return Err(IoError::Invalid(
+            "this export path cannot yet preserve source-owned markup; save as .thinoda to retain syntax metadata"
+                .into(),
+        ));
+    }
     if format.is_drawio() && !allow_lossy {
         let attachments: Vec<_> = export_losses(book, format, opts)
             .into_iter()
@@ -951,17 +1009,29 @@ pub fn export_bytes_with_consent_and_visual_context(
             | Format::PowerPoint
     );
     if exported_sheets(book, format, opts).any(|sheet| {
-        !sheet.resources.is_empty()
-            && !(format.is_drawio() && drawio_keeps_resources(sheet))
-            && (!supports_embedded_resources
-                || (format == Format::PowerPoint
-                    && (sheet
-                        .topics
-                        .values()
-                        .any(|topic| topic.attachment.is_some())
-                        || sheet.resources.entries.values().any(|resource| {
-                            !matches!(resource.media_type.as_str(), "image/png" | "image/jpeg")
-                        }))))
+        sheet.resources.entries.iter().any(|(id, resource)| {
+            let reference = format!("{}{id}", thinoda_core::resources::RESOURCE_PREFIX);
+            let smart_view_definition = resource.media_type == "application/json"
+                && sheet.canvas.objects.iter().any(|object| {
+                    object
+                        .smart
+                        .as_ref()
+                        .and_then(|smart| smart.view.package_resource.as_deref())
+                        == Some(reference.as_str())
+                });
+            !smart_view_definition
+                && !(format.is_drawio() && drawio_keeps_resources(sheet))
+                && (!supports_embedded_resources
+                    || (format == Format::PowerPoint
+                        && (sheet
+                            .topics
+                            .values()
+                            .any(|topic| topic.attachment.is_some())
+                            || !matches!(
+                                resource.media_type.as_str(),
+                                "image/png" | "image/jpeg"
+                            ))))
+        })
     }) {
         return Err(IoError::Invalid(
             "this format cannot yet preserve embedded resources; save as .thinoda to retain all bytes".into(),
@@ -1045,6 +1115,68 @@ fn exported_sheets<'a>(
         .enumerate()
         .filter(move |(index, _)| selected.is_none_or(|selected| selected == *index))
         .map(|(_, sheet)| sheet)
+}
+
+/// Page titles and labels on imported draw.io `math="1"` pages that hold
+/// imported markup math or math kept literal, for the import confirmation.
+pub fn drawio_math_labels(book: &Workbook, limit: usize) -> Vec<(String, String)> {
+    drawio::math_labels(book, limit)
+}
+
+/// Text and office formats that carry markup titles and notes as their exact
+/// source text. Callers present `ExportLoss::MarkupExportedAsSource` for
+/// consent first. draw.io lowers markup to HTML label runs and TeX math under
+/// the D21 page policy; FIM refuses because it cannot carry provenance for the
+/// syntax metadata.
+pub(crate) fn markup_exports_as_source(format: Format) -> bool {
+    matches!(
+        format,
+        Format::XMindMark
+            | Format::FreeMind
+            | Format::Opml
+            | Format::Markdown
+            | Format::PlainText
+            | Format::MindManager
+            | Format::MindManagerXml
+            | Format::TextBundle
+            | Format::Word
+            | Format::Excel
+            | Format::Csv
+    )
+}
+
+fn visual_markup_is_supported(book: &Workbook, format: Format, opts: &ExportOptions) -> bool {
+    if !matches!(
+        format,
+        Format::Svg
+            | Format::Png
+            | Format::Jpeg
+            | Format::WebP
+            | Format::Gif
+            | Format::Pdf
+            | Format::PowerPoint
+    ) {
+        return false;
+    }
+    exported_sheets(book, format, opts).all(|sheet| {
+        if sheet.canvas.objects.iter().any(|object| {
+            object
+                .label_syntax
+                .as_ref()
+                .is_some_and(|syntax| syntax.validate().is_err())
+        }) {
+            return false;
+        }
+        // The parser preserves unsupported syntax as literal source, so a
+        // validated profile is safe to export even when a command falls
+        // outside the bounded math renderer.
+        sheet.topics.values().all(|topic| {
+            topic
+                .title_syntax
+                .as_ref()
+                .is_none_or(|syntax| syntax.validate().is_ok())
+        })
+    })
 }
 
 /// Formats which do not preserve or render notes equations still refuse them.

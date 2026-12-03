@@ -12,7 +12,7 @@ use thinoda_core::{
 };
 
 /// Native `.thinoda` format version written by this build.
-pub const NATIVE_FORMAT_VERSION: u64 = 56;
+pub const NATIVE_FORMAT_VERSION: u64 = 58;
 
 /// Lowest native format version able to represent `book`.
 ///
@@ -40,10 +40,16 @@ pub const NATIVE_FORMAT_VERSION: u64 = 56;
 /// primary connector-label formatting, 51 additional connector-label formatting,
 /// and 52 card text baseline overrides, 53 draw.io document passthrough, and
 /// 54 draw.io zone source IDs, 55 draw.io topic source IDs, and
-/// 56 draw.io group source IDs.
+/// 56 draw.io group source IDs, 57 Smart Objects with sheet-owned typed tables,
+/// and 58 source-owned markup syntax metadata (including the remembered draw.io
+/// page math flag). A 58 file may also carry Smart Objects.
 /// Workbooks without newer content keep their previous format version.
 pub fn required_native_version(book: &Workbook) -> u64 {
-    if book.has_drawio_group_source_ids() {
+    if book.has_text_markup() || book.has_drawio_page_math() {
+        58
+    } else if book.has_smart_objects() || book.has_data_tables() {
+        57
+    } else if book.has_drawio_group_source_ids() {
         56
     } else if book.has_drawio_topic_source_ids() {
         55
@@ -312,6 +318,12 @@ pub enum ExportLoss {
     JpegTransparencyDropped,
     /// Formatted card titles are not supported by this export target.
     InlineTextDropped(usize),
+    /// XMind's public projection contains markup source as plain title text;
+    /// Thinoda metadata remains in the private workbook snapshot.
+    MarkupExportedAsSource(usize),
+    /// draw.io math is diagram-wide; labels with math are written as literal
+    /// TeX with `math="0"` because a plain label holds `$$`, `\(` or a backtick.
+    DrawioMathLiteral(usize),
     /// Mind-map topics, branches and annotations are written as unlinked drawn
     /// shapes and lines: they no longer reflow or form a hierarchy.
     MapElementsFlattened(usize),
@@ -349,6 +361,18 @@ pub enum ExportLoss {
     SocioTechnicalSemanticsDropped(usize),
     /// Presentation slides are not written.
     SlidesDropped(usize),
+    /// Pointer-only hover details are absent from static exports.
+    SmartObjectInteractivityDropped(usize),
+    /// The optional today marker is evaluated at this local date for the export job.
+    SmartObjectTodayMarkerCaptured(thinoda_core::schedule::LocalDate),
+    /// Timeline event descriptions or clustered events are not present in the artifact.
+    SmartObjectEventDetailsOmitted(usize),
+    /// draw.io receives a public shape projection but cannot edit Thinoda's semantic data.
+    SmartObjectsFlattenedForOtherEditors(usize),
+    /// The target cannot edit the Smart Object's table and bindings.
+    SmartObjectDataNotEditableInTarget(usize),
+    /// The public XMind projection omits Smart Object data.
+    SmartObjectsDropped(usize),
 }
 
 /// Content lost when exporting `book` to `format` with `opts`, itemised with counts.
@@ -361,6 +385,15 @@ pub enum ExportLoss {
 /// grid. XMind keeps every root as detached topics; the other editable formats write
 /// one outline (see [`outline_sheet`]).
 pub fn export_losses(book: &Workbook, format: Format, opts: &ExportOptions) -> Vec<ExportLoss> {
+    export_losses_with_visual_context(book, format, opts, crate::VisualExportContext::default())
+}
+
+pub fn export_losses_with_visual_context(
+    book: &Workbook,
+    format: Format,
+    opts: &ExportOptions,
+    visual: crate::VisualExportContext,
+) -> Vec<ExportLoss> {
     if matches!(format, Format::Thinoda) {
         return Vec::new();
     }
@@ -386,6 +419,53 @@ pub fn export_losses(book: &Workbook, format: Format, opts: &ExportOptions) -> V
             out.push(loss(count));
         }
     };
+    let smart_objects = sheets
+        .iter()
+        .map(|(_, sheet)| {
+            sheet
+                .canvas
+                .objects
+                .iter()
+                .filter(|object| object.smart.is_some())
+                .count()
+        })
+        .sum::<usize>();
+    if matches!(
+        format,
+        Format::Svg
+            | Format::Png
+            | Format::Jpeg
+            | Format::WebP
+            | Format::Gif
+            | Format::Pdf
+            | Format::PowerPoint
+            | Format::Word
+    ) {
+        let hover_enabled = sheets
+            .iter()
+            .flat_map(|(_, sheet)| &sheet.canvas.objects)
+            .filter_map(|object| object.smart.as_ref())
+            .filter(|smart| smart.elements.get("hoverValues").copied().unwrap_or(true))
+            .count();
+        push(ExportLoss::SmartObjectInteractivityDropped, hover_enabled);
+        if matches!(format, Format::PowerPoint | Format::Word) {
+            push(
+                ExportLoss::SmartObjectDataNotEditableInTarget,
+                smart_objects,
+            );
+        }
+        let omitted_event_details = sheets
+            .iter()
+            .map(|(_, sheet)| smart_timeline_details_not_inline(sheet, visual))
+            .sum();
+        push(
+            ExportLoss::SmartObjectEventDetailsOmitted,
+            omitted_event_details,
+        );
+    }
+    if format == Format::XMind {
+        push(ExportLoss::SmartObjectsDropped, smart_objects);
+    }
     if format != Format::XMind {
         push(
             ExportLoss::SankeyInspectorLegend,
@@ -465,6 +545,37 @@ pub fn export_losses(book: &Workbook, format: Format, opts: &ExportOptions) -> V
         push(
             ExportLoss::OtherSheetsDropped,
             book.sheets.len().saturating_sub(1),
+        );
+    }
+    if format == Format::XMind || crate::markup_exports_as_source(format) {
+        push(
+            ExportLoss::MarkupExportedAsSource,
+            sheets
+                .iter()
+                .map(|(_, sheet)| {
+                    sheet
+                        .topics
+                        .values()
+                        .filter(|topic| {
+                            topic.title_syntax.is_some()
+                                || topic
+                                    .notes
+                                    .as_ref()
+                                    .is_some_and(thinoda_core::notes::NoteContent::is_markdown_v2)
+                        })
+                        .count()
+                        + sheet
+                            .relationships
+                            .iter()
+                            .filter(|relationship| relationship.title_syntax.is_some())
+                            .count()
+                        + sheet
+                            .boundaries
+                            .iter()
+                            .filter(|boundary| boundary.title_syntax.is_some())
+                            .count()
+                })
+                .sum(),
         );
     }
     push(
@@ -631,6 +742,31 @@ pub fn export_losses(book: &Workbook, format: Format, opts: &ExportOptions) -> V
     if format == Format::Jpeg && opts.transparent {
         out.push(ExportLoss::JpegTransparencyDropped);
     }
+    if matches!(
+        format,
+        Format::Svg
+            | Format::Png
+            | Format::Jpeg
+            | Format::WebP
+            | Format::Gif
+            | Format::Pdf
+            | Format::PowerPoint
+            | Format::Word
+    ) && sheets
+        .iter()
+        .flat_map(|(_, sheet)| &sheet.canvas.objects)
+        .filter_map(|object| object.smart.as_ref())
+        .any(|smart| {
+            smart
+                .options
+                .get("todayMarker")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false)
+        })
+        && let Some(as_of) = visual.as_of()
+    {
+        out.push(ExportLoss::SmartObjectTodayMarkerCaptured(as_of.local.date));
+    }
     out
 }
 
@@ -650,6 +786,78 @@ fn connector_label_compositing_differs(object: &CanvasObject) -> bool {
         let alpha = (f32::from(color.a) * opacity).round() as u8;
         alpha > 0 && alpha < 255
     })
+}
+
+fn smart_timeline_details_not_inline(sheet: &Sheet, visual: crate::VisualExportContext) -> usize {
+    sheet
+        .canvas
+        .objects
+        .iter()
+        .filter(|object| {
+            object
+                .smart
+                .as_ref()
+                .is_some_and(|smart| smart.view.definition.starts_with("timeline."))
+        })
+        .map(|object| {
+            let Some(smart) = object.smart.as_ref() else {
+                return 0;
+            };
+            let clustered = crate::render::smart_scene(
+                sheet,
+                object,
+                visual.as_of(),
+            )
+                .map(|scene| {
+                    scene
+                        .diagnostics
+                        .iter()
+                        .filter(|diagnostic| {
+                            diagnostic.code
+                                == thinoda_core::smart_view::SmartViewDiagnosticCode::EventsClustered
+                        })
+                        .count()
+                })
+                .unwrap_or_default();
+            let hidden_descriptions = smart
+                .bindings
+                .get(thinoda_core::timeline::DESCRIPTION_ROLE)
+                .and_then(|columns| columns.first())
+                .and_then(|description| {
+                    let thinoda_core::data_table::DataTableRecord::Typed(table) =
+                        sheet.data_tables.get(&smart.table)?
+                    else {
+                        return None;
+                    };
+                    let index = table
+                        .columns
+                        .iter()
+                        .position(|column| column.id == *description)?;
+                    if smart
+                        .options
+                        .get("labels")
+                        .and_then(serde_json::Value::as_str)
+                        == Some("titleDateDescription")
+                    {
+                        return Some(0);
+                    }
+                    Some(
+                        table
+                            .rows
+                            .iter()
+                            .filter(|row| {
+                                matches!(
+                                    row.cells.get(index),
+                                    Some(thinoda_core::data_table::Cell::Text(text)) if !text.is_empty()
+                                )
+                            })
+                            .count(),
+                    )
+                })
+                .unwrap_or_default();
+            clustered.saturating_add(hidden_descriptions)
+        })
+        .sum()
 }
 
 /// draw.io writes every sheet as a page. Board content round-trips; the mind-map
@@ -672,7 +880,10 @@ fn drawio_losses<'a>(sheets: impl IntoIterator<Item = &'a Sheet>) -> Vec<ExportL
     let mut grid_settings = 0;
     let mut background_appearance = 0;
     let mut card_appearance = 0;
+    let mut math_literal = 0;
+    let mut smart_objects = 0;
     for sheet in sheets {
+        math_literal += crate::drawio::math_export_policy(sheet).1;
         sankey += usize::from(sheet.has_sankey());
         semantic += usize::from(sheet.has_semantic_model());
         let flow_nodes = thinoda_core::sankey::evaluate(sheet)
@@ -752,6 +963,7 @@ fn drawio_losses<'a>(sheets: impl IntoIterator<Item = &'a Sheet>) -> Vec<ExportL
             }
         }
         for object in &sheet.canvas.objects {
+            smart_objects += usize::from(object.smart.is_some());
             if matches!(
                 object.kind,
                 CanvasObjectKind::Shape {
@@ -904,6 +1116,11 @@ fn drawio_losses<'a>(sheets: impl IntoIterator<Item = &'a Sheet>) -> Vec<ExportL
         ),
         (ExportLoss::TopicDetailsDropped, details),
         (ExportLoss::SlidesDropped, slides),
+        (ExportLoss::DrawioMathLiteral, math_literal),
+        (
+            ExportLoss::SmartObjectsFlattenedForOtherEditors,
+            smart_objects,
+        ),
     ] {
         if count > 0 {
             out.push(loss(count));
