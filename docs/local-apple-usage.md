@@ -154,6 +154,15 @@ both left a dirty tab; their failed bundles are retained as
 without appearing in the native AX tree. Do not treat either keyboard probe
 or failed menu-label lookup as proof of the filesystem's behavior.
 
+The follow-up active test `testP2LocalSaveThroughMenu` uses the actual
+`Main Menu` label and fails before Save dispatch because File/popup rows
+are missing from native AX despite a visibly open menu. The pinned UIKit
+keyboard backend also has no modifier-event producer, independently
+blocking command shortcuts. These are input/accessibility blockers, not
+confirmed local-write failures. See the dependency-source explanation and
+retained failure bundles in section 19 of
+`APPLE-PLATFORMS-ISSUES-178-179.md`.
+
 On both the original and a new isolated iPad 27.2 simulator, local-folder
 entry still fails in the copy-in probe. Native cell activation, bounded
 cell/image coordinate taps, reboot and a fresh runner did not establish
@@ -165,6 +174,25 @@ copy was created. The earlier failed `-accepted`, `-coordinate`,
 The SDK-correct dynamic-UTI fallback does not resolve this failure. Tablet
 copy-in needs the picker to return a document and original/copy bytes to
 match before acceptance.
+
+A plain UIKit control without Rust/winit/AccessKit reproduced the 27.2
+folder-entry failure before its delegate callback. Provider logs record
+the correct folder tap followed by a missing location source. List view
+and a preferred-Documents-directory experiment also failed; the ineffective
+code change was reverted. The actual Thinoda test passed on **iPad 26.5**
+with byte-identical original/imported fixtures. Its historical result name,
+`Thinoda-p2-ipad27-ipad26-control.xcresult`, must not be reported as a 27.2
+pass. Neither that pass nor the native control accepts 27.2 or iCloud.
+
+For Duo resize probes, do not accept a live PID or the requested PNG size
+as rendering evidence. A follow-up capture was correctly sized at
+2400x1800 yet entirely black. A plain UIKit control also began with an
+oversized black capture and later rendered without another size request.
+Use bounded geometry **and application-content** readiness checks; preserve
+blank intermediates and actual elapsed times. Two longer Thinoda probes
+failed with CoreDevice error 24001, `Resizing is not available on this
+device right now`; first-resize acceptance remains open. See section 19
+of the Apple-platform contract for the control results and limits.
 
 The four tablet passes cover delegate-observed export completion, open
 cancellation, pasteboard and rotation. An export's hidden navigation bar

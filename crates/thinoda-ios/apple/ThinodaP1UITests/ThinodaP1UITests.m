@@ -184,6 +184,34 @@
     return NO;
 }
 
+- (void)testP2LocalSaveThroughMenu {
+    XCUIElement *tab = [self createMapTitled:@"P2 local save"];
+    XCTAssertTrue([tab.label hasPrefix:@"• "], @"%@", tab.label);
+    [self tap:[self elementIn:self.app labels:@[@"Main Menu"]]];
+    [self capture:@"p2-main-menu-after-edit"];
+    XCUIElement *save = [[self.app descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label == %@ OR label BEGINSWITH %@",
+            @"Save", @"Save "]].firstMatch;
+    if (![save waitForExistenceWithTimeout:2]) {
+        XCUIElement *file = [[self.app descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:
+            [NSPredicate predicateWithFormat:@"label == %@ OR label BEGINSWITH %@",
+                @"File", @"File "]].firstMatch;
+        XCTAssertTrue([file waitForExistenceWithTimeout:10], @"%@", self.app.debugDescription);
+        [self tap:file];
+    }
+    [self capture:@"p2-save-menu"];
+    XCTAssertTrue([save waitForExistenceWithTimeout:10], @"%@", self.app.debugDescription);
+    [self tap:save];
+    NSPredicate *clean = [NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
+        return tab.exists && ![tab.label hasPrefix:@"• "];
+    }];
+    XCTNSPredicateExpectation *saved = [[XCTNSPredicateExpectation alloc]
+        initWithPredicate:clean object:nil];
+    XCTAssertEqual([XCTWaiter waitForExpectations:@[saved] timeout:30], XCTWaiterResultCompleted,
+        @"Save did not clear the dirty tab: %@", self.app.debugDescription);
+    [self capture:@"p2-local-saved"];
+}
+
 - (void)launchBridgeProbe:(NSString *)mode {
     self.app.launchEnvironment = @{
         @"THINODA_HOME": self.profile,

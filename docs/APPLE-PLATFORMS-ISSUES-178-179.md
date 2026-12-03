@@ -1120,3 +1120,160 @@ Tablet copy-in, local edit/save UX, menu accessibility,
 cross-app clipboard, provider/offline/conflict cases, physical finger and
 pointer hit-testing, hardware keyboard, Pencil, first Duo resize, and
 per-scene rendering remain acceptance work. OAuth remains design only.
+
+## 19. P2a blocker localization follow-up (2026-12-03)
+
+This continues the held candidate rather than accepting it. G1 is still
+unaccepted; all new execution is unsigned and simulator-only. No signing,
+physical-device installation, distribution, or OAuth implementation is
+included.
+
+### iPad Files: failure precedes Thinoda's import callback
+
+A plain Objective-C UIKit control, without Rust, winit, or AccessKit,
+reproduced the iPad 27.2 local-folder failure using the same bundle identity,
+file-sharing configuration, and copy-based `UIDocumentPickerViewController`.
+The original Thinoda executable was restored afterward and its hash checked
+against the backup. List view also failed, so this is not just grid-cell
+geometry. Initializing the picker's `directoryURL` to Documents did not
+resolve it; that ineffective production-code experiment was reverted.
+
+DocumentManager/FileProvider logs establish that the tapped object was the
+Thinoda folder and that folder navigation was attempted. The next diagnostics
+include `Cannot find source for location` for
+`FILocalAppContainerNode<Thinoda P1>`, followed by
+`Bar layout invariants violated: pickerCancel claimed by 2 slots:
+fixedTrailing, trailing`. No successful selection callback reached either
+control's delegate or Thinoda's importer.
+
+The actual Thinoda copy-in test **passed on iPad 26.5**. Its original fixture
+and imported copy both matched the repository fixture's SHA-256
+`d0651e58d5b2eeff85209e9bc3440afdc12e5673f2cdfa4ab607d05eb7170f61`.
+The result bundle is named
+`Thinoda-p2-ipad27-ipad26-control.xcresult`; despite that historical helper
+prefix, the destination really was runtime **26.5**, not 27.2.
+
+The retained 27.2 failures are
+`Thinoda-p2-native-control-ipad27.xcresult`,
+`Thinoda-p2-ipad27-list-mode.xcresult`, and
+`Thinoda-p2-ipad27-preferred-directory.xcresult`; the provider log is
+`Thinoda-p2-evidence/ipad27-provider-list-mode.json`. These controls localize
+the observed failure to native provider/source navigation before import.
+They do **not** establish a universal iPadOS defect, physical-device behavior,
+or working iCloud import. The 27.2 copy-in acceptance check remains failed.
+
+### Save: separate keyboard delivery and menu accessibility blockers
+
+The failed Control-S/Command-S attempts do not establish a filesystem error.
+The pinned winit revision
+`2f65e97b1ae6a8d186858d22792c914a817e8520` implements UIKit
+`UIKeyInput.insertText`/`deleteBackward` in
+`src/platform_impl/ios/view.rs` (lines 334-356, 542-575), but its iOS backend
+has no `ModifiersChanged`, `pressesBegan`, `UIKeyCommand`, `keyCommands`, or
+`UIKeyModifier` implementation. egui-winit 0.37 derives its command modifiers
+from `ModifiersChanged` (`src/lib.rs`, lines 548-568). Thinoda's Return
+normalization forwards other events; it is not consuming Save. A proper
+backend hardware-key/modifier path is needed, preserving soft-keyboard,
+Return, repeat, key-up, and composition behavior rather than adding a
+Save-specific text-input hack.
+
+The new active `testP2LocalSaveThroughMenu` independently tries the actual
+menu command. Its first exploratory run used the wrong capitalization;
+the selector was corrected to `Main Menu`. Subsequent runs open a visibly
+rendered menu but fail finding its File row in native accessibility,
+**before Save dispatch**. A retained screenshot shows the popup while the
+same run's AX tree contains the Main Menu button but no popup rows.
+`Thinoda-p2-phone26-menu-save-v3.xcresult` retains this failure. No successful
+save or output bytes are claimed.
+
+There is a concrete source-level mechanism for the missing descendants:
+
+- Thinoda's compact menu uses `MenuButton` in `guarded_menu_button`
+  (`crates/thinoda-app/src/ui.rs`), with Main Menu as the clickable anchor.
+- egui 0.37 `Popup::anchor_widget` explicitly nests the popup under that
+  anchor in the accessibility tree (`src/containers/popup.rs`, lines
+  367-373, 642-644).
+- accesskit_ios 0.2.1 `filter_for_is_accessibility_element` treats a node with
+  a non-scroll action as a leaf **before** checking interactive descendants
+  (`src/filters.rs`, lines 27-52).
+- Its `accessibilityElements` implementation returns no children for such
+  leaves (`src/node.rs`, lines 393-410).
+
+Thus a correctly labeled egui menu can lose its popup descendants at the
+native adapter boundary. `Button::atom_ui` already supplies widget metadata;
+adding it again does not address this. An adapter/tree correction must
+expose actionable popup descendants **and preserve the anchor's own action**
+and ordinary static-label collapsing. No registry-cache patch, global
+Objective-C swizzle, or unreviewed vendored dependency was substituted for
+that work. Native regression checks must cover opening/navigating/dismissing
+the menu, Save clearing the dirty tab, and independently verified saved
+content; simulator modifier delivery alone cannot accept physical keyboards.
+
+### First Duo resize: capture readiness is not process liveness
+
+A new staged trace retained actual elapsed times, viewport logs, display
+ports, PNG dimensions, and full-RGB black-frame checks. In the successful
+Thinoda resize session, initial captures completed at 6.91 and 17.98 seconds
+were entirely black 7680x4320 images. At 26.59 seconds the image had become
+2400x1800 and egui reported an 800x600 viewport, **but every RGB pixel was
+still zero**. After a same-size request, the 52.58-second capture showed the
+real Thinoda template gallery; subsequent 500x800 and return-to-800x600
+captures also rendered. That sequence alone cannot establish whether the
+second request was necessary or merely allowed more startup time.
+
+A separate green-background, plain UIKit control removes Rust, winit,
+AccessKit, and Thinoda's Metal rendering from the experiment. Its initial
+capture was also entirely black at 7680x4320. Without any second resize
+request, it subsequently rendered the green control at 2400x1800: the first
+nonblack capture completed at 38.32 seconds. Its view, window, and scene
+bounds all reported 800x600 at scale 3. This establishes that the initial
+oversized black display is reproducible outside Thinoda; it is not evidence
+by itself of a Thinoda safe-area or renderer defect.
+
+Two attempts to observe Thinoda for longer without an intervening size
+request could not complete that comparison. Both resize sessions exited
+with `com.apple.dt.CoreDeviceError` **24001 (0x5DC1)**:
+`Resizing is not available on this device right now.` Their initial captures
+remain failures, not acceptance. Cold boots also reported
+`Data Migration Failed`; these runtime/service conditions and variable host
+latency limit generalization. A Thinoda-specific persistent rendering
+failure has **not** been excluded by the UIKit control.
+
+The retained evidence directories under `Thinoda-p2-evidence` are
+`p2-duo-initial-root`, `p2-duo-initial-long`,
+`p2-duo-uikit-long`, and `p2-duo-initial-long-v2`; each has a session log,
+capture metadata, and the captures obtained before exit. Pixel summaries
+for the completed Thinoda and UIKit traces are retained with the session
+artifacts. Stage names such as `start-8s` describe the intended schedule;
+use `results.json`'s elapsed seconds, not the filename, for actual timing.
+The control's compilation emitted one diagnostic for the deprecated UIKit
+`coordinateSpace` accessor; it was an isolated diagnostic executable, not
+a production dependency or an all-clean build claim.
+
+Future first-resize QA must use bounded readiness checks for both expected
+geometry **and rendered application content**, preserving intermediate blank
+frames and reporting latency/timeouts. A PID, an egui viewport log, or PNG
+dimensions alone is not a render pass. No fixed latency guarantee, physical
+fold/hinge behavior, first-frame acceptance, or P4c per-scene rendering is
+established here. The real Thinoda binary was restored, its SHA-256 remained
+`7bb6967c52c70fea9d94c16b1f57fa6a0bb8542b76783314a29b950178c2310c`,
+and the owned simulator was shut down.
+
+### Follow-up critique and handoff boundary
+
+The controls replace speculative coordinate and filesystem explanations
+with narrower boundaries, but they do not repair the upstream keyboard or
+accessibility paths, accept the 27.2 provider, or make the first resize green.
+In particular, a native control reproducing one symptom cannot exonerate
+every application path, and a passing 26.5 import cannot substitute for the
+27.2 failure. No ineffective picker workaround was retained, and no
+per-command input hack or global accessibility hook was introduced.
+
+The only new application-tree file change in this follow-up is the active
+Save-through-menu XCTest; production Rust and dependency pins are unchanged.
+All 19 candidate native build-input files, including that test, were
+hash-compared with the Mac sources and matched. Its retained failure is a
+deliberate acceptance blocker, not a passing regression suite. The original
+candidate's passing phone checks are not rerun or relabeled as new evidence.
+Keep the integration hold until the provider, keyboard/menu, and resize
+acceptance gaps are resolved; G1 and all physical-device gates remain open.
