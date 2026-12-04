@@ -739,7 +739,7 @@ pub struct MapView {
     title_error: Option<String>,
     drag: Drag,
     image_resize: Option<image_resize::Gesture>,
-    board_input: board_input::State,
+    pub(crate) board_input: board_input::State,
     ink_controller: InkController,
     ink_events_frame: Option<(egui::ViewportId, u64)>,
     // Some(false) keeps an unowned/canceled multitouch sequence blocked until all fingers lift.
@@ -1537,9 +1537,138 @@ impl MapView {
             })
     }
 
-    /// Commit the object-label draft; validation failures keep the draft intact.
+    /// Commit the object-label draft (and any active SmartArt part edit);
+    /// validation failures keep the draft intact.
     pub fn try_commit_board_label(&mut self, doc: &mut Document) -> thinoda_core::EditResult<bool> {
-        board_input::commit_label(self, doc)
+        let smart_committed = crate::smart_part_input::commit_edit(self, doc)?;
+        let label_committed = board_input::commit_label(self, doc)?;
+        Ok(smart_committed || label_committed)
+    }
+
+    /// Returns the currently selected interactive SmartArt diagram part, if valid and unlocked.
+    pub fn active_smart_part(
+        &self,
+        sheet: &Sheet,
+    ) -> Option<(CanvasObjectId, thinoda_core::data_table::RowId)> {
+        crate::smart_part_input::active_part(sheet, self)
+    }
+
+    pub fn set_active_smart_part(
+        &mut self,
+        part: Option<(CanvasObjectId, thinoda_core::data_table::RowId)>,
+    ) {
+        self.board_input.smart_part.active = part;
+    }
+
+    pub fn is_editing_smart_part(&self) -> bool {
+        self.board_input.smart_part.edit.is_some()
+    }
+
+    pub fn smart_part_editor_id() -> Id {
+        crate::smart_part_input::editor_id()
+    }
+
+    pub fn begin_smart_part_edit(
+        &mut self,
+        doc: &Document,
+        object_id: CanvasObjectId,
+        row_id: thinoda_core::data_table::RowId,
+    ) -> bool {
+        crate::smart_part_input::begin_edit(self, doc, object_id, row_id)
+    }
+
+    pub fn commit_smart_part_edit(&mut self, doc: &mut Document) -> thinoda_core::EditResult<bool> {
+        crate::smart_part_input::commit_edit(self, doc)
+    }
+
+    pub fn cancel_smart_part_edit(&mut self) {
+        self.board_input.smart_part.edit = None;
+    }
+
+    pub fn smart_diagram_add_part(
+        &mut self,
+        doc: &mut Document,
+        object_id: CanvasObjectId,
+        anchor: Option<thinoda_core::data_table::RowId>,
+        position: thinoda_core::smart_diagram::AddNodePosition,
+        default_title: &str,
+    ) -> thinoda_core::EditResult<thinoda_core::data_table::RowId> {
+        crate::smart_part_input::add_part(self, doc, object_id, anchor, position, default_title)
+    }
+
+    pub fn smart_diagram_delete_part(
+        &mut self,
+        doc: &mut Document,
+        object_id: CanvasObjectId,
+        row_id: thinoda_core::data_table::RowId,
+    ) -> thinoda_core::EditResult<()> {
+        crate::smart_part_input::delete_part(self, doc, object_id, row_id)
+    }
+
+    pub fn smart_diagram_promote_part(
+        &mut self,
+        doc: &mut Document,
+        object_id: CanvasObjectId,
+        row_id: thinoda_core::data_table::RowId,
+    ) -> thinoda_core::EditResult<bool> {
+        crate::smart_part_input::promote_part(self, doc, object_id, row_id)
+    }
+
+    pub fn smart_diagram_demote_part(
+        &mut self,
+        doc: &mut Document,
+        object_id: CanvasObjectId,
+        row_id: thinoda_core::data_table::RowId,
+    ) -> thinoda_core::EditResult<bool> {
+        crate::smart_part_input::demote_part(self, doc, object_id, row_id)
+    }
+
+    pub fn smart_diagram_move_part(
+        &mut self,
+        doc: &mut Document,
+        object_id: CanvasObjectId,
+        row_id: thinoda_core::data_table::RowId,
+        earlier: bool,
+    ) -> thinoda_core::EditResult<bool> {
+        crate::smart_part_input::move_part(self, doc, object_id, row_id, earlier)
+    }
+
+    pub fn smart_diagram_set_part_field(
+        &mut self,
+        doc: &mut Document,
+        object_id: CanvasObjectId,
+        row_id: thinoda_core::data_table::RowId,
+        role: &str,
+        value: thinoda_core::data_table::Cell,
+    ) -> thinoda_core::EditResult<()> {
+        crate::smart_part_input::edit_part_field(self, doc, object_id, row_id, role, value)
+    }
+
+    pub fn smart_diagram_switch_layout(
+        &mut self,
+        doc: &mut Document,
+        object_id: CanvasObjectId,
+        definition_id: &str,
+    ) -> thinoda_core::EditResult<()> {
+        crate::smart_part_input::switch_layout(self, doc, object_id, definition_id)
+    }
+
+    pub fn smart_diagram_toggle_reverse(
+        &mut self,
+        doc: &mut Document,
+        object_id: CanvasObjectId,
+    ) -> thinoda_core::EditResult<bool> {
+        crate::smart_part_input::toggle_reverse(self, doc, object_id)
+    }
+
+    pub fn smart_part_screen_rect(
+        &self,
+        ctx: &egui::Context,
+        sheet: &Sheet,
+        object_id: CanvasObjectId,
+        row_id: thinoda_core::data_table::RowId,
+    ) -> Option<Rect> {
+        crate::smart_part_input::part_screen_rect(ctx, self, sheet, object_id, row_id)
     }
 
     pub fn editing_text(&self) -> Option<&str> {
@@ -3550,6 +3679,7 @@ impl MapCanvas {
             &mut out.error,
             false,
         );
+        crate::smart_part_input::show_part_editor(ui, doc, view, &mut out);
 
         if response.hovered() && !minimap_blocks_pointer {
             let sheet = doc.sheet();

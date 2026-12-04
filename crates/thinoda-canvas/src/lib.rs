@@ -48,6 +48,7 @@ mod relationship_editing;
 mod render;
 mod shape_effects;
 mod smart_object;
+mod smart_part_input;
 mod topic_drag;
 #[cfg(test)]
 mod topic_ordering_tests;

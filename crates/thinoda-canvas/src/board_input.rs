@@ -18,7 +18,7 @@ use thinoda_core::{
 };
 
 #[derive(Default)]
-pub(super) struct State {
+pub(crate) struct State {
     pub(super) label: Option<LabelEdit>,
     gesture: Option<Gesture>,
     creation_press: Option<CreationPress>,
@@ -51,6 +51,7 @@ pub(super) struct State {
     pub(super) outline_hover: Option<CanvasObjectId>,
     pub(super) connection_hot: bool,
     connection_hover: Option<ConnectionPoints>,
+    pub(crate) smart_part: crate::smart_part_input::SmartPartState,
 }
 
 /// draw.io-style shape picker shown next to a direction arrow.
@@ -5871,26 +5872,67 @@ pub(super) fn interact(
         }
         let hit = SceneHit::Object(id);
         let modifiers = ctx.input(|input| input.modifiers);
+        let was_single_selected = view.board_selection.as_slice() == [id]
+            && view.selection.is_empty()
+            && view.selected_object.is_none();
         if response.secondary_clicked() {
             if !selected(view, hit) {
                 select_hit(view, doc.sheet(), hit, false);
             }
+            crate::smart_part_input::handle_object_click(
+                ui.ctx(),
+                doc,
+                view,
+                id,
+                point,
+                false,
+                true,
+                was_single_selected,
+                false,
+                out,
+            );
         } else if response.double_clicked() {
             if !selected(view, hit) {
                 select_hit(view, doc.sheet(), hit, false);
             }
-            let extra = doc.sheet().canvas.object(id).and_then(|object| {
-                scene.item(SceneId::Object(id)).and_then(|item| {
-                    extra_label_at_point(doc.sheet(), object, item, view.xf().sheet(point))
-                })
-            });
-            if let Some(index) = extra {
-                view.begin_board_extra_label(doc, id, index);
-            } else {
-                view.begin_board_label(doc, id);
+            if !crate::smart_part_input::handle_object_click(
+                ui.ctx(),
+                doc,
+                view,
+                id,
+                point,
+                true,
+                false,
+                was_single_selected,
+                false,
+                out,
+            ) {
+                let extra = doc.sheet().canvas.object(id).and_then(|object| {
+                    scene.item(SceneId::Object(id)).and_then(|item| {
+                        extra_label_at_point(doc.sheet(), object, item, view.xf().sheet(point))
+                    })
+                });
+                if let Some(index) = extra {
+                    view.begin_board_extra_label(doc, id, index);
+                } else {
+                    view.begin_board_label(doc, id);
+                }
             }
         } else {
-            select_hit(view, doc.sheet(), hit, modifiers.command || modifiers.shift);
+            let multi = modifiers.command || modifiers.shift;
+            select_hit(view, doc.sheet(), hit, multi);
+            crate::smart_part_input::handle_object_click(
+                ui.ctx(),
+                doc,
+                view,
+                id,
+                point,
+                false,
+                false,
+                was_single_selected,
+                multi,
+                out,
+            );
         }
         return true;
     }
@@ -6462,6 +6504,9 @@ pub(super) fn keyboard(
     if !board_context(doc.sheet(), view) {
         return false;
     }
+    if crate::smart_part_input::handle_keyboard(ui, doc, view, out) {
+        return true;
+    }
     let ctx = ui.ctx();
     if ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)) {
         if view.board_tool != BoardTool::Select || view.board_input.connector.is_some() {
@@ -6732,6 +6777,7 @@ pub(super) fn paint(
         }
     }
 
+    crate::smart_part_input::paint_active_overlay(painter, view, sheet);
     let table_rects = table_control_rects(view, sheet, layout, scene);
     for control in controls(view, sheet, layout, scene) {
         let center = xf.pos(control.point);
