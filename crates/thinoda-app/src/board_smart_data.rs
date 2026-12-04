@@ -926,7 +926,44 @@ fn show_grid_rows(ui: &mut Ui, state: &mut DataDialog, max_height: f32) {
                                             state.typing_cell = Some(cell_key);
                                         }
                                         state.editing_cell = Some(cell_key);
+                                        let old_text = match &state.draft.rows[row_index].cells[col_index] {
+                                            Cell::Text(s) => Some(s.clone()),
+                                            _ => None,
+                                        };
+                                        let new_text = match &parsed {
+                                            Cell::Text(s) => Some(s.clone()),
+                                            _ => None,
+                                        };
+                                        let edited_col_id = state.draft.columns[col_index].id;
                                         state.draft.rows[row_index].cells[col_index] = parsed;
+                                        // Cascade unique SmartArt node_id renames to matching parent_id cells.
+                                        if let (Some(old_id), Some(new_id)) = (old_text, new_text)
+                                            && state
+                                                .bindings
+                                                .get(thinoda_core::smart_diagram::NODE_ID_ROLE)
+                                                .and_then(|cols| cols.first().copied())
+                                                == Some(edited_col_id)
+                                            && let Ok(binding) =
+                                                thinoda_core::smart_diagram::DiagramBinding::from_smart_object(
+                                                    &SmartObjectRef {
+                                                        table: state.table_id,
+                                                        view: state.view.clone(),
+                                                        edit_revision: 0,
+                                                        bindings: state.bindings.clone(),
+                                                        elements: BTreeMap::new(),
+                                                        options: BTreeMap::new(),
+                                                        series_orientation: state.orientation,
+                                                    },
+                                                )
+                                        {
+                                            thinoda_core::smart_diagram::cascade_parent_id_rename(
+                                                &mut state.draft,
+                                                &binding,
+                                                &old_id,
+                                                &new_id,
+                                            );
+                                            state.cell_text.clear();
+                                        }
                                     }
                                     Err(error) => state.error = Some(error),
                                     _ => {}
@@ -1075,6 +1112,7 @@ fn structure_action(state: &mut DataDialog, action: u8) {
                     .bindings
                     .values_mut()
                     .for_each(|ids| ids.retain(|bound| *bound != id));
+                state.bindings.retain(|_, ids| !ids.is_empty());
                 state.draft.delete_column(id)
             }
         }
@@ -1129,9 +1167,10 @@ fn insert_column(state: &mut DataDialog, index: usize) -> Result<(), String> {
 
 fn show_bindings(ui: &mut Ui, state: &mut DataDialog) {
     ui.heading(t("Bindings"));
-    let Some(definition) =
+    let Some(definition) = state.resolved_definition.clone().or_else(|| {
         thinoda_core::smart_view::builtin_smart_view(&state.view.package, &state.view.definition)
-    else {
+            .cloned()
+    }) else {
         ui.label(t("Unsupported Smart Object view"));
         return;
     };
@@ -1142,7 +1181,7 @@ fn show_bindings(ui: &mut Ui, state: &mut DataDialog) {
         _ => 32,
     };
     let columns = state.draft.columns.clone();
-    if !state.locked {
+    if !state.locked && definition.mark != thinoda_core::smart_view::SmartMarkFamily::Diagram {
         let mut orientation = state.orientation;
         egui::ComboBox::from_id_salt(("smart_orientation", state.object))
             .selected_text(t(match orientation {
