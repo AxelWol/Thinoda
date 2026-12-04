@@ -557,6 +557,35 @@
     [self capture:@"rail-closed-again"];
 }
 
+// P4c: File > Move to New Window opens the document in its own iPad scene.
+- (void)testP4cMoveDocumentToNewWindow {
+    XCUIApplication *app = self.app;
+    XCTSkipIf(UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad,
+        @"iPhone keeps a single window.");
+    NSString *title = @"P4c window";
+    XCUIElement *tab = [self createMapTitled:title];
+    NSUInteger before = app.windows.count;
+    [self openFileMenu];
+    XCUIElement *move = [self menuItem:@"Move to New Window"];
+    XCTAssertTrue(move.isEnabled, @"%@", app.debugDescription);
+    [self capture:@"p4c-file-menu"];
+    [self tap:move];
+    // The moved tab leaves the main window for a second scene window. eframe
+    // only attaches AccessKit to the root window, so the new window's content
+    // is verified by screenshot rather than by the accessibility tree.
+    NSPredicate *moved = [NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
+        return app.windows.count > before && !tab.exists;
+    }];
+    XCTNSPredicateExpectation *opened = [[XCTNSPredicateExpectation alloc]
+        initWithPredicate:moved object:nil];
+    XCTWaiterResult result = [XCTWaiter waitForExpectations:@[opened] timeout:30];
+    [self capture:@"p4c-new-window"];
+    XCTAssertEqual(result, XCTWaiterResultCompleted,
+        @"The document did not move to a second window: %@", app.debugDescription);
+    NSLog(@"THINODA_P4C_WINDOWS before=%lu after=%lu", (unsigned long)before,
+        (unsigned long)app.windows.count);
+}
+
 - (void)testHomeScreenIcon {
     [self.app launch];
     XCTAssertTrue([self.app waitForState:XCUIApplicationStateRunningForeground timeout:45]);

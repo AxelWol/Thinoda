@@ -3165,7 +3165,15 @@ impl ThinodaApp {
             self.window_active_documents
                 .insert(viewport, active_key.clone());
             self.mark_card_text_input_scope(ctx, viewport);
+            // eframe embeds every viewport on mobile; iPadOS document windows
+            // get their own UIWindow in the scene that requested them.
+            #[cfg(target_os = "ios")]
+            let embedded = ctx.embed_viewports();
+            #[cfg(target_os = "ios")]
+            ctx.set_embed_viewports(false);
             ctx.show_viewport_immediate(viewport, builder, |ui, _class| {
+                #[cfg(target_os = "ios")]
+                ui.ctx().set_embed_viewports(embedded);
                 self.activate_document_window(viewport);
                 #[cfg(target_os = "macos")]
                 let native_menu_focused = ui
@@ -3175,12 +3183,17 @@ impl ThinodaApp {
                 if native_menu_focused {
                     self.poll_native_menus(ui.ctx());
                 }
+                #[cfg(target_os = "ios")]
+                self.draw_scene_window(ui, viewport);
+                #[cfg(not(target_os = "ios"))]
                 self.draw(ui);
                 #[cfg(target_os = "macos")]
                 if native_menu_focused {
                     self.sync_native_menus(ui.ctx());
                 }
             });
+            #[cfg(target_os = "ios")]
+            ctx.set_embed_viewports(embedded);
             self.drawing_document_window = false;
             self.current_viewport = previous_viewport;
             let returned_home = !self
@@ -3192,6 +3205,22 @@ impl ThinodaApp {
                 self.active = previous_active;
             }
         }
+    }
+
+    /// egui-winit reports the key window's safe area to every viewport, so a
+    /// document window scopes itself to its own scene's insets instead.
+    #[cfg(target_os = "ios")]
+    fn draw_scene_window(&mut self, ui: &mut egui::Ui, viewport: egui::ViewportId) {
+        let insets = self.scene_windows.scene_of(viewport).and_then(|scene| {
+            crate::ios_bridge::with_host(|host| Ok(host.window_insets(scene)))
+                .ok()
+                .flatten()
+        });
+        let rect = ui.ctx().viewport_rect() - insets.unwrap_or_default() / ui.ctx().zoom_factor();
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            ui.set_clip_rect(ui.clip_rect().intersect(rect));
+            self.draw(ui);
+        });
     }
 
     fn conversion_modal_open(&self) -> bool {

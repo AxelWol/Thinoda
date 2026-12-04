@@ -165,6 +165,10 @@ mod platform {
                 dropped_uploads: Vec::new(),
             });
         });
+        request_repaint();
+    }
+
+    pub(crate) fn request_repaint() {
         CONTEXT.with(|ctx| {
             if let Some(ctx) = ctx.borrow().as_ref() {
                 ctx.request_repaint();

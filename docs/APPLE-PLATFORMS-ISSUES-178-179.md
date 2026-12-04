@@ -251,6 +251,7 @@ works.
   write conflicts handled through `NSFileCoordinator`.
 - **Still deferred:** drag and drop between apps and external-display-specific
   layouts. These move to follow-up issues.
+- **Status (2026-12-04):** implemented for simulator QA; see §22.
 
 ## 7. Feature redesign / defer matrix (both issues)
 
@@ -406,7 +407,7 @@ gates A178/A179.
 | P2 remainder | G1 = continue (**accepted 2026-12-03**, §12.1 item 11); G4 for OAuth | Security-scoped edit-in-place/bookmarks (simulator-verified, §21), iCloud Documents ubiquity container with `NSFileCoordinator` and conflict UI, ASWebAuthenticationSession, external URLs, and the coverage report (§9) | Open/edit/save on device storage, in Thinoda's iCloud container and elsewhere in iCloud Drive. Conflicts surfaced. Physical-device clipboard and R1/R2 evidence. Sign in to one provider only after G4 authorization |
 | P3 | — | Compact shell, bottom sheets, gestures, keyboard avoidance, fold- and occlusion-aware layout | Simulator UI tests for compact and Duo inner/outer/partially folded states. Gesture checks on one physical iPhone |
 | P4 | — | Regular shell, Split View/Stage Manager, shortcuts, pointer, then the menu bar (P4b) | Simulator UI tests for iPad sizes. Keyboard and pointer checks on one physical iPad |
-| P4c | G1 scene probe passed | iPad multi-window: scene delegate glue, one document session per scene, "Open in New Window", per-scene state restoration (§6.4) | Two windows side by side in Split View and Stage Manager on simulator and one physical iPad. Independent undo per window. The same document in two windows follows the P4c rule without data loss |
+| P4c | G1 scene probe passed | iPad multi-window: scene delegate glue, one document session per scene, "Open in New Window", per-scene state restoration (§6.4). **Implemented for simulator QA (§22)**; physical Split View/Stage Manager checks pending | Two windows side by side in Split View and Stage Manager on simulator and one physical iPad. Independent undo per window. The same document in two windows follows the P4c rule without data loss |
 | P5 | — | Ink T1 (cross-platform), then T2/T3 bridge and a version-gated ink format | Capability-specific ink checks (§11) and old-file round-trip tests |
 | P6 | — | VoiceOver through AccessKit's iOS adapter (*unverified* in eframe today, see `ACCESSIBILITY.md:75-105`), Dynamic Type mapping, Reduce Motion, all locales | VoiceOver can open a document, navigate topics and edit text on device, or a gap list is published |
 | P7 | G5, G8 | Asset catalog, privacy manifest, entitlements, signing, the `ios-archive` job | Signing acceptance (§11) |
@@ -1084,6 +1085,10 @@ this a clean runtime/environment pass.
 
 ### Second-scene result: UIKit session creation is not multi-window support
 
+> **Update 2026-12-04:** the blocker below is resolved for simulator QA by
+> the P4c implementation in §22 (winit windowless-scene attach plus
+> per-scene document routing).
+
 On iPad Pro 11-inch (M5), iOS 27.2, the evidence-only multi-scene manifest
 allowed the activation request to succeed. The process survived the 25 s
 capture interval. UIKit reported two distinct connected scene sessions:
@@ -1441,3 +1446,89 @@ Known limits:
 - Only the 64 most recent external files are remembered.
 - An unreachable bookmark falls back to the plain path, and the open
   error is reported as before.
+
+## 22. P4c iPad multi-window (2026-12-04)
+
+G7 put iPad multi-window in scope (§6.4). This section records the
+implementation and its simulator evidence. iPhone stays single-window.
+
+### Contract
+
+- `Info.plist` sets `UIApplicationSupportsMultipleScenes`. The scene
+  manifest still uses the one winit-backed scene configuration.
+- **File › Move to New Window** on iPad asks UIKit for a new scene session
+  (`activateSceneSessionForRequest`). The item is disabled when
+  `supportsMultipleScenes` is false (iPhone); the failure and unsupported
+  messages are translated.
+- The AxelWol/winit fork commit `b2151b09` ("attach new windows to a
+  windowless scene") makes a new winit window adopt the first connected
+  scene that has no window yet, instead of the first scene.
+- The host observes `UISceneWillConnectNotification` and
+  `UISceneDidDisconnectNotification` and forwards scene ids to the app.
+  The app keeps at most one waiting document viewport; it binds to the
+  first unbound scene whose window is attached.
+- eframe embeds every viewport on mobile. Document windows switch embedding
+  off only for their own `show_viewport_immediate` call, so the window gets
+  its own UIWindow and wgpu surface. Popups and other viewports inside it
+  stay embedded.
+- Each window is a normal Thinoda document window, so each document keeps
+  its own undo stack and recovery snapshot. A document lives in exactly one
+  window; moving it does not duplicate it, so the "same document in two
+  windows" case cannot occur.
+- Safe areas are applied per scene: egui-winit reports the key window's
+  insets to every viewport, so each document window clips to its own
+  scene's insets.
+- **Closing:** closing a window's last tab destroys its scene session. When
+  UIKit disconnects a scene (app switcher, Stage Manager close), pending
+  inspector edits are committed and the documents return to the main
+  window.
+- **Restoration:** each secondary scene stores a marker and, once saved,
+  the document path (relative to `$HOME`, because the container path can
+  change) in its session `userInfo`. On relaunch a scene with a path reopens
+  that document; a scene whose document was never saved is closed. The
+  unsaved content is expected to come back through the normal recovery
+  snapshot; that path is not yet covered by a test.
+
+### Evidence (simulator only)
+
+| Check | Result |
+|---|---|
+| `cargo clippy -p thinoda-ios --lib -D warnings` (`aarch64-apple-ios-sim`, `aarch64-apple-ios`) | clean |
+| Windows: workspace clippy `-D warnings`, `thinoda-app` lib tests (`--test-threads=1`, 1160 passed, including 6 scene routing tests), `thinoda-platform` tests (279), wasm check, notices check | green |
+| `testP4cMoveDocumentToNewWindow`, iPad 26.5 sim (first attempt) | **failed**: SIGABRT in egui `WidgetRects::insert`. The document window was embedded into the root viewport and its widget ids collided. Fixed by the embedding switch above |
+| Same test after the fix, run twice | passed both times (28 s, 32 s). Windows 2 → 3, the tab left the main window, and the screenshot shows the moved map full-screen in the new scene. The window count before the move stayed at 2, so restored scenes do not accumulate across runs |
+| Same test, iPhone 26.5 sim | skipped (single window) |
+| Regressions: `testP2LocalSaveWithCommandS` (iPad), `testP2LocalSaveThroughMenu` and `testCompactInspectorRail` (iPhone) | passed. Earlier save runs on these simulators had failed only because leftover `P2 … save.thinoda` files made the new save `name (2)`; the files were removed before the rerun |
+| New crash reports after the fix | none |
+
+### Limits
+
+- **Accessibility:** eframe 0.37 creates an AccessKit adapter only for the
+  root window (`init_run_state`); `initialize_window` for other viewports
+  does not. VoiceOver therefore sees an empty tree in secondary windows. This
+  is an upstream limitation that also affects desktop document windows, so
+  the XCTest checks the window count and the main window and keeps a
+  screenshot instead of reading the new window's tree. Fixing it needs an
+  eframe change, which needs an owner decision.
+- Drag and drop of tabs between windows, "Open in New Window" from Files
+  and external-display layouts are deferred.
+- The main scene ignores restore markers; it always restores the normal
+  session.
+- The simulator presents a new scene full-screen. Split View and Stage
+  Manager layouts are not covered by XCTest.
+
+### Owner physical-iPad checks
+
+1. Open a map, choose **File › Move to New Window**, then place the two
+   windows side by side (Split View) and in Stage Manager. Edit and undo in
+   each; undo must stay per window.
+2. Save the moved document, force-quit Thinoda and relaunch: the second
+   window should reopen with the saved document.
+3. Repeat with an unsaved new map: the second window should close and the
+   content should come back through recovery.
+4. Close the second window from the app switcher or Stage Manager: its
+   documents must reappear as tabs in the main window without data loss.
+5. Close the main window while the second one stays open, then reopen
+   Thinoda from the dock.
+6. With a hardware keyboard, check that Command-S saves the document in the
+   window that has focus.

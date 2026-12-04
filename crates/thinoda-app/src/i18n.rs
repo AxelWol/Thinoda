@@ -1861,6 +1861,14 @@ const DE: &[(&str, &str)] = &[
         "Bild konnte nicht eingefügt werden",
     ),
     (
+        "Could not open a new window",
+        "Neues Fenster konnte nicht geöffnet werden",
+    ),
+    (
+        "Multiple windows are unavailable on this device",
+        "Mehrere Fenster sind auf diesem Gerät nicht verfügbar",
+    ),
+    (
         "Image request expired. Select a topic and try again.",
         "Bildanfrage abgelaufen. Thema auswählen und erneut versuchen.",
     ),

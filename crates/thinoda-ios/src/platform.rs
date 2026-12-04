@@ -2,11 +2,12 @@ use objc2::rc::Retained;
 use objc2_foundation::MainThreadMarker;
 use objc2_ui_kit::{UIApplication, UISceneActivationState, UIWindow, UIWindowScene};
 use std::path::{Path, PathBuf};
-use thinoda_app::files::Purpose;
+use thinoda_app::{files::Purpose, ios_bridge::SceneWindow};
 
 mod document_picker;
 pub(crate) mod in_place;
 mod pasteboard;
+pub(crate) mod scenes;
 
 pub(crate) struct Host;
 
@@ -30,6 +31,35 @@ impl thinoda_app::ios_bridge::Host for Host {
 
     fn resolve_bookmark(&self, bookmark: &[u8]) -> Result<(PathBuf, Option<Vec<u8>>), String> {
         in_place::resolve(bookmark)
+    }
+
+    fn supports_multiple_windows(&self) -> bool {
+        main_thread().is_ok_and(scenes::supports_multiple)
+    }
+
+    fn request_window(&self) -> Result<(), String> {
+        scenes::request(main_thread()?)
+    }
+
+    fn scene_window(&self, scene: &str) -> SceneWindow {
+        main_thread().map_or(SceneWindow::Missing, |mtm| scenes::window_state(mtm, scene))
+    }
+
+    fn set_window_document(&self, scene: &str, path: Option<&Path>) {
+        if let Ok(mtm) = main_thread() {
+            scenes::set_document(mtm, scene, path);
+        }
+    }
+
+    fn close_window(&self, scene: &str) {
+        if let Ok(mtm) = main_thread() {
+            scenes::close(mtm, scene);
+        }
+    }
+
+    fn window_insets(&self, scene: &str) -> Option<egui::epaint::MarginF32> {
+        let window = scenes::window(main_thread().ok()?, scene)?;
+        Some(crate::safe_area::window_insets(&window))
     }
 }
 
