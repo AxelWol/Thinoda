@@ -37,7 +37,7 @@ const MAX_TIMELINE_LANES: usize = 32;
 const MAX_DIAGNOSTICS: usize = 200;
 const MAX_LABEL_CHARS: usize = 256;
 
-const BUILTIN_DEFINITIONS: [&str; 9] = [
+const BUILTIN_DEFINITIONS: [&str; 50] = [
     include_str!("../../../assets/smart-views/chart.column.json"),
     include_str!("../../../assets/smart-views/chart.bar.json"),
     include_str!("../../../assets/smart-views/chart.line.json"),
@@ -47,6 +47,58 @@ const BUILTIN_DEFINITIONS: [&str; 9] = [
     include_str!("../../../assets/smart-views/chart.scatter.json"),
     include_str!("../../../assets/smart-views/timeline.horizontal.json"),
     include_str!("../../../assets/smart-views/timeline.vertical.json"),
+    // List (5)
+    include_str!("../../../assets/smart-views/diagram.list.block.json"),
+    include_str!("../../../assets/smart-views/diagram.list.vertical-box.json"),
+    include_str!("../../../assets/smart-views/diagram.list.grouped.json"),
+    include_str!("../../../assets/smart-views/diagram.list.hexagon.json"),
+    include_str!("../../../assets/smart-views/diagram.list.accent.json"),
+    // Process (6)
+    include_str!("../../../assets/smart-views/diagram.process.basic.json"),
+    include_str!("../../../assets/smart-views/diagram.process.chevron.json"),
+    include_str!("../../../assets/smart-views/diagram.process.vertical.json"),
+    include_str!("../../../assets/smart-views/diagram.process.detailed.json"),
+    include_str!("../../../assets/smart-views/diagram.process.step-up.json"),
+    include_str!("../../../assets/smart-views/diagram.process.bending.json"),
+    // Cycle (4)
+    include_str!("../../../assets/smart-views/diagram.cycle.basic.json"),
+    include_str!("../../../assets/smart-views/diagram.cycle.block.json"),
+    include_str!("../../../assets/smart-views/diagram.cycle.segmented.json"),
+    include_str!("../../../assets/smart-views/diagram.cycle.radial.json"),
+    // Hierarchy (4)
+    include_str!("../../../assets/smart-views/diagram.hierarchy.org-chart.json"),
+    include_str!("../../../assets/smart-views/diagram.hierarchy.name-title.json"),
+    include_str!("../../../assets/smart-views/diagram.hierarchy.horizontal.json"),
+    include_str!("../../../assets/smart-views/diagram.hierarchy.list.json"),
+    // Relationship (7)
+    include_str!("../../../assets/smart-views/diagram.relationship.venn.json"),
+    include_str!("../../../assets/smart-views/diagram.relationship.linear-venn.json"),
+    include_str!("../../../assets/smart-views/diagram.relationship.radial.json"),
+    include_str!("../../../assets/smart-views/diagram.relationship.target.json"),
+    include_str!("../../../assets/smart-views/diagram.relationship.funnel.json"),
+    include_str!("../../../assets/smart-views/diagram.relationship.balance.json"),
+    include_str!("../../../assets/smart-views/diagram.relationship.equation.json"),
+    // Matrix (3)
+    include_str!("../../../assets/smart-views/diagram.matrix.basic.json"),
+    include_str!("../../../assets/smart-views/diagram.matrix.titled.json"),
+    include_str!("../../../assets/smart-views/diagram.matrix.grid.json"),
+    // Pyramid (3)
+    include_str!("../../../assets/smart-views/diagram.pyramid.basic.json"),
+    include_str!("../../../assets/smart-views/diagram.pyramid.inverted.json"),
+    include_str!("../../../assets/smart-views/diagram.pyramid.list.json"),
+    // Picture (2)
+    include_str!("../../../assets/smart-views/diagram.picture.blocks.json"),
+    include_str!("../../../assets/smart-views/diagram.picture.circles.json"),
+    // Sequence (2)
+    include_str!("../../../assets/smart-views/diagram.sequence.dots-horizontal.json"),
+    include_str!("../../../assets/smart-views/diagram.sequence.alternating.json"),
+    // Meet the team (2)
+    include_str!("../../../assets/smart-views/diagram.team.cards.json"),
+    include_str!("../../../assets/smart-views/diagram.team.oval.json"),
+    // Text card (3)
+    include_str!("../../../assets/smart-views/diagram.card.numbered.json"),
+    include_str!("../../../assets/smart-views/diagram.card.quote.json"),
+    include_str!("../../../assets/smart-views/diagram.card.short-line.json"),
 ];
 
 const INTERPRETER_CAPABILITIES: &[&str] = &[
@@ -640,13 +692,18 @@ pub struct SmartViewDiagnostic {
 }
 
 #[derive(Default)]
-struct DiagnosticSet {
+pub(crate) struct DiagnosticSet {
     items: Vec<SmartViewDiagnostic>,
     overflow: usize,
 }
 
 impl DiagnosticSet {
-    fn add(&mut self, code: SmartViewDiagnosticCode, row: Option<RowId>, column: Option<ColumnId>) {
+    pub(crate) fn add(
+        &mut self,
+        code: SmartViewDiagnosticCode,
+        row: Option<RowId>,
+        column: Option<ColumnId>,
+    ) {
         let item = SmartViewDiagnostic { code, row, column };
         if self.items.contains(&item) {
             return;
@@ -956,14 +1013,14 @@ fn placeholder(title: &str, diagnostics: DiagnosticSet) -> SmartScene {
 }
 
 #[derive(Debug)]
-struct BuildFailure {
+pub(crate) struct BuildFailure {
     code: SmartViewDiagnosticCode,
     row: Option<RowId>,
     column: Option<ColumnId>,
 }
 
 impl BuildFailure {
-    fn diagnostic(code: SmartViewDiagnosticCode) -> Self {
+    pub(crate) fn diagnostic(code: SmartViewDiagnosticCode) -> Self {
         Self {
             code,
             row: None,
@@ -976,7 +1033,7 @@ impl BuildFailure {
     }
 }
 
-struct OutputBuilder<'a> {
+pub(crate) struct OutputBuilder<'a> {
     budget: InterpreterBudget,
     marks: Vec<SmartMark>,
     text_runs: Vec<SmartTextRun>,
@@ -984,9 +1041,9 @@ struct OutputBuilder<'a> {
     text_bytes: usize,
     point_count: usize,
     evaluations: usize,
-    accessible_details: Option<String>,
-    skip_label_collision_check: bool,
-    diagnostics: &'a mut DiagnosticSet,
+    pub(crate) accessible_details: Option<String>,
+    pub(crate) skip_label_collision_check: bool,
+    pub(crate) diagnostics: &'a mut DiagnosticSet,
 }
 
 impl<'a> OutputBuilder<'a> {
@@ -1005,7 +1062,7 @@ impl<'a> OutputBuilder<'a> {
         }
     }
 
-    fn evaluate(&mut self) -> Result<(), BuildFailure> {
+    pub(crate) fn evaluate(&mut self) -> Result<(), BuildFailure> {
         self.evaluations = self.evaluations.saturating_add(1);
         if self.evaluations > self.budget.expression_evaluations {
             return Err(BuildFailure::diagnostic(
@@ -1025,7 +1082,7 @@ impl<'a> OutputBuilder<'a> {
         Ok(())
     }
 
-    fn mark(&mut self, mark: SmartMark) -> Result<(), BuildFailure> {
+    pub(crate) fn mark(&mut self, mark: SmartMark) -> Result<(), BuildFailure> {
         let finite = match &mark {
             SmartMark::Rect { bounds, value, .. } => finite_rect(*bounds) && value.is_finite(),
             SmartMark::Path { points, .. } => {
@@ -1137,7 +1194,7 @@ impl<'a> OutputBuilder<'a> {
         Ok(())
     }
 
-    fn hit(&mut self, hit: SmartHitRegion) -> Result<(), BuildFailure> {
+    pub(crate) fn hit(&mut self, hit: SmartHitRegion) -> Result<(), BuildFailure> {
         if !finite_rect(hit.bounds) {
             return Err(BuildFailure::diagnostic(
                 SmartViewDiagnosticCode::ValueOverflow,
@@ -3786,142 +3843,7 @@ fn build_diagram(
     context: &SmartViewContext,
     output: &mut OutputBuilder<'_>,
 ) -> Result<(), BuildFailure> {
-    use crate::smart_diagram::{
-        DiagramBinding, DiagramDiagnosticKind, MAX_DIAGRAM_NODES, build_diagram_tree,
-    };
-
-    if object.series_orientation != SeriesOrientation::Columns {
-        return Err(BuildFailure::diagnostic(
-            SmartViewDiagnosticCode::UnsupportedMark,
-        ));
-    }
-    let Some(spec) = &definition.diagram else {
-        return Err(BuildFailure::diagnostic(
-            SmartViewDiagnosticCode::InvalidDefinition,
-        ));
-    };
-    if table.rows.len() > MAX_DIAGRAM_NODES {
-        return Err(BuildFailure::diagnostic(
-            SmartViewDiagnosticCode::LimitExceeded,
-        ));
-    }
-    let binding = DiagramBinding::from_smart_object(object)
-        .map_err(|_| BuildFailure::diagnostic(SmartViewDiagnosticCode::UnboundRole))?;
-    binding.validate(table).map_err(|error| {
-        if error.contains("missing column") {
-            BuildFailure::diagnostic(SmartViewDiagnosticCode::MissingColumn)
-        } else {
-            BuildFailure::diagnostic(SmartViewDiagnosticCode::UnboundRole)
-        }
-    })?;
-
-    output.skip_label_collision_check = true;
-    add_standard_text(object, context, output)?;
-    let tree = build_diagram_tree(table, &binding);
-    for diag in &tree.diagnostics {
-        let code = match diag.kind {
-            DiagramDiagnosticKind::EmptyNodeId => SmartViewDiagnosticCode::EmptyNodeId,
-            DiagramDiagnosticKind::DuplicateNodeId => SmartViewDiagnosticCode::DuplicateNodeId,
-            DiagramDiagnosticKind::MissingParent => SmartViewDiagnosticCode::MissingParent,
-            DiagramDiagnosticKind::CycleInHierarchy => SmartViewDiagnosticCode::CycleInHierarchy,
-            DiagramDiagnosticKind::MaxDepthExceeded => SmartViewDiagnosticCode::MaxDepthExceeded,
-            DiagramDiagnosticKind::MissingTitle => SmartViewDiagnosticCode::MissingTitle,
-            DiagramDiagnosticKind::InvalidNodeType => SmartViewDiagnosticCode::InvalidNodeType,
-            DiagramDiagnosticKind::InvalidColor => SmartViewDiagnosticCode::InvalidColor,
-            DiagramDiagnosticKind::InvalidCell => SmartViewDiagnosticCode::InvalidCell,
-        };
-        output.diagnostics.add(code, diag.row, diag.column);
-    }
-
-    let area = diagram_content_bounds(object, context.rect);
-    if tree.roots.is_empty() {
-        output.text("Empty diagram — add an item", area, SmartTextRole::Subtitle)?;
-        return Ok(());
-    }
-
-    // SA1 baseline grid rendering (full 11-algorithm layout engine lands in SA2).
-    let count = tree.roots.len();
-    let cols = spec.columns.unwrap_or_else(|| count.clamp(1, 4));
-    let rows = count.div_ceil(cols).max(1);
-    let gap = 10.0;
-    let cell_w = ((area.width - gap * (cols.saturating_sub(1) as f64)) / cols as f64).max(12.0);
-    let cell_h = ((area.height - gap * (rows.saturating_sub(1) as f64)) / rows as f64).max(12.0);
-    for (slot, &node_idx) in tree.roots.iter().enumerate() {
-        output.evaluate()?;
-        let node = &tree.nodes[node_idx];
-        let c = slot % cols;
-        let r = slot / cols;
-        let bounds = SceneRect {
-            x: area.x + c as f64 * (cell_w + gap),
-            y: area.y + r as f64 * (cell_h + gap),
-            width: cell_w,
-            height: cell_h,
-        };
-        let fill = node.color.unwrap_or_else(|| color(context, slot));
-        let text_color = contrast_text_color(fill, context.background);
-        output.mark(SmartMark::Rect {
-            bounds,
-            fill,
-            series: SeriesKey::Row(node.row_id),
-            row: Some(node.row_id),
-            value: node.value.unwrap_or(slot as f64),
-        })?;
-        output.text_colored(
-            &node.title,
-            bounds,
-            SmartTextRole::NodeTitle,
-            Some(text_color),
-        )?;
-        output.hit(SmartHitRegion {
-            bounds,
-            row: Some(node.row_id),
-            column: Some(binding.title),
-            series: Some(SeriesKey::Row(node.row_id)),
-            tooltip: if node.description.is_empty() {
-                node.title.clone()
-            } else {
-                format!("{} — {}", node.title, node.description)
-            },
-            link: node.link.clone(),
-            edit_bounds: Some(bounds),
-        })?;
-    }
-    let summary_items = tree
-        .nodes
-        .iter()
-        .take(32)
-        .map(|node| node.title.as_str())
-        .collect::<Vec<_>>()
-        .join("; ");
-    output.accessible_details = Some(format!("items: {summary_items}"));
-    Ok(())
-}
-
-fn diagram_content_bounds(object: &SmartObjectRef, rect: SceneRect) -> SceneRect {
-    let has_title = element_enabled(object, "title", false)
-        && object
-            .options
-            .get("titleText")
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|s| !s.trim().is_empty());
-    let has_subtitle = element_enabled(object, "subtitle", false)
-        && object
-            .options
-            .get("subtitleText")
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|s| !s.trim().is_empty());
-    let top_pad = match (has_title, has_subtitle) {
-        (true, true) => 50.0,
-        (true, false) | (false, true) => 32.0,
-        (false, false) => 12.0,
-    };
-    let pad = 12.0;
-    SceneRect {
-        x: rect.x + pad,
-        y: rect.y + top_pad,
-        width: (rect.width - pad * 2.0).max(20.0),
-        height: (rect.height - top_pad - pad).max(20.0),
-    }
+    crate::smart_diagram_layout::build_diagram_scene(table, object, definition, context, output)
 }
 
 fn extrema(values: &[f64]) -> Result<(f64, f64), BuildFailure> {
@@ -3987,6 +3909,225 @@ mod tests {
             assert_eq!(def.dsl_version, 1);
             assert_eq!(def.content_hash(), hash, "v1 hash drifted for {id}");
         }
+    }
+
+    #[test]
+    fn all_41_builtin_smartart_diagrams_render_deterministically_with_parts_and_reverse() {
+        use crate::smart_diagram::{DiagramCategory, starter_diagram_table};
+        let diagrams: Vec<_> = builtin_smart_view_definitions()
+            .iter()
+            .filter(|def| def.mark == SmartMarkFamily::Diagram)
+            .collect();
+        assert_eq!(diagrams.len(), 41);
+
+        // Every one of the 11 PowerPoint SmartArt categories must be represented.
+        let categories: std::collections::BTreeSet<_> =
+            diagrams.iter().filter_map(|def| def.category).collect();
+        for cat in DiagramCategory::ALL {
+            assert!(categories.contains(cat), "missing diagram category {cat:?}");
+        }
+
+        for def in &diagrams {
+            let spec = def.diagram.as_ref().expect("diagram spec required");
+            let mut next_col = 1u64;
+            let mut next_row = 100u64;
+            let (table, bindings) = starter_diagram_table(
+                DataTableId(1),
+                spec.starter_preset,
+                || {
+                    let id = ColumnId(next_col);
+                    next_col += 1;
+                    id
+                },
+                || {
+                    let id = RowId(next_row);
+                    next_row += 1;
+                    id
+                },
+            );
+            let mut object = SmartObjectRef {
+                table: DataTableId(1),
+                view: SmartViewRef {
+                    package: def.package.clone(),
+                    definition: def.id.clone(),
+                    definition_hash: def.content_hash(),
+                    package_resource: None,
+                },
+                edit_revision: 0,
+                bindings,
+                elements: BTreeMap::new(),
+                options: BTreeMap::new(),
+                series_orientation: SeriesOrientation::Columns,
+            };
+            let scene = interpret_smart_view(
+                &table,
+                &object,
+                Some(def),
+                &SmartViewContext::default(),
+                InterpreterBudget::default(),
+            );
+            assert!(
+                !scene.placeholder,
+                "{} rendered placeholder: {:?}",
+                def.id, scene.diagnostics
+            );
+            assert!(!scene.marks.is_empty(), "{} emitted no marks", def.id);
+            assert!(
+                scene
+                    .hit_regions
+                    .iter()
+                    .any(|hit| hit.row.is_some() && hit.edit_bounds.is_some()),
+                "{} emitted no editable part hit regions",
+                def.id
+            );
+            // Determinism check.
+            let second = interpret_smart_view(
+                &table,
+                &object,
+                Some(def),
+                &SmartViewContext::default(),
+                InterpreterBudget::default(),
+            );
+            assert_eq!(scene, second, "{} is non-deterministic", def.id);
+
+            // Reverse + colorMode options must validate and render cleanly.
+            object
+                .options
+                .insert("reverse".into(), serde_json::json!(true));
+            for mode in ["by-node", "by-level", "by-branch", "monochrome"] {
+                object
+                    .options
+                    .insert("colorMode".into(), serde_json::json!(mode));
+                let reversed = interpret_smart_view(
+                    &table,
+                    &object,
+                    Some(def),
+                    &SmartViewContext::default(),
+                    InterpreterBudget::default(),
+                );
+                assert!(
+                    !reversed.placeholder,
+                    "{} failed with reverse + colorMode={mode}: {:?}",
+                    def.id, reversed.diagnostics
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn diagram_capacity_overflow_counts_hidden_descendants_and_budget_fails_atomically() {
+        use crate::smart_diagram::{AddNodePosition, add_diagram_node, starter_diagram_table};
+        let def = builtin_smart_view("thinoda.smart", "diagram.matrix.basic").unwrap();
+        let mut next_col = 1u64;
+        let mut next_row = 100u64;
+        let mut alloc_col = || {
+            let id = ColumnId(next_col);
+            next_col += 1;
+            id
+        };
+        let mut alloc_row = || {
+            let id = RowId(next_row);
+            next_row += 1;
+            id
+        };
+        let (mut table, mut bindings) = starter_diagram_table(
+            DataTableId(1),
+            def.diagram.as_ref().unwrap().starter_preset,
+            &mut alloc_col,
+            &mut alloc_row,
+        );
+        // Add 2 more roots (5th & 6th) plus 2 children under the 5th root -> 4 hidden nodes total!
+        let r5 = add_diagram_node(
+            &mut table,
+            &mut bindings,
+            None,
+            AddNodePosition::After,
+            "Extra Root 5",
+            &mut alloc_col,
+            &mut alloc_row,
+        )
+        .unwrap();
+        add_diagram_node(
+            &mut table,
+            &mut bindings,
+            Some(r5),
+            AddNodePosition::Child,
+            "Hidden Child 5a",
+            &mut alloc_col,
+            &mut alloc_row,
+        )
+        .unwrap();
+        add_diagram_node(
+            &mut table,
+            &mut bindings,
+            Some(r5),
+            AddNodePosition::Child,
+            "Hidden Child 5b",
+            &mut alloc_col,
+            &mut alloc_row,
+        )
+        .unwrap();
+        add_diagram_node(
+            &mut table,
+            &mut bindings,
+            None,
+            AddNodePosition::After,
+            "Extra Root 6",
+            &mut alloc_col,
+            &mut alloc_row,
+        )
+        .unwrap();
+
+        let object = SmartObjectRef {
+            table: DataTableId(1),
+            view: SmartViewRef {
+                package: def.package.clone(),
+                definition: def.id.clone(),
+                definition_hash: def.content_hash(),
+                package_resource: None,
+            },
+            edit_revision: 0,
+            bindings,
+            elements: BTreeMap::new(),
+            options: BTreeMap::new(),
+            series_orientation: SeriesOrientation::Columns,
+        };
+        let scene = interpret_smart_view(
+            &table,
+            &object,
+            Some(def),
+            &SmartViewContext::default(),
+            InterpreterBudget::default(),
+        );
+        assert!(!scene.placeholder);
+        assert!(
+            scene
+                .diagnostics
+                .iter()
+                .any(|d| d.code == SmartViewDiagnosticCode::NodesExceedLayoutCapacity)
+        );
+        assert!(scene.text_runs.iter().any(|run| run.text == "+4"));
+
+        // Budget exhaustion must return an atomic placeholder with zero partial marks.
+        let tiny = InterpreterBudget {
+            emitted_marks: 1,
+            ..InterpreterBudget::default()
+        };
+        let exhausted = interpret_smart_view(
+            &table,
+            &object,
+            Some(def),
+            &SmartViewContext::default(),
+            tiny,
+        );
+        assert!(exhausted.placeholder);
+        assert!(exhausted.marks.is_empty());
+        assert!(
+            exhausted
+                .diagnostics
+                .iter()
+                .any(|d| d.code == SmartViewDiagnosticCode::RenderBudgetExceeded)
+        );
     }
 
     fn sample() -> (DataTable, SmartObjectRef) {
@@ -4109,7 +4250,7 @@ mod tests {
     #[test]
     fn bundled_definitions_are_versioned_and_hash_stable() {
         let definitions = builtin_smart_view_definitions();
-        assert_eq!(definitions.len(), 9);
+        assert_eq!(definitions.len(), 50);
         for definition in definitions {
             definition.validate().unwrap();
             assert_eq!(definition.content_hash().len(), 64);

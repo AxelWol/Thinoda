@@ -1,0 +1,35 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 2,
+  "package": "thinoda.smart",
+  "id": "diagram.list.block",
+  "title": "Basic block list",
+  "revision": 1,
+  "requires": [
+    "diagram.grid",
+    "mark.path",
+    "mark.text"
+  ],
+  "roles": [
+    "node_id",
+    "parent_id",
+    "title",
+    "description",
+    "node_type",
+    "badge",
+    "value",
+    "link",
+    "color"
+  ],
+  "mark": "diagram",
+  "category": "list",
+  "description": "Show non-sequential or grouped blocks of information.",
+  "diagram": {
+    "algorithm": "grid",
+    "direction": "horizontal",
+    "nodeShape": "rounded-rect",
+    "columns": 2,
+    "starterPreset": "list"
+  }
+}

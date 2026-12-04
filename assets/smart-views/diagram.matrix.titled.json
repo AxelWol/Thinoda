@@ -1,0 +1,34 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 2,
+  "package": "thinoda.smart",
+  "id": "diagram.matrix.titled",
+  "title": "Titled matrix",
+  "revision": 1,
+  "requires": [
+    "diagram.matrix",
+    "mark.path",
+    "mark.text"
+  ],
+  "roles": [
+    "node_id",
+    "parent_id",
+    "title",
+    "description",
+    "node_type",
+    "badge",
+    "value",
+    "link",
+    "color"
+  ],
+  "mark": "diagram",
+  "category": "matrix",
+  "description": "Show four quadrants arranged around a central theme.",
+  "diagram": {
+    "algorithm": "matrix",
+    "variant": "titled-hub",
+    "maxVisibleRoots": 5,
+    "starterPreset": "titled-matrix"
+  }
+}

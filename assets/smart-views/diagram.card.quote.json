@@ -1,0 +1,37 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 2,
+  "package": "thinoda.smart",
+  "id": "diagram.card.quote",
+  "title": "Quote side-line cards",
+  "revision": 1,
+  "requires": [
+    "diagram.grid",
+    "mark.path",
+    "mark.rect",
+    "mark.text"
+  ],
+  "roles": [
+    "node_id",
+    "parent_id",
+    "title",
+    "description",
+    "node_type",
+    "badge",
+    "value",
+    "link",
+    "color"
+  ],
+  "mark": "diagram",
+  "category": "card",
+  "description": "Highlight statements or callouts with a bold side accent.",
+  "diagram": {
+    "algorithm": "grid",
+    "direction": "horizontal",
+    "nodeShape": "card",
+    "accent": "quote-bar",
+    "columns": 3,
+    "starterPreset": "card"
+  }
+}
