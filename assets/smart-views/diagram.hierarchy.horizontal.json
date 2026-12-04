@@ -1,0 +1,35 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 2,
+  "package": "thinoda.smart",
+  "id": "diagram.hierarchy.horizontal",
+  "title": "Horizontal hierarchy",
+  "revision": 1,
+  "requires": [
+    "diagram.tree",
+    "mark.path",
+    "mark.text"
+  ],
+  "roles": [
+    "node_id",
+    "parent_id",
+    "title",
+    "description",
+    "node_type",
+    "badge",
+    "value",
+    "link",
+    "color"
+  ],
+  "mark": "diagram",
+  "category": "hierarchy",
+  "description": "Show hierarchical levels branching from left to right.",
+  "diagram": {
+    "algorithm": "tree",
+    "direction": "left-right",
+    "nodeShape": "rounded-rect",
+    "colorMode": "by-branch",
+    "starterPreset": "hierarchy"
+  }
+}

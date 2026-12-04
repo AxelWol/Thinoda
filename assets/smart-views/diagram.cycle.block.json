@@ -1,0 +1,34 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 2,
+  "package": "thinoda.smart",
+  "id": "diagram.cycle.block",
+  "title": "Block cycle",
+  "revision": 1,
+  "requires": [
+    "diagram.cycle",
+    "mark.path",
+    "mark.text"
+  ],
+  "roles": [
+    "node_id",
+    "parent_id",
+    "title",
+    "description",
+    "node_type",
+    "badge",
+    "value",
+    "link",
+    "color"
+  ],
+  "mark": "diagram",
+  "category": "cycle",
+  "description": "Show a repeating process using rounded blocks and directional arrows.",
+  "diagram": {
+    "algorithm": "cycle",
+    "nodeShape": "rounded-rect",
+    "connector": "arc-arrow",
+    "starterPreset": "cycle"
+  }
+}

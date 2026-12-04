@@ -1708,6 +1708,7 @@ pub(super) fn smart_scene(
         palette: Theme::for_settings(&sheet.theme).palette,
         locale: table.locale_hint.clone().unwrap_or_else(|| "en".into()),
         as_of,
+        background: None,
     };
     Some(interpret_smart_view(
         table,
@@ -1735,10 +1736,43 @@ fn smart_object_svg(
     let Some(scene) = smart_scene(sheet, object, as_of) else {
         return unavailable("Smart Object data or definition is unavailable");
     };
-    let mut out = format!(
-        "<g class=\"smart-object\" role=\"img\" aria-label=\"{}\">",
-        esc(&scene.accessible_summary)
-    );
+    let mut out = if object.rotation.abs() > 1e-4 {
+        let center = object.rect.center();
+        format!(
+            "<g class=\"smart-object\" role=\"img\" aria-label=\"{}\" transform=\"rotate({:.4} {:.2} {:.2})\">",
+            esc(&scene.accessible_summary),
+            object.rotation.to_degrees(),
+            center.x,
+            center.y
+        )
+    } else {
+        format!(
+            "<g class=\"smart-object\" role=\"img\" aria-label=\"{}\">",
+            esc(&scene.accessible_summary)
+        )
+    };
+    let fill_attr = |c: Color| -> String {
+        if c.a < 255 {
+            format!(
+                "fill=\"{}\" fill-opacity=\"{:.3}\"",
+                col(Color::rgb(c.r, c.g, c.b)),
+                f32::from(c.a) / 255.0
+            )
+        } else {
+            format!("fill=\"{}\"", col(c))
+        }
+    };
+    let stroke_attr = |c: Color| -> String {
+        if c.a < 255 {
+            format!(
+                "stroke=\"{}\" stroke-opacity=\"{:.3}\"",
+                col(Color::rgb(c.r, c.g, c.b)),
+                f32::from(c.a) / 255.0
+            )
+        } else {
+            format!("stroke=\"{}\"", col(c))
+        }
+    };
     if scene.placeholder {
         out.push_str(&unavailable(&scene.accessible_summary));
         out.push_str("</g>");
@@ -1747,12 +1781,12 @@ fn smart_object_svg(
     for mark in &scene.marks {
         match mark {
             SmartMark::Rect { bounds, fill, .. } => out.push_str(&format!(
-                "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" fill=\"{}\"/>",
+                "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" {}/>",
                 bounds.x,
                 bounds.y,
                 bounds.width.max(0.0),
                 bounds.height.max(0.0),
-                col(*fill)
+                fill_attr(*fill)
             )),
             SmartMark::Path {
                 points,
@@ -1772,9 +1806,9 @@ fn smart_object_svg(
                     path.push_str(" Z");
                 }
                 out.push_str(&format!(
-                    "<path d=\"{path}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"1.5\"/>",
-                    fill.map_or_else(|| "none".into(), col),
-                    col(*stroke)
+                    "<path d=\"{path}\" {} {} stroke-width=\"1.5\"/>",
+                    fill.map_or_else(|| "fill=\"none\"".into(), fill_attr),
+                    stroke_attr(*stroke)
                 ));
             }
             SmartMark::Arc {
@@ -1819,8 +1853,8 @@ fn smart_object_svg(
                 }
                 path.push_str(" Z");
                 out.push_str(&format!(
-                    "<path d=\"{path}\" fill=\"{}\" stroke=\"none\"/>",
-                    col(*fill)
+                    "<path d=\"{path}\" {} stroke=\"none\"/>",
+                    fill_attr(*fill)
                 ));
             }
             SmartMark::Point {
@@ -1829,11 +1863,11 @@ fn smart_object_svg(
                 fill,
                 ..
             } => out.push_str(&format!(
-                "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{:.2}\" fill=\"{}\"/>",
+                "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{:.2}\" {}/>",
                 center[0],
                 center[1],
                 radius.max(0.0),
-                col(*fill)
+                fill_attr(*fill)
             )),
             SmartMark::Axis {
                 start,
@@ -1859,18 +1893,19 @@ fn smart_object_svg(
                 }
             }
             SmartMark::Legend { bounds, color, .. } => out.push_str(&format!(
-                "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" fill=\"{}\"/>",
+                "<rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" {}/>",
                 bounds.x,
                 bounds.y,
                 bounds.width.max(0.0),
                 bounds.height.max(0.0),
-                col(*color)
+                fill_attr(*color)
             )),
         }
     }
     for run in &scene.text_runs {
+        let text_fill = run.color.map_or_else(|| "#222222".to_owned(), col);
         out.push_str(&format!(
-            "<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"middle\" dominant-baseline=\"central\" font-family=\"Segoe UI, Helvetica, Arial, sans-serif\" font-size=\"11\" fill=\"#222222\">{}</text>",
+            "<text x=\"{:.2}\" y=\"{:.2}\" text-anchor=\"middle\" dominant-baseline=\"central\" font-family=\"Segoe UI, Helvetica, Arial, sans-serif\" font-size=\"11\" fill=\"{text_fill}\">{}</text>",
             run.bounds.x + run.bounds.width / 2.0,
             run.bounds.y + run.bounds.height / 2.0,
             esc(&run.text)

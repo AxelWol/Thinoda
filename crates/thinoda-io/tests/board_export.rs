@@ -2973,6 +2973,140 @@ fn timeline_visual_export_uses_the_captured_today_marker_date() {
 }
 
 #[test]
+fn smart_diagram_v2_round_trips_and_gates_native_v59_xmind_and_drawio() {
+    use thinoda_core::data_table::{ColumnId, RowId};
+    use thinoda_core::smart_diagram::{
+        DIAGRAM_ROLES, DiagramAccent, DiagramAlgorithm, DiagramCategory, DiagramChildStyle,
+        DiagramColorMode, DiagramConnector, DiagramDirection, DiagramNodeShape, DiagramProgression,
+        DiagramSpec, DiagramStarterPreset, starter_diagram_table,
+    };
+    use thinoda_core::smart_object::{SeriesOrientation, SmartObjectRef, SmartViewRef};
+    use thinoda_core::smart_view::{SMART_VIEW_SCHEMA, SmartMarkFamily, SmartViewDefinition};
+
+    let mut sheet = Sheet::new("SmartArt", "Root");
+    let def = SmartViewDefinition {
+        schema: SMART_VIEW_SCHEMA.into(),
+        schema_version: 1,
+        dsl_version: 2,
+        package: "thinoda.smart".into(),
+        id: "diagram.test.sa1".into(),
+        title: "Test Diagram".into(),
+        revision: 1,
+        requires: vec!["diagram.grid".into(), "mark.text".into()],
+        roles: DIAGRAM_ROLES.iter().map(|s| (*s).into()).collect(),
+        mark: SmartMarkFamily::Diagram,
+        category: Some(DiagramCategory::List),
+        description: Some("SA1 round-trip test".into()),
+        diagram: Some(DiagramSpec {
+            algorithm: DiagramAlgorithm::Grid,
+            variant: None,
+            direction: DiagramDirection::Horizontal,
+            node_shape: DiagramNodeShape::RoundedRect,
+            connector: DiagramConnector::None,
+            accent: DiagramAccent::None,
+            child_style: DiagramChildStyle::None,
+            progression: DiagramProgression::Flat,
+            columns: Some(2),
+            max_depth: None,
+            max_visible_roots: None,
+            alternating: false,
+            numbering: false,
+            assistants: false,
+            has_hub: false,
+            color_mode: DiagramColorMode::ByNode,
+            starter_preset: DiagramStarterPreset::List,
+        }),
+    };
+    def.validate().unwrap();
+    let table_id = sheet.alloc_data_table_id();
+    let col_ids: Vec<ColumnId> = (0..9).map(|_| sheet.alloc_data_column_id()).collect();
+    let row_ids: Vec<RowId> = (0..16).map(|_| sheet.alloc_data_row_id()).collect();
+    let mut c_iter = col_ids.into_iter();
+    let mut r_iter = row_ids.into_iter();
+    let (table, bindings) = starter_diagram_table(
+        table_id,
+        DiagramStarterPreset::List,
+        || c_iter.next().unwrap(),
+        || r_iter.next().unwrap(),
+    );
+    let def_bytes = serde_json::to_vec(&def).unwrap();
+    let res =
+        thinoda_core::resources::Resource::new("smart-view.json", "application/json", def_bytes)
+            .unwrap();
+    let res_ref = sheet.resources.insert(res).unwrap();
+    let mut object = CanvasObject::shape(
+        ShapeKind::Rectangle,
+        Rect::from_min_size(Vec2::ZERO, Vec2::new(360.0, 240.0)),
+    );
+    object.smart = Some(SmartObjectRef {
+        table: table_id,
+        view: SmartViewRef {
+            package: def.package.clone(),
+            definition: def.id.clone(),
+            definition_hash: def.content_hash(),
+            package_resource: Some(res_ref),
+        },
+        edit_revision: 0,
+        bindings,
+        elements: Default::default(),
+        options: Default::default(),
+        series_orientation: SeriesOrientation::Columns,
+    });
+    sheet.add_smart_object(object, table).unwrap();
+    let book = Workbook::new(sheet);
+    book.validate().unwrap();
+
+    // Native v59 gating & round-trip.
+    assert_eq!(required_native_version(&book), 59);
+    let native = export(&book, Format::Thinoda);
+    assert_eq!(manifest_version(&native), 59);
+    assert_eq!(import_bytes(Format::Thinoda, &native).unwrap(), book);
+
+    // Falsely downgraded v58 native zip must be rejected after hydration.
+    let mut downgraded_manifest: serde_json::Value =
+        serde_json::from_slice(&entry(&native, "manifest.json")).unwrap();
+    downgraded_manifest["version"] = serde_json::json!(58);
+    let manifest_bytes = serde_json::to_vec(&downgraded_manifest).unwrap();
+    let mut zip_entries: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&native)).unwrap();
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i).unwrap();
+        let name = file.name().unwrap().into_owned();
+        if name == "manifest.json" {
+            zip_entries.push((name, manifest_bytes.clone()));
+        } else {
+            let mut buf = Vec::new();
+            std::io::Read::read_to_end(&mut file, &mut buf).unwrap();
+            zip_entries.push((name, buf));
+        }
+    }
+    let refs: Vec<(&str, &[u8])> = zip_entries
+        .iter()
+        .map(|(n, b)| (n.as_str(), b.as_slice()))
+        .collect();
+    let downgraded = zip_with(&refs);
+    let err = import_bytes(Format::Thinoda, &downgraded).unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("SmartArt diagrams require native format version 59"),
+        "{err}"
+    );
+
+    // XMind THINODA-XMIND-SMART-2 round-trip.
+    let xmind = export_bytes(&book, Format::XMind, &ExportOptions::default()).unwrap();
+    assert_eq!(import_bytes(Format::XMind, &xmind).unwrap(), book);
+
+    // draw.io v2 extension round-trip.
+    let drawio = export_bytes(&book, Format::DrawIo, &ExportOptions::default()).unwrap();
+    let drawio_xml = String::from_utf8(drawio.clone()).unwrap();
+    assert!(drawio_xml.contains("thinodaSmartObjectVersion=\"2\""));
+    let restored = import_bytes_with_report(Format::DrawIo, &drawio)
+        .unwrap()
+        .workbook;
+    assert!(restored.has_v2_smart_views());
+}
+
+#[test]
 fn malformed_or_oversized_v6_board_data_is_rejected_without_panicking() {
     let base = serde_json::to_value(board()).unwrap();
     let mutations: Vec<JsonMutation> = vec![

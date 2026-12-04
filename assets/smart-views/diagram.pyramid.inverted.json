@@ -1,0 +1,33 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 2,
+  "package": "thinoda.smart",
+  "id": "diagram.pyramid.inverted",
+  "title": "Inverted pyramid",
+  "revision": 1,
+  "requires": [
+    "diagram.pyramid",
+    "mark.path",
+    "mark.text"
+  ],
+  "roles": [
+    "node_id",
+    "parent_id",
+    "title",
+    "description",
+    "node_type",
+    "badge",
+    "value",
+    "link",
+    "color"
+  ],
+  "mark": "diagram",
+  "category": "pyramid",
+  "description": "Show narrowing tiers from broad top to focused point.",
+  "diagram": {
+    "algorithm": "pyramid",
+    "variant": "down",
+    "starterPreset": "pyramid"
+  }
+}

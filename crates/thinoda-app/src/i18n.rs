@@ -1121,6 +1121,254 @@ const DE: &[(&str, &str)] = &[
     ("Pie chart", "Kreisdiagramm"),
     ("Doughnut chart", "Ringdiagramm"),
     ("Scatter chart", "Punktdiagramm"),
+    ("SmartArt diagram", "SmartArt-Diagramm"),
+    ("SmartArt gallery", "SmartArt-Galerie"),
+    ("SmartArt gallery…", "SmartArt-Galerie…"),
+    ("Change SmartArt layout", "SmartArt-Layout ändern"),
+    ("Change layout…", "Layout ändern…"),
+    ("Apply layout", "Layout anwenden"),
+    ("Search layouts…", "Layouts suchen…"),
+    ("No matching layouts", "Keine passenden Layouts"),
+    ("+ After", "+ Danach"),
+    ("+ Child", "+ Unterelement"),
+    ("+ Assistant", "+ Assistent"),
+    ("Promote", "Höher stufen"),
+    ("Demote", "Tiefer stufen"),
+    ("Move earlier", "Nach vorne verschieben"),
+    ("Move later", "Nach hinten verschieben"),
+    ("Layout…", "Layout…"),
+    ("New item", "Neues Element"),
+    ("Selected item", "Ausgewähltes Element"),
+    ("Add item", "Element hinzufügen"),
+    ("Reverse direction", "Richtung umkehren"),
+    ("Color mode", "Farbmodus"),
+    ("By item", "Nach Element"),
+    ("By level", "Nach Ebene"),
+    ("By branch", "Nach Zweig"),
+    ("Title", "Titel"),
+    ("Badge", "Abzeichen"),
+    ("Charts", "Diagramme"),
+    ("List", "Liste"),
+    ("Cycle", "Zyklus"),
+    ("Hierarchy", "Hierarchie"),
+    ("Pyramid", "Pyramide"),
+    ("Picture", "Grafik"),
+    ("Meet the team", "Das Team kennenlernen"),
+    ("Basic block list", "Einfache Blockliste"),
+    (
+        "Show non-sequential or grouped blocks of information.",
+        "Nicht-sequentielle oder gruppierte Informationsblöcke anzeigen.",
+    ),
+    ("Vertical box list", "Vertikale Feldliste"),
+    (
+        "Display a stacked list of key items with descriptions.",
+        "Gestapelte Liste wichtiger Elemente mit Beschreibungen anzeigen.",
+    ),
+    ("Grouped list", "Gruppierte Liste"),
+    (
+        "Show groups of related items with sub-points below each header.",
+        "Gruppen verwandter Elemente mit Unterpunkten unter jeder Überschrift anzeigen.",
+    ),
+    ("Alternating hexagons", "Alternierende Sechsecke"),
+    (
+        "Show grouped ideas in an alternating honeycomb grid.",
+        "Gruppierte Ideen in einem versetzten Wabenraster anzeigen.",
+    ),
+    ("Square accent list", "Liste mit quadratischen Akzenten"),
+    (
+        "Highlight key items with square badges and detail panels.",
+        "Wichtige Elemente mit quadratischen Abzeichen und Detailfeldern hervorheben.",
+    ),
+    ("Basic process", "Einfacher Prozess"),
+    (
+        "Show a linear progression of steps in a workflow.",
+        "Linearen Ablauf von Schritten in einem Arbeitsprozess anzeigen.",
+    ),
+    ("Chevron process", "Chevron-Prozess"),
+    (
+        "Show sequential steps flowing through interlocked chevrons.",
+        "Aufeinanderfolgende Schritte in ineinandergreifenden Chevrons anzeigen.",
+    ),
+    ("Vertical process", "Vertikaler Prozess"),
+    (
+        "Show a top-to-bottom progression of stages.",
+        "Abfolge von Phasen von oben nach unten anzeigen.",
+    ),
+    ("Detailed process", "Detaillierter Prozess"),
+    (
+        "Show sequential phases with supporting bullet points below.",
+        "Aufeinanderfolgende Phasen mit unterstützenden Unterpunkten darunter anzeigen.",
+    ),
+    ("Step up process", "Prozess mit aufsteigenden Schritten"),
+    (
+        "Show an ascending sequence of steps building toward a goal.",
+        "Aufsteigende Schrittfolge auf ein Ziel hin anzeigen.",
+    ),
+    ("Bending process", "Umgebrochener Prozess"),
+    (
+        "Show a longer sequential flow wrapping across rows.",
+        "Längeren sequentiellen Ablauf über mehrere Zeilen umgebrochen anzeigen.",
+    ),
+    ("Basic cycle", "Einfacher Kreis"),
+    (
+        "Represent a continuous sequence of stages in a circular flow.",
+        "Kontinuierliche Abfolge von Phasen in einem Kreislauf darstellen.",
+    ),
+    ("Block cycle", "Blockkreis"),
+    (
+        "Show a repeating process using rounded blocks and directional arrows.",
+        "Wiederkehrenden Prozess mit abgerundeten Blöcken und Richtungspfeilen anzeigen.",
+    ),
+    ("Segmented cycle", "Segmentierter Kreis"),
+    (
+        "Show equal stages forming a segmented circular ring.",
+        "Gleichwertige Phasen als segmentierten Kreisring anzeigen.",
+    ),
+    ("Radial cycle", "Radialkreis"),
+    (
+        "Show how outer stages relate to a central core idea.",
+        "Beziehung äußerer Phasen zu einer zentralen Kernidee anzeigen.",
+    ),
+    ("Organization chart", "Organigramm"),
+    (
+        "Show reporting relationships including assistant roles.",
+        "Berichtsstrukturen einschließlich Assistenzrollen anzeigen.",
+    ),
+    ("Name and title org chart", "Organigramm mit Name und Titel"),
+    (
+        "Show people with split name header and role subtitle.",
+        "Personen mit getrenntem Namenskopf und Rollen-Untertitel anzeigen.",
+    ),
+    ("Horizontal hierarchy", "Horizontale Hierarchie"),
+    (
+        "Show hierarchical levels branching from left to right.",
+        "Hierarchieebenen von links nach rechts verzweigt anzeigen.",
+    ),
+    ("Hierarchy list", "Hierarchieliste"),
+    (
+        "Show nested structure as indented bars.",
+        "Verschachtelte Struktur als eingerückte Balken anzeigen.",
+    ),
+    ("Basic Venn", "Einfaches Venn"),
+    (
+        "Show overlapping or interconnected concepts.",
+        "Überlappende oder miteinander verbundene Konzepte anzeigen.",
+    ),
+    ("Linear Venn", "Lineares Venn"),
+    (
+        "Show sequentially overlapping concepts along a horizontal line.",
+        "Nacheinander überlappende Konzepte entlang einer horizontalen Linie anzeigen.",
+    ),
+    ("Basic radial", "Einfaches Radial"),
+    (
+        "Show relationships radiating from a central idea.",
+        "Beziehungen anzeigen, die von einer zentralen Idee ausgehen.",
+    ),
+    ("Basic target", "Einfaches Ziel"),
+    (
+        "Show concentric layers progressing toward a core goal.",
+        "Konzentrische Ebenen auf ein Kernziel hin anzeigen.",
+    ),
+    ("Funnel", "Trichter"),
+    (
+        "Show progressive filtering or conversion across stages.",
+        "Schrittweise Filterung oder Konversion über Phasen hinweg anzeigen.",
+    ),
+    ("Balance", "Balance"),
+    (
+        "Compare two opposing sets of ideas or weighted factors.",
+        "Zwei gegensätzliche Gruppen von Ideen oder gewichteten Faktoren vergleichen.",
+    ),
+    (
+        "Show how input elements combine to produce an outcome.",
+        "Zeigen, wie Eingabeelemente zu einem Ergebnis zusammenwirken.",
+    ),
+    ("Basic matrix", "Einfache Matrix"),
+    (
+        "Show how four parts relate in a 2x2 quadrant layout.",
+        "Vier Teile in einem 2x2-Quadrantenlayout in Beziehung setzen.",
+    ),
+    ("Titled matrix", "Betitelte Matrix"),
+    (
+        "Show four quadrants arranged around a central theme.",
+        "Vier Quadranten rund um ein zentrales Thema anordnen.",
+    ),
+    ("Grid matrix", "Rastermatrix"),
+    (
+        "Show four concepts positioned across two intersecting axes.",
+        "Vier Konzepte entlang zweier sich kreuzender Achsen positionieren.",
+    ),
+    ("Basic pyramid", "Einfache Pyramide"),
+    (
+        "Show proportional or foundational relationships from base to apex.",
+        "Proportionale oder aufbauende Beziehungen von der Basis bis zur Spitze zeigen.",
+    ),
+    ("Inverted pyramid", "Invertierte Pyramide"),
+    (
+        "Show narrowing tiers from broad top to focused point.",
+        "Sich verjüngende Ebenen von breiter Spitze zu fokussiertem Punkt zeigen.",
+    ),
+    ("Pyramid list", "Pyramidenliste"),
+    (
+        "Pair hierarchical pyramid tiers with aligned detail panels.",
+        "Hierarchische Pyramidenebenen mit ausgerichteten Detailfeldern verbinden.",
+    ),
+    ("Captioned picture blocks", "Bildblöcke mit Beschriftung"),
+    (
+        "Display visual placeholder cards with titles and captions.",
+        "Visuelle Platzhalterkarten mit Titeln und Beschriftungen anzeigen.",
+    ),
+    ("Accent circle list", "Liste mit Kreisakzenten"),
+    (
+        "Pair circular visual badges with titled descriptions.",
+        "Kreisförmige visuelle Abzeichen mit betitelten Beschreibungen kombinieren.",
+    ),
+    ("Numbered milestone track", "Nummerierte Meilenstein-Leiste"),
+    (
+        "Show ordered milestones along a horizontal numbered track.",
+        "Geordnete Meilensteine entlang einer horizontalen nummerierten Leiste anzeigen.",
+    ),
+    ("Alternating circles", "Wechselnde Kreise"),
+    (
+        "Show sequential steps alternating above and below a line.",
+        "Aufeinanderfolgende Schritte abwechselnd über und unter einer Linie anzeigen.",
+    ),
+    ("Meet the team cards", "Teamkarten"),
+    (
+        "Present team members with circular avatars, names, and roles.",
+        "Teammitglieder mit runden Avataren, Namen und Rollen präsentieren.",
+    ),
+    ("Meet the team ovals", "Ovale Teamkarten"),
+    (
+        "Present team profiles with oval avatar frames and roles.",
+        "Teamprofile mit ovalen Avatar-Rahmen und Rollen präsentieren.",
+    ),
+    (
+        "Numbered side-line cards",
+        "Nummerierte Seitenlinien-Karten",
+    ),
+    (
+        "Present key takeaways in clean numbered accent cards.",
+        "Wichtige Erkenntnisse in klaren nummerierten Akzentkarten darstellen.",
+    ),
+    ("Quote side-line cards", "Zitatkarten mit Seitenlinie"),
+    (
+        "Highlight statements or callouts with a bold side accent.",
+        "Aussagen oder Hinweise mit einem kräftigen Seitenakzent hervorheben.",
+    ),
+    ("Short-line cards", "Karten mit kurzer Linie"),
+    (
+        "Show crisp editorial cards topped with a short accent rule.",
+        "Klare redaktionelle Karten mit einer kurzen Akzentlinie oben anzeigen.",
+    ),
+    (
+        "Drag to resize the table and preview",
+        "Ziehen, um Tabelle und Vorschau anzupassen",
+    ),
+    (
+        "Resize table and preview",
+        "Größe von Tabelle und Vorschau anpassen",
+    ),
     (
         "Unsupported Smart Object view",
         "Nicht unterstützte Smart-Objekt-Ansicht",
@@ -6668,6 +6916,15 @@ mod tests {
         keys.extend(formatted_title_errors);
         keys.extend(thinoda_core::templates::board_strings());
         keys.extend(crate::help::translation_keys());
+        for category in thinoda_core::smart_diagram::DiagramCategory::ALL {
+            keys.push(category.label());
+        }
+        for def in thinoda_core::smart_view::builtin_smart_view_definitions() {
+            keys.push(def.title.as_str());
+            if let Some(description) = def.description.as_deref() {
+                keys.push(description);
+            }
+        }
         let kanban = thinoda_core::templates::instantiate_localized("kanban-board", &|s| {
             t_in(Lang::De, s).to_owned()
         });
@@ -6756,6 +7013,7 @@ mod tests {
             include_str!("app.rs"),
             include_str!("board_ui.rs"),
             include_str!("board_smart_data.rs"),
+            include_str!("board_smart_gallery.rs"),
             include_str!("board_layers_ui.rs"),
             include_str!("board_table_ui.rs"),
             include_str!("board_shape_style_ui.rs"),

@@ -8,6 +8,7 @@ mod board_label_style_ui;
 mod board_layers_ui;
 mod board_shape_style_ui;
 mod board_smart_data;
+mod board_smart_gallery;
 mod board_table_ui;
 mod board_ui;
 pub mod brand;
@@ -110,6 +111,7 @@ impl eframe::App for ThinodaApp {
         }
         self.draw(ui);
         crate::board_smart_data::show(ui.ctx(), self);
+        crate::board_smart_gallery::show(ui.ctx(), self);
         #[cfg(target_os = "macos")]
         if root_native_menu_focused {
             self.sync_native_menus(ui.ctx());

@@ -39,19 +39,37 @@ fn data_is_between_style_and_map_and_separates_topic_content_in_both_views() {
                     let before = app.doc().unwrap().doc.workbook().clone();
                     let revision = app.doc().unwrap().doc.state_id();
                     let mut h = harness(app, size);
-                    let tabs: Vec<_> = ["Style", "Data", "Map"]
-                        .map(|label| h.get_by_role_and_label(Role::Tab, t(label)).rect())
-                        .into_iter()
-                        .collect();
-                    assert!(tabs[0].right() <= tabs[1].left());
-                    assert!(tabs[1].right() <= tabs[2].left());
+                    let compact = size.x < 600.0;
+                    let tabs: Vec<_> = if compact {
+                        ["Style panel", "Data panel", "Map panel"]
+                            .map(|label| h.get_by_role_and_label(Role::Button, t(label)).rect())
+                            .into_iter()
+                            .collect()
+                    } else {
+                        ["Style", "Data", "Map"]
+                            .map(|label| h.get_by_role_and_label(Role::Tab, t(label)).rect())
+                            .into_iter()
+                            .collect()
+                    };
+                    if compact {
+                        assert!(tabs[0].bottom() <= tabs[1].top());
+                        assert!(tabs[1].bottom() <= tabs[2].top());
+                    } else {
+                        assert!(tabs[0].right() <= tabs[1].left());
+                        assert!(tabs[1].right() <= tabs[2].left());
+                    }
                     for rect in tabs {
                         assert!(h.ctx.content_rect().contains_rect(rect), "{rect:?}");
                     }
                     assert!(h.query_by_label(t("Task Planning")).is_none());
                     assert!(h.query_by_label(t("Hyperlink")).is_none());
                     assert!(h.query_by_label(t("Insert image")).is_none());
-                    h.get_by_role_and_label(Role::Tab, t("Data")).click();
+                    if compact {
+                        h.get_by_role_and_label(Role::Button, t("Data panel"))
+                            .click();
+                    } else {
+                        h.get_by_role_and_label(Role::Tab, t("Data")).click();
+                    }
                     h.run_steps(4);
                     assert_eq!(h.state().format_tab, FormatTab::Data);
                     h.get_by_role_and_label(Role::Button, t("Insert image"));

@@ -1,0 +1,38 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 2,
+  "package": "thinoda.smart",
+  "id": "diagram.hierarchy.name-title",
+  "title": "Name and title org chart",
+  "revision": 1,
+  "requires": [
+    "diagram.tree",
+    "mark.path",
+    "mark.rect",
+    "mark.text"
+  ],
+  "roles": [
+    "node_id",
+    "parent_id",
+    "title",
+    "description",
+    "node_type",
+    "badge",
+    "value",
+    "link",
+    "color"
+  ],
+  "mark": "diagram",
+  "category": "hierarchy",
+  "description": "Show people with split name header and role subtitle.",
+  "diagram": {
+    "algorithm": "tree",
+    "variant": "name-title",
+    "direction": "top-down",
+    "nodeShape": "rounded-rect",
+    "assistants": true,
+    "colorMode": "by-level",
+    "starterPreset": "hierarchy"
+  }
+}

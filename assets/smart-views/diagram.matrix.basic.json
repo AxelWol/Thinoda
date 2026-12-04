@@ -1,0 +1,34 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 2,
+  "package": "thinoda.smart",
+  "id": "diagram.matrix.basic",
+  "title": "Basic matrix",
+  "revision": 1,
+  "requires": [
+    "diagram.matrix",
+    "mark.path",
+    "mark.text"
+  ],
+  "roles": [
+    "node_id",
+    "parent_id",
+    "title",
+    "description",
+    "node_type",
+    "badge",
+    "value",
+    "link",
+    "color"
+  ],
+  "mark": "diagram",
+  "category": "matrix",
+  "description": "Show how four parts relate in a 2x2 quadrant layout.",
+  "diagram": {
+    "algorithm": "matrix",
+    "variant": "basic",
+    "maxVisibleRoots": 4,
+    "starterPreset": "matrix"
+  }
+}

@@ -1417,6 +1417,7 @@ impl ThinodaApp {
                                 }
                             },
                         );
+                        let mut open_smart_gallery = false;
                         board_tool_popup(
                             ui,
                             CommandIcon::from(icons::SMART_OBJECTS)
@@ -1426,8 +1427,18 @@ impl ThinodaApp {
                             false,
                             row_height,
                             |ui| {
+                                if ui.button(t("SmartArt gallery…")).clicked() {
+                                    open_smart_gallery = true;
+                                    ui.close_kind(egui::UiKind::Menu);
+                                }
+                                ui.separator();
                                 for definition in
                                     thinoda_core::smart_view::builtin_smart_view_definitions()
+                                        .iter()
+                                        .filter(|d| {
+                                            d.mark
+                                                != thinoda_core::smart_view::SmartMarkFamily::Diagram
+                                        })
                                 {
                                     if ui.button(t(&definition.title)).clicked() {
                                         insert_smart_view = Some(definition.id.clone());
@@ -1436,6 +1447,9 @@ impl ThinodaApp {
                                 }
                             },
                         );
+                        if open_smart_gallery {
+                            crate::board_smart_gallery::open_insert(ui.ctx());
+                        }
                         for (value, label) in [
                             (BoardTool::Connector, "Connector tool"),
                             (BoardTool::Frame, "Frame tool"),
@@ -2119,6 +2133,10 @@ impl ThinodaApp {
                     .error(format!("{}: {error}", t("Not possible here")));
             }
         }
+    }
+
+    pub(crate) fn insert_board_smart_object_public(&mut self, ctx: &Context, definition_id: &str) {
+        self.insert_board_smart_object(ctx, definition_id);
     }
 
     fn insert_board_smart_object(&mut self, ctx: &Context, definition_id: &str) {
@@ -3783,16 +3801,171 @@ impl ThinodaApp {
             return;
         };
         let locked = crate::board_smart_data::is_locked(sheet, id);
+        let resolved_def = thinoda_core::smart_view::resolve_smart_view_definition(
+            &original.view,
+            &sheet.resources,
+        )
+        .ok()
+        .flatten();
+        let is_diagram = resolved_def
+            .as_ref()
+            .is_some_and(|d| d.mark == thinoda_core::smart_view::SmartMarkFamily::Diagram);
+        let current_def_id = original.view.definition.clone();
+        let active_part_row = if is_diagram && !locked {
+            doc.view.active_smart_part(sheet).map(|(_, row)| row)
+        } else {
+            None
+        };
+        let original = original.clone();
         let mut edited = original.clone();
+        let mut open_switch = false;
+        let mut add_root = false;
+        let mut part_field_edit: Option<(thinoda_core::data_table::RowId, &'static str, String)> =
+            None;
+        let mut part_cmd: Option<(thinoda_core::data_table::RowId, u8)> = None;
+        let mut err: Option<String> = None;
         let open = ui
-            .add_enabled(!locked, egui::Button::new(t("Edit data…")))
-            .clicked()
-            && widgets::touch_activation_allowed(ui.ctx());
+            .horizontal(|ui| {
+                let edit_clicked = ui
+                    .add_enabled(!locked, egui::Button::new(t("Edit data…")))
+                    .clicked()
+                    && widgets::touch_activation_allowed(ui.ctx());
+                if is_diagram
+                    && ui
+                        .add_enabled(!locked, egui::Button::new(t("Change layout…")))
+                        .clicked()
+                    && widgets::touch_activation_allowed(ui.ctx())
+                {
+                    open_switch = true;
+                }
+                edit_clicked
+            })
+            .inner;
         if locked {
             widgets::caption(ui, t("Locked"));
         }
         ui.add_enabled_ui(!locked, |ui| smart_object_properties(ui, &mut edited));
-        if edited != *original {
+        if is_diagram && !locked {
+            ui.separator();
+            if let Some(row_id) = active_part_row {
+                ui.strong(t("Selected item"));
+                let table_opt =
+                    sheet
+                        .data_tables
+                        .get(&original.table)
+                        .and_then(|record| match record {
+                            thinoda_core::data_table::DataTableRecord::Typed(t) => Some(t),
+                            thinoda_core::data_table::DataTableRecord::Opaque(_) => None,
+                        });
+                let read_role = |role: &str| -> String {
+                    let Some(table) = table_opt else {
+                        return String::new();
+                    };
+                    let Some(col_id) = original
+                        .bindings
+                        .get(role)
+                        .and_then(|cols| cols.first().copied())
+                    else {
+                        return String::new();
+                    };
+                    let Some(c_idx) = table.columns.iter().position(|c| c.id == col_id) else {
+                        return String::new();
+                    };
+                    let Some(row) = table.rows.iter().find(|r| r.id == row_id) else {
+                        return String::new();
+                    };
+                    match &row.cells[c_idx] {
+                        thinoda_core::data_table::Cell::Text(s) => s.clone(),
+                        _ => String::new(),
+                    }
+                };
+                for (role, label) in [
+                    (thinoda_core::smart_diagram::TITLE_ROLE, "Title"),
+                    (thinoda_core::smart_diagram::DESCRIPTION_ROLE, "Description"),
+                    (thinoda_core::smart_diagram::BADGE_ROLE, "Badge"),
+                ] {
+                    let cur = read_role(role);
+                    let mut val = cur.clone();
+                    let resp = widgets::property_field(ui, t(label), |ui| {
+                        ui.add(egui::TextEdit::singleline(&mut val).char_limit(256))
+                    });
+                    if resp.changed() && val != cur {
+                        part_field_edit = Some((row_id, role, val));
+                    }
+                }
+                ui.horizontal_wrapped(|ui| {
+                    if ui.small_button(t("+ After")).clicked() {
+                        part_cmd = Some((row_id, 1));
+                    }
+                    if ui.small_button(t("+ Child")).clicked() {
+                        part_cmd = Some((row_id, 2));
+                    }
+                    if ui.small_button(t("Promote")).clicked() {
+                        part_cmd = Some((row_id, 3));
+                    }
+                    if ui.small_button(t("Demote")).clicked() {
+                        part_cmd = Some((row_id, 4));
+                    }
+                    if ui.small_button(t("Delete")).clicked() {
+                        part_cmd = Some((row_id, 5));
+                    }
+                });
+            } else if ui.button(t("Add item")).clicked() {
+                add_root = true;
+            }
+        }
+        if let Some((row_id, role, val)) = part_field_edit {
+            let cell = if val.is_empty() {
+                thinoda_core::data_table::Cell::Empty
+            } else {
+                thinoda_core::data_table::Cell::Text(val)
+            };
+            if let Err(error) =
+                doc.view
+                    .smart_diagram_set_part_field(&mut doc.doc, id, row_id, role, cell)
+            {
+                err = Some(error.to_string());
+            }
+        }
+        if let Some((row_id, cmd)) = part_cmd {
+            let new_title = t("New item").to_owned();
+            let res = match cmd {
+                1 => doc
+                    .view
+                    .smart_diagram_add_part(
+                        &mut doc.doc,
+                        id,
+                        Some(row_id),
+                        thinoda_core::smart_diagram::AddNodePosition::After,
+                        &new_title,
+                    )
+                    .map(|_| ()),
+                2 => doc
+                    .view
+                    .smart_diagram_add_part(
+                        &mut doc.doc,
+                        id,
+                        Some(row_id),
+                        thinoda_core::smart_diagram::AddNodePosition::Child,
+                        &new_title,
+                    )
+                    .map(|_| ()),
+                3 => doc
+                    .view
+                    .smart_diagram_promote_part(&mut doc.doc, id, row_id)
+                    .map(|_| ()),
+                4 => doc
+                    .view
+                    .smart_diagram_demote_part(&mut doc.doc, id, row_id)
+                    .map(|_| ()),
+                5 => doc.view.smart_diagram_delete_part(&mut doc.doc, id, row_id),
+                _ => Ok(()),
+            };
+            if let Err(error) = res {
+                err = Some(error.to_string());
+            }
+        }
+        if edited != original {
             let result = doc.commit_canvas_drafts().and_then(|()| {
                 doc.doc
                     .update_canvas_object("Board properties", id, |object| {
@@ -3804,9 +3977,27 @@ impl ThinodaApp {
                     .map_err(|error| error.to_string())
             });
             if let Err(error) = result {
-                self.toasts.error(error);
-                return;
+                err = Some(error);
             }
+        }
+        if add_root {
+            let new_title = t("New item").to_owned();
+            if let Err(error) = doc.view.smart_diagram_add_part(
+                &mut doc.doc,
+                id,
+                None,
+                thinoda_core::smart_diagram::AddNodePosition::After,
+                &new_title,
+            ) {
+                err = Some(error.to_string());
+            }
+        }
+        if let Some(error) = err {
+            self.toasts.error(error);
+            return;
+        }
+        if open_switch {
+            crate::board_smart_gallery::open_switch_layout(ui.ctx(), doc, id, &current_def_id);
         }
         if open {
             self.exec(ui.ctx(), Cmd::EditSmartData);
@@ -5331,11 +5522,90 @@ fn smart_object_properties(ui: &mut Ui, smart: &mut thinoda_core::smart_object::
 
     ui.separator();
     let is_timeline = definition.mark == thinoda_core::smart_view::SmartMarkFamily::Timeline;
+    let is_diagram = definition.mark == thinoda_core::smart_view::SmartMarkFamily::Diagram;
     ui.strong(t(if is_timeline {
         "Timeline"
+    } else if is_diagram {
+        "SmartArt diagram"
     } else {
         "Smart chart"
     }));
+    if is_diagram {
+        for (key, label, default) in [
+            ("title", "Show title", false),
+            ("subtitle", "Show subtitle", false),
+            ("hoverValues", "Show hover values", true),
+        ] {
+            let mut enabled = smart.elements.get(key).copied().unwrap_or(default);
+            if ui.checkbox(&mut enabled, t(label)).changed() {
+                smart.elements.insert(key.into(), enabled);
+            }
+        }
+        for (key, label, default) in [
+            ("titleText", "Chart title", definition.title.as_str()),
+            ("subtitleText", "Chart subtitle", ""),
+        ] {
+            let mut value = smart
+                .options
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(default)
+                .to_owned();
+            let response = widgets::property_field(ui, t(label), |ui| {
+                ui.add(egui::TextEdit::singleline(&mut value).char_limit(256))
+            });
+            if response.changed() {
+                smart
+                    .options
+                    .insert(key.into(), serde_json::Value::String(value));
+            }
+        }
+        let mut reverse = smart
+            .options
+            .get("reverse")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        if ui.checkbox(&mut reverse, t("Reverse direction")).changed() {
+            smart
+                .options
+                .insert("reverse".into(), serde_json::Value::Bool(reverse));
+        }
+        let default_mode = definition
+            .diagram
+            .as_ref()
+            .map_or("by-node", |s| s.color_mode.as_str());
+        let current_mode = smart
+            .options
+            .get("colorMode")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(default_mode);
+        let mut selected_mode = current_mode.to_owned();
+        let modes = [
+            ("by-node", "By item"),
+            ("by-level", "By level"),
+            ("by-branch", "By branch"),
+            ("monochrome", "Monochrome"),
+        ];
+        widgets::property_field(ui, t("Color mode"), |ui| {
+            egui::ComboBox::from_id_salt(("smart_diagram_color_mode", smart.table))
+                .selected_text(t(modes
+                    .iter()
+                    .find(|(v, _)| *v == selected_mode)
+                    .map_or(modes[0].1, |(_, l)| *l)))
+                .show_ui(ui, |ui| {
+                    for (value, label) in modes {
+                        ui.selectable_value(&mut selected_mode, value.into(), t(label));
+                    }
+                })
+                .response
+        });
+        if selected_mode != current_mode {
+            smart
+                .options
+                .insert("colorMode".into(), serde_json::Value::String(selected_mode));
+        }
+        return;
+    }
     let mut elements = vec![
         ("title", "Show title"),
         ("subtitle", "Show subtitle"),
