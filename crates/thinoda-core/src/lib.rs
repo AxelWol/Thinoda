@@ -52,6 +52,7 @@ pub mod schedule;
 pub mod search;
 pub mod semantic;
 pub mod shape_style;
+pub mod smart_diagram;
 pub mod smart_object;
 pub mod smart_view;
 pub mod stencil;

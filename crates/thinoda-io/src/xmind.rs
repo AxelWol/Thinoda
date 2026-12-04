@@ -64,6 +64,7 @@ const DRAWIO_ZONE_IDS_SNAPSHOT_VERSION: &str = "THINODA-XMIND-DRAWIO-ZONE-IDS-1"
 const DRAWIO_TOPIC_IDS_SNAPSHOT_VERSION: &str = "THINODA-XMIND-DRAWIO-TOPIC-IDS-1";
 const DRAWIO_GROUP_IDS_SNAPSHOT_VERSION: &str = "THINODA-XMIND-DRAWIO-GROUP-IDS-1";
 const SMART_OBJECT_SNAPSHOT_VERSION: &str = "THINODA-XMIND-SMART-1";
+const SMART_DIAGRAM_SNAPSHOT_VERSION: &str = "THINODA-XMIND-SMART-2";
 
 #[derive(Default)]
 struct PackageResources {
@@ -1482,7 +1483,12 @@ fn content_digest(content: &Value) -> Result<String, IoError> {
 }
 
 fn private_snapshot(book: &Workbook) -> Result<String, IoError> {
-    if book.has_smart_objects() || book.has_data_tables() {
+    if book.has_v2_smart_views() {
+        Ok(serde_json::to_string(&(
+            SMART_DIAGRAM_SNAPSHOT_VERSION,
+            book,
+        ))?)
+    } else if book.has_smart_objects() || book.has_data_tables() {
         Ok(serde_json::to_string(&(
             SMART_OBJECT_SNAPSHOT_VERSION,
             book,
@@ -1917,15 +1923,22 @@ fn read_private_snapshot(source: &str) -> Result<Workbook, IoError> {
             && version != DRAWIO_TOPIC_IDS_SNAPSHOT_VERSION
             && version != DRAWIO_GROUP_IDS_SNAPSHOT_VERSION
             && version != SMART_OBJECT_SNAPSHOT_VERSION
+            && version != SMART_DIAGRAM_SNAPSHOT_VERSION
         {
             return Err(IoError::NewerVersion(version));
         }
-        let smart_envelope = version == SMART_OBJECT_SNAPSHOT_VERSION;
+        let smart_diagram_envelope = version == SMART_DIAGRAM_SNAPSHOT_VERSION;
+        let smart_envelope = version == SMART_OBJECT_SNAPSHOT_VERSION || smart_diagram_envelope;
         let (_, mut workbook): (String, Workbook) = serde_json::from_str(source)?;
         if smart_envelope {
             if !workbook.has_smart_objects() && !workbook.has_data_tables() {
                 return Err(IoError::Invalid(
                     "Smart Object private XMind snapshot does not contain Smart Object data".into(),
+                ));
+            }
+            if !smart_diagram_envelope && workbook.has_v2_smart_views() {
+                return Err(IoError::NewerVersion(
+                    "SmartArt diagrams require a v2 Smart Object private XMind snapshot".into(),
                 ));
             }
             workbook

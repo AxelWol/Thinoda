@@ -1004,6 +1004,7 @@ impl Sheet {
         &self,
         object_id: crate::board::CanvasObjectId,
     ) -> Result<crate::smart_object::SmartObjectRevision, String> {
+        use sha2::Digest;
         let object = self
             .canvas
             .object(object_id)
@@ -1012,16 +1013,278 @@ impl Sheet {
             .smart
             .as_ref()
             .ok_or_else(|| format!("canvas object {object_id} is not a Smart Object"))?;
-        let data_table_revision = match self.data_tables.get(&smart.table) {
-            Some(crate::data_table::DataTableRecord::Typed(table)) => Some(table.revision),
-            Some(crate::data_table::DataTableRecord::Opaque(_)) | None => None,
+        let (data_table_revision, data_table_hash) = match self.data_tables.get(&smart.table) {
+            Some(record @ crate::data_table::DataTableRecord::Typed(table)) => {
+                let bytes = serde_json::to_vec(record)
+                    .map_err(|error| format!("invalid data table: {error}"))?;
+                let hash = format!("{:x}", sha2::Sha256::digest(&bytes));
+                (Some(table.revision), hash)
+            }
+            Some(record @ crate::data_table::DataTableRecord::Opaque(_)) => {
+                let bytes = serde_json::to_vec(record)
+                    .map_err(|error| format!("invalid data table: {error}"))?;
+                let hash = format!("{:x}", sha2::Sha256::digest(&bytes));
+                (None, hash)
+            }
+            None => (None, String::new()),
         };
         Ok(crate::smart_object::SmartObjectRevision {
             object_edit_revision: smart.edit_revision,
             data_table_revision,
+            data_table_hash,
             definition_hash: smart.view.definition_hash.clone(),
             options_hash: smart.options_hash()?,
         })
+    }
+
+    /// Atomically edits a SmartArt diagram's `SmartObjectRef` and its backing `DataTable`
+    /// with combined `canvas + data_tables` validation and full rollback on failure.
+    pub fn edit_smart_diagram<T>(
+        &mut self,
+        object_id: crate::board::CanvasObjectId,
+        edit: impl FnOnce(
+            &mut crate::smart_object::SmartObjectRef,
+            &mut crate::data_table::DataTable,
+            &mut dyn FnMut() -> crate::data_table::ColumnId,
+            &mut dyn FnMut() -> crate::data_table::RowId,
+        ) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut candidate = self.clone();
+        let mut next_col = candidate.next_data_column_id();
+        let mut next_row = candidate.next_data_row_id();
+        let mut alloc_col = || {
+            let id = crate::data_table::ColumnId(next_col);
+            next_col = next_col.saturating_add(1);
+            id
+        };
+        let mut alloc_row = || {
+            let id = crate::data_table::RowId(next_row);
+            next_row = next_row.saturating_add(1);
+            id
+        };
+        let table_id = candidate
+            .canvas
+            .object(object_id)
+            .and_then(|obj| obj.smart.as_ref())
+            .map(|smart| smart.table)
+            .ok_or_else(|| format!("canvas object {object_id} is not a Smart Object"))?;
+        let mut smart_copy = candidate
+            .canvas
+            .object(object_id)
+            .and_then(|obj| obj.smart.clone())
+            .ok_or_else(|| format!("canvas object {object_id} is not a Smart Object"))?;
+        let before_smart = smart_copy.clone();
+        let (result, changed_table) = {
+            let record = candidate
+                .data_tables
+                .get_mut(&table_id)
+                .ok_or_else(|| format!("data table {table_id} not found"))?;
+            let crate::data_table::DataTableRecord::Typed(table) = record else {
+                return Err(format!(
+                    "data table {table_id} uses an unsupported schema and is read-only"
+                ));
+            };
+            let before_table = table.clone();
+            let result = edit(&mut smart_copy, table, &mut alloc_col, &mut alloc_row)?;
+            let changed_table = *table != before_table;
+            if changed_table && table.revision == before_table.revision {
+                table.revision = before_table
+                    .revision
+                    .checked_add(1)
+                    .ok_or("data table revision is exhausted")?;
+            }
+            if table.revision < before_table.revision {
+                return Err("data table revision cannot decrease".into());
+            }
+            (result, changed_table)
+        };
+        if smart_copy != before_smart {
+            smart_copy.edit_revision = before_smart
+                .edit_revision
+                .checked_add(1)
+                .ok_or("smart object edit revision is exhausted")?;
+        }
+        smart_copy.validate()?;
+        if let Some(obj) = candidate.canvas.object_mut(object_id) {
+            obj.smart = Some(smart_copy);
+        }
+        if changed_table || candidate.canvas.object(object_id).is_some() {
+            candidate.validate_data_tables()?;
+        }
+        candidate.next_id = candidate.next_id.max(next_col).max(next_row);
+        *self = candidate;
+        Ok(result)
+    }
+
+    /// Switches a Diagram Smart Object to another Diagram definition, preserving its
+    /// `DataTable` and compatible options, embedding the new definition closure, and
+    /// reclaiming the old embedded definition if no other entity references it.
+    pub fn switch_smart_object_view(
+        &mut self,
+        object_id: crate::board::CanvasObjectId,
+        target: &crate::smart_view::SmartViewDefinition,
+    ) -> Result<(), String> {
+        target.validate()?;
+        if target.mark != crate::smart_view::SmartMarkFamily::Diagram {
+            return Err(
+                "in-place layout switch is only supported between SmartArt diagrams".into(),
+            );
+        }
+        let mut candidate = self.clone();
+        let (old_ref, old_view) = {
+            let obj = candidate
+                .canvas
+                .object(object_id)
+                .ok_or_else(|| format!("canvas object {object_id} not found"))?;
+            let smart = obj
+                .smart
+                .as_ref()
+                .ok_or_else(|| format!("canvas object {object_id} is not a Smart Object"))?;
+            let current_def = crate::smart_view::resolve_smart_view_definition(
+                &smart.view,
+                &candidate.resources,
+            )?
+            .ok_or("current Smart Object view definition is unavailable")?;
+            if current_def.mark != crate::smart_view::SmartMarkFamily::Diagram {
+                return Err(
+                    "in-place layout switch is only supported between SmartArt diagrams".into(),
+                );
+            }
+            (smart.view.package_resource.clone(), smart.view.clone())
+        };
+        if old_view.package == target.package
+            && old_view.definition == target.id
+            && old_view
+                .definition_hash
+                .eq_ignore_ascii_case(&target.content_hash())
+        {
+            return Ok(());
+        }
+
+        let bytes = serde_json::to_vec(target).map_err(|error| error.to_string())?;
+        let resource =
+            crate::resources::Resource::new("smart-view.json", "application/json", bytes)?;
+        let new_resource_ref = format!("{}{}", crate::resources::RESOURCE_PREFIX, resource.id());
+
+        // Reclaim the old definition before inserting if we're near the resource cap and nothing else uses it.
+        if let Some(old) = old_ref.as_deref()
+            && old != new_resource_ref
+            && !candidate.is_resource_referenced_excluding(old, Some(object_id))
+            && let Some(old_id) = old.strip_prefix(crate::resources::RESOURCE_PREFIX)
+        {
+            candidate.resources.entries.remove(old_id);
+        }
+        let inserted_ref = candidate.resources.insert(resource)?;
+
+        let obj = candidate
+            .canvas
+            .object_mut(object_id)
+            .ok_or_else(|| format!("canvas object {object_id} not found"))?;
+        let smart = obj
+            .smart
+            .as_mut()
+            .ok_or_else(|| format!("canvas object {object_id} is not a Smart Object"))?;
+        smart.view = crate::smart_object::SmartViewRef {
+            package: target.package.clone(),
+            definition: target.id.clone(),
+            definition_hash: target.content_hash(),
+            package_resource: Some(inserted_ref),
+        };
+        // Strip any non-diagram options so layout switch never creates an invalid-options placeholder.
+        for incompatible in [
+            "stacking",
+            "emptyCells",
+            "dataLabels",
+            "markers",
+            "valueMin",
+            "valueMax",
+            "tickCount",
+            "layout",
+            "timeScale",
+            "labels",
+            "todayMarker",
+            "tickUnit",
+        ] {
+            smart.options.remove(incompatible);
+        }
+        smart.series_orientation = crate::smart_object::SeriesOrientation::Columns;
+        smart.edit_revision = smart
+            .edit_revision
+            .checked_add(1)
+            .ok_or("smart object edit revision is exhausted")?;
+        smart.validate()?;
+        candidate.validate_data_tables()?;
+        *self = candidate;
+        Ok(())
+    }
+
+    fn is_resource_referenced_excluding(
+        &self,
+        reference: &str,
+        exclude_smart_object: Option<crate::board::CanvasObjectId>,
+    ) -> bool {
+        for topic in self.topics.values() {
+            if topic.image.as_deref() == Some(reference)
+                || topic
+                    .attachment
+                    .as_ref()
+                    .is_some_and(|a| a.resource == reference)
+            {
+                return true;
+            }
+        }
+        for object in &self.canvas.objects {
+            if object
+                .stencil
+                .as_ref()
+                .and_then(|s| s.package_resource.as_deref())
+                == Some(reference)
+            {
+                return true;
+            }
+            if Some(object.id) != exclude_smart_object
+                && object
+                    .smart
+                    .as_ref()
+                    .and_then(|s| s.view.package_resource.as_deref())
+                    == Some(reference)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn next_data_column_id(&self) -> u64 {
+        self.next_id.max(
+            self.data_tables
+                .values()
+                .flat_map(|record| match record {
+                    crate::data_table::DataTableRecord::Typed(table) => {
+                        table.columns.iter().map(|c| c.id.0).collect::<Vec<_>>()
+                    }
+                    crate::data_table::DataTableRecord::Opaque(_) => Vec::new(),
+                })
+                .max()
+                .unwrap_or(0)
+                .saturating_add(1),
+        )
+    }
+
+    fn next_data_row_id(&self) -> u64 {
+        self.next_id.max(
+            self.data_tables
+                .values()
+                .flat_map(|record| match record {
+                    crate::data_table::DataTableRecord::Typed(table) => {
+                        table.rows.iter().map(|r| r.id.0).collect::<Vec<_>>()
+                    }
+                    crate::data_table::DataTableRecord::Opaque(_) => Vec::new(),
+                })
+                .max()
+                .unwrap_or(0)
+                .saturating_add(1),
+        )
     }
 
     /// Whether the sheet needs draw.io segment-route-aware persistence.
@@ -1063,6 +1326,14 @@ impl Sheet {
             .objects
             .iter()
             .any(|object| object.smart.is_some())
+    }
+
+    pub fn has_v2_smart_views(&self) -> bool {
+        self.canvas.objects.iter().any(|object| {
+            object.smart.as_ref().is_some_and(|smart| {
+                crate::smart_view::is_v2_smart_view(&smart.view, &self.resources)
+            })
+        })
     }
 
     pub fn has_drawio_passthrough(&self) -> bool {
@@ -3140,6 +3411,10 @@ impl Workbook {
 
     pub fn has_smart_objects(&self) -> bool {
         self.sheets.iter().any(Sheet::has_smart_objects)
+    }
+
+    pub fn has_v2_smart_views(&self) -> bool {
+        self.sheets.iter().any(Sheet::has_v2_smart_views)
     }
 
     pub fn has_drawio_passthrough(&self) -> bool {

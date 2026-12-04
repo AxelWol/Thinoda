@@ -1708,6 +1708,7 @@ pub(super) fn smart_scene(
         palette: Theme::for_settings(&sheet.theme).palette,
         locale: table.locale_hint.clone().unwrap_or_else(|| "en".into()),
         as_of,
+        background: None,
     };
     Some(interpret_smart_view(
         table,

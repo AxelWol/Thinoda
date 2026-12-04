@@ -2249,6 +2249,7 @@ mod tests {
             base_revision: SmartObjectRevision {
                 object_edit_revision: 0,
                 data_table_revision: Some(0),
+                data_table_hash: String::new(),
                 definition_hash: String::new(),
                 options_hash: String::new(),
             },

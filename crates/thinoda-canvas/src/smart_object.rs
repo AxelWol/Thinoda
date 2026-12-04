@@ -130,6 +130,11 @@ pub(crate) fn paint(
         palette: theme.palette.clone(),
         locale,
         as_of,
+        background: Some(if options.dark {
+            Color::rgb(30, 32, 38)
+        } else {
+            Color::rgb(255, 255, 255)
+        }),
     };
     let cache_id = egui::Id::unique(("smart-object-render-cache", object.id.0));
     let key = render_key(
@@ -350,8 +355,8 @@ pub(crate) fn paint(
         let bounds = object_screen_rect(object, run.bounds, xf);
         let size = match run.role {
             SmartTextRole::Title => 16.0,
-            SmartTextRole::Subtitle => 12.0,
-            SmartTextRole::Legend | SmartTextRole::DataLabel => 10.0,
+            SmartTextRole::Subtitle | SmartTextRole::NodeTitle => 12.0,
+            SmartTextRole::Legend | SmartTextRole::DataLabel | SmartTextRole::NodeBody => 10.0,
             SmartTextRole::Category => 11.0,
         };
         let text = if run.text.is_empty() {

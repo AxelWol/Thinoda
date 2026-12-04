@@ -2917,7 +2917,7 @@ impl<'a> PageImport<'a> {
                 return Err(invalid("draw.io Smart Object extension exceeds size limit"));
             }
             let extension: SmartObjectExtension = serde_json::from_str(json)?;
-            if extension.version != 1
+            if !matches!(extension.version, 1 | 2)
                 || extension.projection_cells.len() > thinoda_core::smart_view::MAX_EMITTED_MARKS
                 || extension.projection_cells.iter().collect::<HashSet<_>>().len()
                     != extension.projection_cells.len()
@@ -2996,6 +2996,14 @@ impl<'a> PageImport<'a> {
                 || definition.id != extension.smart.view.definition
             {
                 return Err(invalid("Smart Object view definition hash does not match"));
+            }
+            if extension.version < 2
+                && (definition.dsl_version >= 2
+                    || definition.mark == thinoda_core::smart_view::SmartMarkFamily::Diagram)
+            {
+                return Err(invalid(
+                    "SmartArt diagrams require draw.io Smart Object extension version 2",
+                ));
             }
 
             let mut cells = Vec::with_capacity(extension.projection_cells.len());
@@ -5917,7 +5925,8 @@ fn import_page(
         .and_then(|value| value.parse::<usize>().ok())
         .filter(|count| *count <= thinoda_core::smart_object::MAX_SMART_OBJECTS_PER_SHEET);
     if extension_marker.is_some()
-        && (extension_marker != Some("1") || declared_smart_objects != Some(restored_smart_objects))
+        && (!matches!(extension_marker, Some("1" | "2"))
+            || declared_smart_objects != Some(restored_smart_objects))
     {
         import.warn(ImportWarning::DrawioSmartObjectStale);
     }
@@ -6369,6 +6378,7 @@ fn smart_scene_projection(
         palette: thinoda_core::theme::Theme::for_settings(&sheet.theme).palette,
         locale: table.locale_hint.clone().unwrap_or_else(|| "en".into()),
         as_of: None,
+        background: None,
     };
     let scene = interpret_smart_view(
         table,
@@ -6636,8 +6646,15 @@ fn make_smart_export_projection(
     }
     let projection_cells = cells.iter().map(|cell| cell.id.clone()).collect::<Vec<_>>();
     let fingerprint = fingerprint_projection_cells(&cells)?;
+    let extension_version = if definition.dsl_version >= 2
+        || definition.mark == thinoda_core::smart_view::SmartMarkFamily::Diagram
+    {
+        2
+    } else {
+        1
+    };
     let extension = SmartObjectExtension {
-        version: 1,
+        version: extension_version,
         smart: smart.clone(),
         table,
         resources,
@@ -9338,8 +9355,9 @@ fn export_sheets<'a>(
             .map(|(name, value)| format!(" {name}=\"{}\"", esc(value)))
             .collect();
         if smart_object_count > 0 {
+            let smart_ext_ver = if sheet.has_v2_smart_views() { "2" } else { "1" };
             model_attributes.push_str(&format!(
-                " {SMART_EXTENSION_VERSION_ATTRIBUTE}=\"1\" {SMART_EXTENSION_COUNT_ATTRIBUTE}=\"{smart_object_count}\""
+                " {SMART_EXTENSION_VERSION_ATTRIBUTE}=\"{smart_ext_ver}\" {SMART_EXTENSION_COUNT_ATTRIBUTE}=\"{smart_object_count}\""
             ));
         }
         let (grid, thinoda_grid) = match sheet.board.grid {
