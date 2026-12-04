@@ -908,23 +908,44 @@ impl Drawing {
             );
             return Ok(());
         };
+        let rotate_pt = |p: [f64; 2]| -> Vec2 {
+            let v = Vec2::new(p[0] as f32, p[1] as f32);
+            if object.rotation.abs() > 1e-4 {
+                thinoda_core::board::rotate_around(v, object.rect.center(), object.rotation)
+            } else {
+                v
+            }
+        };
         for mark in &scene.marks {
             match mark {
                 thinoda_core::smart_view::SmartMark::Rect { bounds, fill, .. } => {
-                    let id = self.id();
-                    self.shape(
-                        id,
-                        "Smart Object mark",
-                        Rect::from_min_size(
-                            Vec2::new(bounds.x as f32, bounds.y as f32),
-                            Vec2::new(bounds.width.max(0.0) as f32, bounds.height.max(0.0) as f32),
-                        ),
-                        "rect",
-                        Some(*fill),
-                        Color::TRANSPARENT,
-                        0.0,
-                        false,
-                    );
+                    if object.rotation.abs() > 1e-4 {
+                        let pts = vec![
+                            rotate_pt([bounds.x, bounds.y]),
+                            rotate_pt([bounds.x + bounds.width, bounds.y]),
+                            rotate_pt([bounds.x + bounds.width, bounds.y + bounds.height]),
+                            rotate_pt([bounds.x, bounds.y + bounds.height]),
+                        ];
+                        self.poly("Smart Object mark", &pts, true, Some(*fill), None, None)?;
+                    } else {
+                        let id = self.id();
+                        self.shape(
+                            id,
+                            "Smart Object mark",
+                            Rect::from_min_size(
+                                Vec2::new(bounds.x as f32, bounds.y as f32),
+                                Vec2::new(
+                                    bounds.width.max(0.0) as f32,
+                                    bounds.height.max(0.0) as f32,
+                                ),
+                            ),
+                            "rect",
+                            Some(*fill),
+                            Color::TRANSPARENT,
+                            0.0,
+                            false,
+                        );
+                    }
                 }
                 thinoda_core::smart_view::SmartMark::Path {
                     points,
@@ -935,7 +956,7 @@ impl Drawing {
                 } => {
                     let points = points
                         .iter()
-                        .map(|point| Vec2::new(point[0] as f32, point[1] as f32))
+                        .map(|point| rotate_pt(*point))
                         .collect::<Vec<_>>();
                     self.poly(
                         "Smart Object path",
@@ -962,22 +983,22 @@ impl Drawing {
                     for step in 0..=steps {
                         let angle = start_radians
                             + (end_radians - start_radians) * step as f64 / steps as f64;
-                        points.push(Vec2::new(
-                            (center[0] + angle.cos() * outer_radius) as f32,
-                            (center[1] + angle.sin() * outer_radius) as f32,
-                        ));
+                        points.push(rotate_pt([
+                            center[0] + angle.cos() * outer_radius,
+                            center[1] + angle.sin() * outer_radius,
+                        ]));
                     }
                     if *inner_radius > 0.0 {
                         for step in (0..=steps).rev() {
                             let angle = start_radians
                                 + (end_radians - start_radians) * step as f64 / steps as f64;
-                            points.push(Vec2::new(
-                                (center[0] + angle.cos() * inner_radius) as f32,
-                                (center[1] + angle.sin() * inner_radius) as f32,
-                            ));
+                            points.push(rotate_pt([
+                                center[0] + angle.cos() * inner_radius,
+                                center[1] + angle.sin() * inner_radius,
+                            ]));
                         }
                     } else {
-                        points.push(Vec2::new(center[0] as f32, center[1] as f32));
+                        points.push(rotate_pt(*center));
                     }
                     self.poly("Smart Object arc", &points, true, Some(*fill), None, None)?;
                 }
@@ -992,10 +1013,7 @@ impl Drawing {
                     self.shape(
                         id,
                         "Smart Object point",
-                        Rect::from_center_size(
-                            Vec2::new(center[0] as f32, center[1] as f32),
-                            Vec2::new(diameter, diameter),
-                        ),
+                        Rect::from_center_size(rotate_pt(*center), Vec2::new(diameter, diameter)),
                         "ellipse",
                         Some(*fill),
                         Color::TRANSPARENT,
@@ -1010,8 +1028,8 @@ impl Drawing {
                     horizontal,
                     ..
                 } => {
-                    let start = Vec2::new(start[0] as f32, start[1] as f32);
-                    let end = Vec2::new(end[0] as f32, end[1] as f32);
+                    let start = rotate_pt(*start);
+                    let end = rotate_pt(*end);
                     self.path(
                         "Smart Object axis",
                         &[start, end],
@@ -1043,11 +1061,15 @@ impl Drawing {
                 }
                 thinoda_core::smart_view::SmartMark::Legend { bounds, color, .. } => {
                     let id = self.id();
+                    let c = rotate_pt([
+                        bounds.x + bounds.width * 0.5,
+                        bounds.y + bounds.height * 0.5,
+                    ]);
                     self.shape(
                         id,
                         "Smart Object legend",
-                        Rect::from_min_size(
-                            Vec2::new(bounds.x as f32, bounds.y as f32),
+                        Rect::from_center_size(
+                            c,
                             Vec2::new(bounds.width.max(0.0) as f32, bounds.height.max(0.0) as f32),
                         ),
                         "rect",
@@ -1060,9 +1082,13 @@ impl Drawing {
             }
         }
         for run in &scene.text_runs {
+            let center = rotate_pt([
+                run.bounds.x + run.bounds.width * 0.5,
+                run.bounds.y + run.bounds.height * 0.5,
+            ]);
             self.label(
-                Rect::from_min_size(
-                    Vec2::new(run.bounds.x as f32, run.bounds.y as f32),
+                Rect::from_center_size(
+                    center,
                     Vec2::new(
                         run.bounds.width.max(0.0) as f32,
                         run.bounds.height.max(0.0) as f32,
@@ -1070,7 +1096,7 @@ impl Drawing {
                 ),
                 &run.text,
                 11.0,
-                Color::rgb(34, 34, 34),
+                run.color.unwrap_or(Color::rgb(34, 34, 34)),
             );
         }
         if scene.placeholder {

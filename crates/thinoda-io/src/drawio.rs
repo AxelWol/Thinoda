@@ -6412,17 +6412,52 @@ fn smart_scene_projection(
             Vec2::new(bounds.width as f32, bounds.height as f32),
         )
     };
-    let color = |color: thinoda_core::Color| color.to_hex();
+    let encode_polygon_stencil = |points: &[[f64; 2]],
+                                  min_x: f64,
+                                  min_y: f64,
+                                  w: f64,
+                                  h: f64,
+                                  closed: bool,
+                                  filled: bool|
+     -> String {
+        let mut xml = format!(
+            "<shape h=\"{:.2}\" w=\"{:.2}\" aspect=\"variable\" strokewidth=\"inherit\"><foreground><path>",
+            h.max(1.0),
+            w.max(1.0)
+        );
+        if let Some(first) = points.first() {
+            xml.push_str(&format!(
+                "<move x=\"{:.2}\" y=\"{:.2}\"/>",
+                first[0] - min_x,
+                first[1] - min_y
+            ));
+            for p in &points[1..] {
+                xml.push_str(&format!(
+                    "<line x=\"{:.2}\" y=\"{:.2}\"/>",
+                    p[0] - min_x,
+                    p[1] - min_y
+                ));
+            }
+            if closed {
+                xml.push_str("<close/>");
+            }
+        }
+        xml.push_str("</path>");
+        xml.push_str(if filled { "<fillstroke/>" } else { "<stroke/>" });
+        xml.push_str("</foreground></shape>");
+        let compressed = miniz_oxide::deflate::compress_to_vec(xml.as_bytes(), 6);
+        use base64::Engine;
+        let b64 = base64::engine::general_purpose::STANDARD.encode(compressed);
+        format!("stencil({b64})")
+    };
     for mark in &scene.marks {
         match mark {
-            SmartMark::Rect { bounds, fill, .. } => push(
-                String::new(),
-                format!(
-                    "shape=rectangle;html=0;fillColor={};strokeColor=none;strokeWidth=0;",
-                    color(*fill)
-                ),
-                rect(*bounds),
-            )?,
+            SmartMark::Rect { bounds, fill, .. } => {
+                let mut style = String::from("shape=rectangle;html=0;");
+                color_keys(&mut style, "fillColor", "fillOpacity", Some(*fill));
+                style.push_str("strokeColor=none;strokeWidth=0;");
+                push(String::new(), style, rect(*bounds))?;
+            }
             SmartMark::Path {
                 points,
                 closed,
@@ -6451,63 +6486,112 @@ fn smart_scene_projection(
                 {
                     continue;
                 }
-                let mut style = format!(
-                    "shape={};html=0;fillColor={};strokeColor={};strokeWidth=1;",
-                    if *closed { "hexagon" } else { "line" },
-                    fill.map_or_else(|| "none".into(), color),
-                    color(*stroke),
+                let w = (max_x - min_x).max(1.0);
+                let h = (max_y - min_y).max(1.0);
+                let shape_token = encode_polygon_stencil(
+                    points,
+                    min_x,
+                    min_y,
+                    w,
+                    h,
+                    *closed,
+                    *closed && fill.is_some(),
                 );
-                style.push_str("rounded=0;");
+                let mut style = format!("shape={shape_token};html=0;");
+                match fill {
+                    Some(f) => color_keys(&mut style, "fillColor", "fillOpacity", Some(*f)),
+                    None => style.push_str("fillColor=none;"),
+                }
+                color_keys(&mut style, "strokeColor", "strokeOpacity", Some(*stroke));
+                style.push_str("strokeWidth=1;rounded=0;");
                 push(
                     String::new(),
                     style,
                     Rect::from_min_size(
                         Vec2::new(min_x as f32, min_y as f32),
-                        Vec2::new(
-                            (max_x - min_x).max(1.0) as f32,
-                            (max_y - min_y).max(1.0) as f32,
-                        ),
+                        Vec2::new(w as f32, h as f32),
                     ),
                 )?;
             }
             SmartMark::Arc {
                 center,
+                inner_radius,
                 outer_radius,
+                start_radians,
+                end_radians,
                 fill,
                 ..
-            } => push(
-                String::new(),
-                format!(
-                    "shape=ellipse;html=0;fillColor={};strokeColor=none;strokeWidth=0;",
-                    color(*fill)
-                ),
-                Rect::from_center_size(
-                    Vec2::new(center[0] as f32, center[1] as f32),
-                    Vec2::new(
-                        (*outer_radius as f32 * 2.0).max(1.0),
-                        (*outer_radius as f32 * 2.0).max(1.0),
+            } => {
+                let steps = (((end_radians - start_radians).abs() * outer_radius / 5.0).ceil()
+                    as usize)
+                    .clamp(2, 64);
+                let mut points = Vec::with_capacity((steps + 1) * 2);
+                for step in 0..=steps {
+                    let a =
+                        start_radians + (end_radians - start_radians) * step as f64 / steps as f64;
+                    points.push([
+                        center[0] + a.cos() * outer_radius,
+                        center[1] + a.sin() * outer_radius,
+                    ]);
+                }
+                if *inner_radius > 0.0 {
+                    for step in (0..=steps).rev() {
+                        let a = start_radians
+                            + (end_radians - start_radians) * step as f64 / steps as f64;
+                        points.push([
+                            center[0] + a.cos() * inner_radius,
+                            center[1] + a.sin() * inner_radius,
+                        ]);
+                    }
+                } else {
+                    points.push(*center);
+                }
+                let min_x = points.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
+                let max_x = points
+                    .iter()
+                    .map(|p| p[0])
+                    .fold(f64::NEG_INFINITY, f64::max);
+                let min_y = points.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+                let max_y = points
+                    .iter()
+                    .map(|p| p[1])
+                    .fold(f64::NEG_INFINITY, f64::max);
+                let w = (max_x - min_x).max(1.0);
+                let h = (max_y - min_y).max(1.0);
+                let shape_token = encode_polygon_stencil(&points, min_x, min_y, w, h, true, true);
+                let mut style = format!("shape={shape_token};html=0;");
+                color_keys(&mut style, "fillColor", "fillOpacity", Some(*fill));
+                style.push_str("strokeColor=none;strokeWidth=0;");
+                push(
+                    String::new(),
+                    style,
+                    Rect::from_min_size(
+                        Vec2::new(min_x as f32, min_y as f32),
+                        Vec2::new(w as f32, h as f32),
                     ),
-                ),
-            )?,
+                )?;
+            }
             SmartMark::Point {
                 center,
                 radius,
                 fill,
                 ..
-            } => push(
-                String::new(),
-                format!(
-                    "shape=ellipse;html=0;fillColor={};strokeColor=none;strokeWidth=0;",
-                    color(*fill)
-                ),
-                Rect::from_center_size(
-                    Vec2::new(center[0] as f32, center[1] as f32),
-                    Vec2::new(
-                        (*radius as f32 * 2.0).max(1.0),
-                        (*radius as f32 * 2.0).max(1.0),
+            } => {
+                let mut style = String::from("shape=ellipse;html=0;");
+                color_keys(&mut style, "fillColor", "fillOpacity", Some(*fill));
+                style.push_str("strokeColor=none;strokeWidth=0;");
+                push(
+                    String::new(),
+                    style,
+                    Rect::from_center_size(
+                        Vec2::new(center[0] as f32, center[1] as f32),
+                        Vec2::new(
+                            (*radius as f32 * 2.0).max(1.0),
+                            (*radius as f32 * 2.0).max(1.0),
+                        ),
                     ),
-                ),
-            )?,
+                )?;
+            }
             SmartMark::Axis { start, end, .. } => push(
                 String::new(),
                 "shape=line;html=0;fillColor=none;strokeColor=#666666;strokeWidth=1;".into(),
@@ -6523,29 +6607,31 @@ fn smart_scene_projection(
                 bounds,
                 color: fill,
                 ..
-            } => push(
-                String::new(),
-                format!(
-                    "shape=rectangle;html=0;fillColor={};strokeColor=none;strokeWidth=0;",
-                    color(*fill)
-                ),
-                rect(*bounds),
-            )?,
+            } => {
+                let mut style = String::from("shape=rectangle;html=0;");
+                color_keys(&mut style, "fillColor", "fillOpacity", Some(*fill));
+                style.push_str("strokeColor=none;strokeWidth=0;");
+                push(String::new(), style, rect(*bounds))?;
+            }
         }
     }
     for run in &scene.text_runs {
         let font_size = match run.role {
             SmartTextRole::Title => 16,
-            SmartTextRole::Subtitle => 12,
+            SmartTextRole::Subtitle | SmartTextRole::NodeTitle => 12,
             _ => 10,
         };
-        push(
-            run.text.clone(),
-            format!(
-                "shape=rectangle;html=0;whiteSpace=wrap;fillColor=none;strokeColor=none;fontSize={font_size};align=left;verticalAlign=middle;"
-            ),
-            rect(run.bounds),
-        )?;
+        let align = match run.role {
+            SmartTextRole::NodeTitle | SmartTextRole::NodeBody => "center",
+            _ => "left",
+        };
+        let mut style = format!(
+            "shape=rectangle;html=0;whiteSpace=wrap;fillColor=none;strokeColor=none;fontSize={font_size};align={align};verticalAlign=middle;"
+        );
+        if let Some(c) = run.color {
+            color_keys(&mut style, "fontColor", "textOpacity", Some(c));
+        }
+        push(run.text.clone(), style, rect(run.bounds))?;
     }
     if scene.placeholder {
         push(

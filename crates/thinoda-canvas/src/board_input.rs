@@ -631,7 +631,9 @@ impl MapView {
         let definition = builtin_smart_view("thinoda.smart", definition_id)
             .ok_or_else(|| EditError::Invalid("unknown Smart Object view".into()))?;
         let is_timeline = definition.mark == SmartMarkFamily::Timeline;
+        let is_diagram = definition.mark == SmartMarkFamily::Diagram;
         if !is_timeline
+            && !is_diagram
             && !matches!(
                 definition.mark,
                 SmartMarkFamily::Column
@@ -652,6 +654,8 @@ impl MapView {
         let scene = thinoda_core::scene::build_scene(doc.sheet(), &layout);
         let size = if is_timeline {
             Vec2::new(480.0, 260.0)
+        } else if is_diagram {
+            Vec2::new(460.0, 280.0)
         } else {
             Vec2::new(360.0, 240.0)
         };
@@ -660,7 +664,26 @@ impl MapView {
             let table_id = sheet.alloc_data_table_id();
             let mut table = DataTable::new(table_id);
             let mut bindings = std::collections::BTreeMap::new();
-            if is_timeline {
+            if is_diagram {
+                let preset = definition
+                    .diagram
+                    .as_ref()
+                    .map(|spec| spec.starter_preset)
+                    .unwrap_or_default();
+                let col_ids: Vec<_> = (0..9).map(|_| sheet.alloc_data_column_id()).collect();
+                let row_ids: Vec<_> = (0..16).map(|_| sheet.alloc_data_row_id()).collect();
+                let mut c_iter = col_ids.into_iter();
+                let mut r_iter = row_ids.into_iter();
+                let (starter_table, starter_bindings) =
+                    thinoda_core::smart_diagram::starter_diagram_table(
+                        table_id,
+                        preset,
+                        || c_iter.next().expect("starter diagram columns"),
+                        || r_iter.next().expect("starter diagram rows"),
+                    );
+                table = starter_table;
+                bindings = starter_bindings;
+            } else if is_timeline {
                 use thinoda_core::timeline::{
                     DESCRIPTION_ROLE, END_ROLE, EVENT_ID_ROLE, LANE_ROLE, LINK_ROLE, MARKER_ROLE,
                     START_ROLE, TITLE_ROLE,

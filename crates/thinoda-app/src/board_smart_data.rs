@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use egui::{Color32, Context, Ui, Vec2, pos2, vec2};
+use egui::{Color32, Context, Ui, vec2};
 use thinoda_core::{
     CanvasObjectId,
     board::BoardMember,
@@ -13,9 +13,7 @@ use thinoda_core::{
     },
     model::Sheet,
     smart_object::{SeriesOrientation, SmartObjectRef, SmartObjectRevision, SmartViewRef},
-    smart_view::{
-        InterpreterBudget, SmartMark, SmartScene, SmartViewContext, interpret_smart_view,
-    },
+    smart_view::{InterpreterBudget, SmartScene, SmartViewContext, interpret_smart_view},
 };
 
 use crate::{app::ThinodaApp, i18n::t};
@@ -28,6 +26,7 @@ struct DataDialog {
     sheet_index: usize,
     table_id: DataTableId,
     view: SmartViewRef,
+    resolved_definition: Option<thinoda_core::smart_view::SmartViewDefinition>,
     elements: BTreeMap<String, bool>,
     options: BTreeMap<String, serde_json::Value>,
     base_revision: SmartObjectRevision,
@@ -145,6 +144,10 @@ pub(crate) fn open(
             );
         }
     };
+    let resolved_definition =
+        thinoda_core::smart_view::resolve_smart_view_definition(&smart.view, &sheet.resources)
+            .ok()
+            .flatten();
     let state = DataDialog {
         object: object_id,
         document_key: document.key.clone(),
@@ -152,6 +155,7 @@ pub(crate) fn open(
         sheet_index: document.doc.active_index(),
         table_id: smart.table,
         view: smart.view.clone(),
+        resolved_definition,
         elements: smart.elements.clone(),
         options: smart.options.clone(),
         base_revision: sheet.smart_object_revision(object_id)?,
@@ -1290,7 +1294,7 @@ fn show_bindings(ui: &mut Ui, state: &mut DataDialog) {
 
 fn show_diagnostics(ui: &mut Ui, state: &mut DataDialog) {
     let diagnostics = diagnose_data_table(&DataTableRecord::Typed(state.draft.clone()));
-    let scene = preview_scene(state);
+    let scene = preview_scene(state, ui.visuals().dark_mode);
     ui.collapsing(
         format!(
             "{} ({})",
@@ -1357,15 +1361,16 @@ fn show_diagnostics(ui: &mut Ui, state: &mut DataDialog) {
 
 fn show_preview(ui: &mut Ui, state: &DataDialog) {
     ui.heading(t("Preview"));
-    let scene = preview_scene(state);
-    paint_preview(ui, &scene);
+    let dark = ui.visuals().dark_mode;
+    let scene = preview_scene(state, dark);
+    paint_preview(ui, &scene, dark);
     ui.label(scene.accessible_summary);
     for diagnostic in scene.diagnostics.iter().take(8) {
         ui.small(diagnostic.code.as_str());
     }
 }
 
-fn preview_scene(state: &DataDialog) -> SmartScene {
+fn preview_scene(state: &DataDialog, dark: bool) -> SmartScene {
     let object = SmartObjectRef {
         table: state.table_id,
         view: state.view.clone(),
@@ -1375,123 +1380,34 @@ fn preview_scene(state: &DataDialog) -> SmartScene {
         options: state.options.clone(),
         series_orientation: state.orientation,
     };
-    let definition =
-        thinoda_core::smart_view::builtin_smart_view(&object.view.package, &object.view.definition);
+    let definition = state.resolved_definition.as_ref().or_else(|| {
+        thinoda_core::smart_view::builtin_smart_view(&object.view.package, &object.view.definition)
+    });
+    let context = SmartViewContext {
+        background: Some(if dark {
+            thinoda_core::Color::rgb(30, 32, 38)
+        } else {
+            thinoda_core::Color::rgb(255, 255, 255)
+        }),
+        ..SmartViewContext::default()
+    };
     interpret_smart_view(
         &state.draft,
         &object,
         definition,
-        &SmartViewContext::default(),
+        &context,
         InterpreterBudget::default(),
     )
 }
 
-fn paint_preview(ui: &mut Ui, scene: &SmartScene) {
+fn paint_preview(ui: &mut Ui, scene: &SmartScene, dark: bool) {
     // Keep the scene's 16:9 design aspect so the preview grows with its pane.
     let width = ui.available_width().max(120.0);
     let (rect, _) = ui.allocate_exact_size(
         vec2(width, (width * 360.0 / 640.0).clamp(140.0, 480.0)),
         egui::Sense::hover(),
     );
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 4.0, ui.visuals().extreme_bg_color);
-    let scale = Vec2::new(rect.width() / 640.0, rect.height() / 360.0);
-    let point = |p: [f64; 2]| {
-        pos2(
-            rect.left() + p[0] as f32 * scale.x,
-            rect.top() + p[1] as f32 * scale.y,
-        )
-    };
-    for mark in &scene.marks {
-        match mark {
-            SmartMark::Rect { bounds, fill, .. } => {
-                let r = egui::Rect::from_min_size(
-                    point([bounds.x, bounds.y]),
-                    vec2(
-                        bounds.width as f32 * scale.x,
-                        bounds.height as f32 * scale.y,
-                    ),
-                );
-                painter.rect_filled(r, 0.0, thinoda_canvas::color32(*fill));
-            }
-            SmartMark::Path {
-                points,
-                closed,
-                fill,
-                stroke,
-                ..
-            } => {
-                let points = points.iter().map(|p| point(*p)).collect::<Vec<_>>();
-                if *closed && let Some(fill) = fill {
-                    painter.add(egui::Shape::convex_polygon(
-                        points.clone(),
-                        thinoda_canvas::color32(*fill),
-                        egui::Stroke::NONE,
-                    ));
-                }
-                painter.add(egui::Shape::line(
-                    points,
-                    egui::Stroke::new(1.5, thinoda_canvas::color32(*stroke)),
-                ));
-            }
-            SmartMark::Point {
-                center,
-                radius,
-                fill,
-                ..
-            } => {
-                painter.circle_filled(
-                    point(*center),
-                    (*radius as f32 * scale.x).max(1.5),
-                    thinoda_canvas::color32(*fill),
-                );
-            }
-            SmartMark::Axis { start, end, .. } => {
-                painter.line_segment(
-                    [point(*start), point(*end)],
-                    egui::Stroke::new(1.0, ui.visuals().widgets.noninteractive.fg_stroke.color),
-                );
-            }
-            SmartMark::Legend { bounds, color, .. } => {
-                let p = point([bounds.x, bounds.y]);
-                painter.circle_filled(p, 3.0, thinoda_canvas::color32(*color));
-            }
-            SmartMark::Arc {
-                center,
-                outer_radius,
-                fill,
-                start_radians,
-                end_radians,
-                ..
-            } => {
-                let center = point(*center);
-                let radius = *outer_radius as f32 * scale.x.min(scale.y);
-                let steps =
-                    (((end_radians - start_radians).abs() * 12.0).ceil() as usize).clamp(2, 64);
-                let mut points = Vec::with_capacity(steps + 2);
-                points.push(center);
-                for step in 0..=steps {
-                    let angle =
-                        *start_radians + (end_radians - start_radians) * step as f64 / steps as f64;
-                    points.push(center + vec2(angle.cos() as f32, angle.sin() as f32) * radius);
-                }
-                painter.add(egui::Shape::convex_polygon(
-                    points,
-                    thinoda_canvas::color32(*fill),
-                    egui::Stroke::NONE,
-                ));
-            }
-        }
-    }
-    for text in &scene.text_runs {
-        painter.text(
-            point([text.bounds.x, text.bounds.y]),
-            egui::Align2::LEFT_TOP,
-            &text.text,
-            egui::FontId::proportional(10.0),
-            ui.visuals().text_color(),
-        );
-    }
+    thinoda_canvas::paint_smart_preview(ui, rect, scene, dark);
 }
 
 #[derive(Clone, Copy)]
@@ -1924,6 +1840,7 @@ fn apply_sheet_draft(sheet: &mut Sheet, draft: SheetDraft<'_>) -> Result<(), Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::{Vec2, pos2};
     use egui_kittest::{Harness, kittest::Queryable};
 
     #[test]
@@ -2244,6 +2161,7 @@ mod tests {
                     package_resource: None,
                 }
             },
+            resolved_definition: None,
             elements: BTreeMap::new(),
             options: BTreeMap::new(),
             base_revision: SmartObjectRevision {
