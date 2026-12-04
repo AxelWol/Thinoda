@@ -1869,6 +1869,14 @@ const DE: &[(&str, &str)] = &[
         "Mehrere Fenster sind auf diesem Gerät nicht verfügbar",
     ),
     (
+        "Save new files to iCloud Drive",
+        "Neue Dateien in iCloud Drive speichern",
+    ),
+    (
+        "iCloud Drive is unavailable. New files are saved on this device.",
+        "iCloud Drive ist nicht verfügbar. Neue Dateien werden auf diesem Gerät gespeichert.",
+    ),
+    (
         "Image request expired. Select a topic and try again.",
         "Bildanfrage abgelaufen. Thema auswählen und erneut versuchen.",
     ),

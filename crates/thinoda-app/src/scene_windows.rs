@@ -177,7 +177,7 @@ impl ThinodaApp {
 
     fn restored_scene_document(&mut self, path: &std::path::Path) -> Option<String> {
         #[cfg(target_os = "ios")]
-        let path = &crate::ios_bridge::files::prepare_open(path);
+        let path = &crate::ios_bridge::files::prepare_open(path)?;
         let viewport = std::mem::replace(&mut self.current_viewport, ViewportId::ROOT);
         self.open_path(path);
         self.current_viewport = viewport;

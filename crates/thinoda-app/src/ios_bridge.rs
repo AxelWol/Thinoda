@@ -37,6 +37,11 @@ pub trait Host {
     fn window_insets(&self, _scene: &str) -> Option<egui::epaint::MarginF32> {
         None
     }
+    /// Starts downloading an evicted iCloud file in the background and reports
+    /// the result through `icloud_download_finished`.
+    fn start_download(&self, _path: &Path) -> Result<(), String> {
+        Err("iCloud Drive is unavailable".into())
+    }
 }
 
 /// Whether a connected scene already shows a window.
@@ -126,4 +131,18 @@ pub fn finish_open_in_place(picks: Vec<(PathBuf, Option<Vec<u8>>)>, errors: Vec<
 #[cfg(target_os = "ios")]
 pub fn restore_known_files() {
     files::restore_known();
+}
+
+/// The app's iCloud Drive `Documents` folder, or `None` when iCloud is
+/// unavailable. May be called from any thread.
+#[cfg(target_os = "ios")]
+pub fn set_icloud_documents(dir: Option<PathBuf>) {
+    files::set_icloud_documents(dir);
+}
+
+/// Reports a download started by `Host::start_download`. May be called from
+/// any thread.
+#[cfg(target_os = "ios")]
+pub fn icloud_download_finished(path: PathBuf, result: Result<(), String>) {
+    files::download_finished(path, result);
 }

@@ -10739,6 +10739,21 @@ impl ThinodaApp {
                                 t("Confirm before deleting"),
                             )
                         });
+                        #[cfg(target_os = "ios")]
+                        {
+                            widgets::property_field(ui, t("Save new files to iCloud Drive"), |ui| {
+                                widgets::toggle(
+                                    ui,
+                                    &mut self.settings.icloud_documents,
+                                    t("Save new files to iCloud Drive"),
+                                )
+                            });
+                            if crate::ios_bridge::files::icloud_documents().is_none() {
+                                ui.label(t(
+                                    "iCloud Drive is unavailable. New files are saved on this device.",
+                                ));
+                            }
+                        }
                         if let Some(p) = &self.services.paths
                             && !crate::files::is_web()
                             && ui.button(t("Open settings folder")).clicked()

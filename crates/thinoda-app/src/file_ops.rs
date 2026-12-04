@@ -338,7 +338,9 @@ impl ThinodaApp {
     /// dispatch `Cmd::OpenPath` through `exec` to order pending card input first.
     pub fn request_open(&mut self, path: &Path) {
         #[cfg(target_os = "ios")]
-        let path = &crate::ios_bridge::files::prepare_open(path);
+        let Some(path) = &crate::ios_bridge::files::prepare_open(path) else {
+            return;
+        };
         if self.file_ops.inline() {
             self.open_path(path);
             return;

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use thinoda_app::{files::Purpose, ios_bridge::SceneWindow};
 
 mod document_picker;
+pub(crate) mod icloud;
 pub(crate) mod in_place;
 mod pasteboard;
 pub(crate) mod scenes;
@@ -60,6 +61,10 @@ impl thinoda_app::ios_bridge::Host for Host {
     fn window_insets(&self, scene: &str) -> Option<egui::epaint::MarginF32> {
         let window = scenes::window(main_thread().ok()?, scene)?;
         Some(crate::safe_area::window_insets(&window))
+    }
+
+    fn start_download(&self, path: &Path) -> Result<(), String> {
+        icloud::start_download(path)
     }
 }
 

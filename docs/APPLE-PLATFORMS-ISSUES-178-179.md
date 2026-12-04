@@ -404,7 +404,7 @@ gates A178/A179.
 | P0 | — | G2, G3, G7 and G9 decisions are recorded (§12). Still open: G6 recurring simulator cadence/budget and G8 device access/final distribution scope. | Answers recorded. G1 stays open until P1 ends |
 | P1 | G2, G8 (a device and a team exist) | iOS arms in `build.rs`. rfd/arboard/print/menu/update/harness gated. Keyring `apple-native` enabled for iOS. Staticlib, single-scene Xcode host (deployment target 26.0), and `.github/workflows/ios-p1.yml`. See the [P1 status](APPLE-IOS-P1-SPIKE.md) for compile and runtime evidence. | On the simulator **and** one physical iPhone: launch, render a sample map, accept touch and soft-keyboard text. The window is attached to a scene with **nonzero safe areas**, and the iPhone Duo simulator resizes the window. A second-scene attach probe on the iPad simulator (input to P4c). The result decides **G1** |
 | P2a | Explicit simulator-only exception recorded in §12.1; **does not accept G1** | UIDocumentPicker copy-in/export, local Documents exposed in Files, text/HTML UIPasteboard, active reserved-region occlusions, and the second-scene investigation. No signing or distribution | Unsigned simulator build; local file open/edit/save/export/cancel; rich copy/paste; older-major API fallback; Duo geometry/edge-hit screenshots; second-scene result recorded, including failures |
-| P2 remainder | G1 = continue (**accepted 2026-12-03**, §12.1 item 11); G4 for OAuth | Security-scoped edit-in-place/bookmarks (simulator-verified, §21), iCloud Documents ubiquity container with `NSFileCoordinator` and conflict UI, ASWebAuthenticationSession, external URLs, and the coverage report (§9) | Open/edit/save on device storage, in Thinoda's iCloud container and elsewhere in iCloud Drive. Conflicts surfaced. Physical-device clipboard and R1/R2 evidence. Sign in to one provider only after G4 authorization |
+| P2 remainder | G1 = continue (**accepted 2026-12-03**, §12.1 item 11); G4 for OAuth | Security-scoped edit-in-place/bookmarks (simulator-verified, §21), iCloud Documents ubiquity container with `NSFileCoordinator` and conflict UI (implemented except the conflict-version UI, §23), ASWebAuthenticationSession, external URLs, and the coverage report (§9) | Open/edit/save on device storage, in Thinoda's iCloud container and elsewhere in iCloud Drive. Conflicts surfaced. Physical-device clipboard and R1/R2 evidence. Sign in to one provider only after G4 authorization |
 | P3 | — | Compact shell, bottom sheets, gestures, keyboard avoidance, fold- and occlusion-aware layout | Simulator UI tests for compact and Duo inner/outer/partially folded states. Gesture checks on one physical iPhone |
 | P4 | — | Regular shell, Split View/Stage Manager, shortcuts, pointer, then the menu bar (P4b) | Simulator UI tests for iPad sizes. Keyboard and pointer checks on one physical iPad |
 | P4c | G1 scene probe passed | iPad multi-window: scene delegate glue, one document session per scene, "Open in New Window", per-scene state restoration (§6.4). **Implemented for simulator QA (§22)**; physical Split View/Stage Manager checks pending | Two windows side by side in Split View and Stage Manager on simulator and one physical iPad. Independent undo per window. The same document in two windows follows the P4c rule without data loss |
@@ -1532,3 +1532,87 @@ implementation and its simulator evidence. iPhone stays single-window.
    Thinoda from the dock.
 6. With a hardware keyboard, check that Command-S saves the document in the
    window that has focus.
+
+## 23. iCloud Documents (2026-12-04)
+
+The owner approved iCloud Documents (G3; container
+`iCloud.io.github.axelwol.thinoda`). Xcode automatic signing on the Mac
+creates the capability and container; no manual portal edits and no
+distribution. This section records the implementation and what was
+verified.
+
+### Contract
+
+- **Entitlements:** `ThinodaP1/ThinodaP1.entitlements` lists the container
+  under `com.apple.developer.icloud-container-identifiers` and
+  `ubiquity-container-identifiers`, with `icloud-services = CloudDocuments`.
+  Both app build configurations set `CODE_SIGN_ENTITLEMENTS`. No team or
+  signing identity is committed.
+- **Files visibility:** `Info.plist` declares `NSUbiquitousContainers` with a
+  public document scope named "Thinoda", so the folder appears in
+  Files › iCloud Drive › Thinoda.
+- **Resolution:** at launch a background thread checks
+  `ubiquityIdentityToken`, calls `URLForUbiquityContainerIdentifier` and uses
+  its `Documents` folder. Without the entitlement, signed-in account or
+  network, the result is "unavailable" and nothing else changes.
+- **New documents:** Settings › Files › "Save new files to iCloud Drive" is
+  on by default (iOS only). When iCloud is available, the first save of a new
+  document goes to the iCloud folder. Otherwise, or if reserving the name
+  fails, it falls back to the local Documents folder; Settings then shows
+  "iCloud Drive is unavailable. New files are saved on this device."
+  Existing local documents are not moved.
+- **Coordinated writes:** files in the iCloud folder are registered with the
+  existing `NSFileCoordinator` write path (§21), like files opened in place,
+  so their backups stay in app storage.
+- **Evicted files:** opening a document whose content is evicted (only the
+  `.Name.icloud` placeholder exists) starts a coordinated read, which
+  downloads it, and opens it when the download finishes. Errors appear as
+  normal open errors. Recent files keep evicted iCloud documents listed
+  (bounded scan: 512 files, 8 folder levels).
+- **Conflicts:** saving still runs Thinoda's external-change check, so a
+  file changed by another device is not silently overwritten.
+
+### Evidence
+
+| Check | Result |
+|---|---|
+| Windows: workspace clippy `-D warnings`, `thinoda-platform` tests, `thinoda-app` lib tests (`--test-threads=1`, including the new placeholder scan test), wasm check, notices check | green |
+| `cargo clippy -p thinoda-ios --lib -D warnings` (`aarch64-apple-ios-sim`, `aarch64-apple-ios`) | clean |
+| Unsigned simulator build: `NSUbiquitousContainers` is in the built `Info.plist`; the app has no entitlements, so iCloud resolves as unavailable and saves stay local | confirmed |
+| `testP2LocalSaveThroughMenu`, `testP2LocalSaveWithCommandS` on iPhone and iPad 26.5 sims, `testP2OpenInPlaceSave` (iPhone), `testP4cMoveDocumentToNewWindow` (iPad) | all passed (unsigned, so they exercise the local fallback) |
+
+The first save-test runs failed with "Save did not clear the dirty tab",
+both with and without this change: leftover `P2 … save` files from earlier
+runs made the new save `name (2)`. After removing them the tests were rerun.
+
+**Not verified:** iCloud itself. Unsigned simulator builds cannot carry the
+entitlement, and simulator iCloud sync is not reliable (§11). Everything
+iCloud-specific needs the signed device checks below.
+
+### Limits (deferred)
+
+- No in-app iCloud browser (`NSMetadataQuery`); use Files or Recent files.
+- No UI for `NSFileVersion` conflict versions; no move of existing local
+  documents to iCloud; no reaction to iCloud account changes while running.
+- The empty file that reserves a new name is created without coordination.
+- A restored secondary window (§22) whose document is evicted closes; the
+  document opens in the current window once downloaded.
+- A free personal team cannot use the iCloud capability.
+
+### Owner signed-device checks
+
+1. In Xcode select the team for the ThinodaP1 target and let automatic
+   signing add the iCloud capability and container. Build and run on the
+   iPhone and the iPad, both signed in to the same Apple Account with
+   iCloud Drive on.
+2. Create a map and save it: it must appear in Files › iCloud Drive ›
+   Thinoda, and on the other device.
+3. Edit it on one device, save, then open it on the other: the change must
+   arrive. Edit on both devices without reopening, then save: Thinoda must
+   report the external change instead of overwriting.
+4. In Files choose "Remove Download" for the map, then open it from Recent
+   files in Thinoda: it must download and open.
+5. Turn iCloud Drive off for Thinoda (or use airplane mode before first
+   launch) and save a new map: it must be saved on the device, and Settings
+   must show the unavailable note.
+6. Turn the setting off: new maps must be saved on the device.
