@@ -1236,7 +1236,11 @@ fn structure_gallery_is_bounded_and_keyboard_does_not_edit_the_map() {
             .set_missing_glyph_policy(egui::epaint::text::MissingGlyphPolicy::Tofu);
         h.run_steps(4);
         assert_eq!(h.ctx.pixels_per_point(), scale);
-        h.get_by_role_and_label(Role::Tab, "Map").click();
+        if width < 600.0 {
+            h.get_by_role_and_label(Role::Button, "Map panel").click();
+        } else {
+            h.get_by_role_and_label(Role::Tab, "Map").click();
+        }
         h.run_steps(4);
         h.get_by_role_and_label(Role::Button, "Choose Structure: Mind Map")
             .focus();

@@ -2801,8 +2801,9 @@ impl ThinodaApp {
                     let width = ctx.content_rect().width();
                     let panel = egui::Panel::right("thinoda_format");
                     let panel = if compact_inspector_layout(width) {
-                        // Leave room for the left toolbox and the right inspector rail.
-                        panel.exact_size((width - 128.0).clamp(200.0, 320.0))
+                        // Leave room for the left toolbox and the right inspector rail, but never
+                        // drop below the content's 240pt minimum (long locales overflow narrower).
+                        panel.exact_size((width - 128.0).clamp(240.0, 320.0))
                     } else {
                         panel.default_size(280.0).size_range(240.0..=420.0)
                     };
@@ -8786,7 +8787,7 @@ impl ThinodaApp {
                 }
                 r
             });
-            ui.horizontal_wrapped(|ui| {
+            let text_toggles = |ui: &mut Ui| {
                 let toggles: [(&str, &str, bool, StyleToggle); 4] = [
                     (icons::BOLD, "Bold", resolved.bold, |s, v| s.bold = Some(v)),
                     (icons::ITALIC, "Italic", resolved.italic, |s, v| {
@@ -8819,7 +8820,13 @@ impl ThinodaApp {
                         change = Some(("Align", Box::new(move |st| st.align = Some(a))));
                     }
                 }
-            });
+            };
+            // Only the fixed-width compact pane wraps; the desktop row keeps sizing the panel.
+            if compact_inspector_layout(ui.ctx().content_rect().width()) {
+                ui.horizontal_wrapped(text_toggles);
+            } else {
+                ui.horizontal(text_toggles);
+            }
             if let Some(color) = style_color_row(ui, "Text Color", text_color, false) {
                 color_change = Some((StyleColor::Text, color));
             }

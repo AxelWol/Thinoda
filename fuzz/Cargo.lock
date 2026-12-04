@@ -1967,6 +1967,7 @@ name = "thinoda-io"
 version = "0.32.0"
 dependencies = [
  "base64 0.23.1",
+ "chrono",
  "crc32fast",
  "cssparser",
  "cssparser-color",
