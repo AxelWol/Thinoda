@@ -1439,10 +1439,18 @@ pub fn move_diagram_sibling(
             .position(|id| neighbor.contains(id))
             .unwrap_or(0)
     } else {
-        remaining_rows
+        // Place after the neighbor and its contiguous descendant prefix so interleaved
+        // descendants placed after later siblings never cause the moved node to leapfrog them.
+        let neighbor_root_id = tree.nodes[neighbor_idx].row_id;
+        let start = remaining_rows
             .iter()
-            .rposition(|id| neighbor.contains(id))
-            .map_or(remaining_rows.len(), |p| p + 1)
+            .position(|id| *id == neighbor_root_id)
+            .unwrap_or(remaining_rows.len());
+        let mut pos = (start + 1).min(remaining_rows.len());
+        while pos < remaining_rows.len() && neighbor.contains(&remaining_rows[pos]) {
+            pos += 1;
+        }
+        pos
     };
     let mut permutation = Vec::with_capacity(table.rows.len());
     permutation.extend_from_slice(&remaining_rows[..insert_pos]);

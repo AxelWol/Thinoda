@@ -3997,7 +3997,7 @@ impl ThinodaApp {
             return;
         }
         if open_switch {
-            crate::board_smart_gallery::open_switch_layout(ui.ctx(), id, &current_def_id);
+            crate::board_smart_gallery::open_switch_layout(ui.ctx(), doc, id, &current_def_id);
         }
         if open {
             self.exec(ui.ctx(), Cmd::EditSmartData);

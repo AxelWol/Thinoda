@@ -27,6 +27,7 @@ pub(crate) struct SmartPartEdit {
     pub doc_instance: u64,
     pub sheet_index: usize,
     pub focus_pending: bool,
+    pub ime_composing: bool,
 }
 
 #[derive(Default)]
@@ -82,7 +83,7 @@ fn part_rows_in_scene(
     let Some(object) = sheet.canvas.object(id) else {
         return Vec::new();
     };
-    let Some((_, scene)) = smart_object::cached_scene(ctx, sheet, object, dark) else {
+    let Some((_, scene)) = smart_object::cached_scene(ctx, sheet, object, dark, None) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -171,15 +172,17 @@ pub(crate) fn begin_edit(
         doc_instance: doc.instance_id(),
         sheet_index: doc.active_index(),
         focus_pending: true,
+        ime_composing: false,
     });
     true
 }
 
 pub(crate) fn commit_edit(view: &mut MapView, doc: &mut Document) -> EditResult<bool> {
-    let Some(edit) = view.board_input.smart_part.edit.take() else {
+    let Some(edit) = view.board_input.smart_part.edit.clone() else {
         return Ok(false);
     };
     if edit.text == edit.original {
+        view.board_input.smart_part.edit = None;
         return Ok(false);
     }
     if doc.instance_id() != edit.doc_instance || doc.active_index() != edit.sheet_index {
@@ -213,6 +216,7 @@ pub(crate) fn commit_edit(view: &mut MapView, doc: &mut Document) -> EditResult<
             })
             .map_err(EditError::Invalid)
     })?;
+    view.board_input.smart_part.edit = None;
     Ok(true)
 }
 
@@ -767,6 +771,7 @@ pub(crate) fn show_part_editor(
                     let Some(edit) = view.board_input.smart_part.edit.as_mut() else {
                         return;
                     };
+                    crate::protect_ime_candidate_keys(ui.ctx(), id, &mut edit.ime_composing);
                     let resp = ui.add_sized(
                         vec2((w - 8.0).max(40.0), (h - 4.0).max(20.0)),
                         egui::TextEdit::singleline(&mut edit.text)
@@ -778,10 +783,12 @@ pub(crate) fn show_part_editor(
                         resp.request_focus();
                         edit.focus_pending = false;
                     }
-                    if ui.input(|i| i.key_pressed(Key::Escape)) {
-                        cancel = true;
-                    } else if ui.input(|i| i.key_pressed(Key::Enter)) || resp.lost_focus() {
-                        commit = true;
+                    if !edit.ime_composing {
+                        if ui.input(|i| i.key_pressed(Key::Escape)) {
+                            cancel = true;
+                        } else if ui.input(|i| i.key_pressed(Key::Enter)) || resp.lost_focus() {
+                            commit = true;
+                        }
                     }
                 });
         });

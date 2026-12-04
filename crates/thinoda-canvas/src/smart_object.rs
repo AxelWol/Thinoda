@@ -91,6 +91,7 @@ pub(crate) fn cached_scene(
     sheet: &Sheet,
     object: &CanvasObject,
     dark: bool,
+    fallback_locale: Option<&str>,
 ) -> Option<(
     Option<thinoda_core::smart_view::SmartViewDefinition>,
     SmartScene,
@@ -107,6 +108,7 @@ pub(crate) fn cached_scene(
         .get(&smart.table)
         .and_then(DataTableRecord::as_typed)
         .and_then(|table| table.locale_hint.clone())
+        .or_else(|| fallback_locale.map(str::to_owned))
         .unwrap_or_else(|| "en".into());
     let as_of = smart
         .options
@@ -191,7 +193,7 @@ pub(crate) fn hit_test_part(
     sheet_point: Vec2,
     dark: bool,
 ) -> Option<thinoda_core::smart_view::SmartHitRegion> {
-    let (_, scene) = cached_scene(ctx, sheet, object, dark)?;
+    let (_, scene) = cached_scene(ctx, sheet, object, dark, None)?;
     let local = rotate_around(sheet_point, object.rect.center(), -object.rotation);
     // Walk in reverse so topmost painted overlapping parts win.
     scene.hit_regions.into_iter().rev().find(|hit| {
@@ -362,7 +364,9 @@ pub(crate) fn paint(
     let Some(smart) = object.smart.as_ref() else {
         return;
     };
-    let Some((definition, scene)) = cached_scene(painter.ctx(), sheet, object, options.dark) else {
+    let Some((definition, scene)) =
+        cached_scene(painter.ctx(), sheet, object, options.dark, options.locale)
+    else {
         return;
     };
     if smart
@@ -865,7 +869,7 @@ mod tests {
             })
             .unwrap();
             let obj = doc.sheet().canvas.object(id).unwrap();
-            let (_, scene) = cached_scene(&ctx, doc.sheet(), obj, false).unwrap();
+            let (_, scene) = cached_scene(&ctx, doc.sheet(), obj, false, None).unwrap();
             let first = scene
                 .hit_regions
                 .iter()

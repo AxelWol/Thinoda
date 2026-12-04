@@ -96,12 +96,12 @@ pub(crate) fn build_diagram_scene(
         .and_then(DiagramColorMode::from_option)
         .unwrap_or(spec.color_mode);
 
-    let (visible_roots, hidden_roots) = match spec.max_visible_roots {
-        Some(cap) if tree.roots.len() > cap => (&tree.roots[..cap], &tree.roots[cap..]),
-        _ => (tree.roots.as_slice(), &[][..]),
+    let visible_roots = match spec.max_visible_roots {
+        Some(cap) if tree.roots.len() > cap => &tree.roots[..cap],
+        _ => tree.roots.as_slice(),
     };
 
-    let ctx = LayoutEnv {
+    let mut ctx = LayoutEnv {
         spec,
         tree: &tree,
         binding: &binding,
@@ -109,33 +109,40 @@ pub(crate) fn build_diagram_scene(
         reverse,
         color_mode,
         branch_of: compute_branch_indices(&tree),
+        rendered_rows: std::collections::HashSet::new(),
     };
 
     match spec.algorithm {
-        DiagramAlgorithm::Grid => layout_grid(&ctx, visible_roots, area, output)?,
-        DiagramAlgorithm::Flow => layout_flow(&ctx, visible_roots, area, output)?,
-        DiagramAlgorithm::Cycle => layout_cycle(&ctx, visible_roots, area, output)?,
-        DiagramAlgorithm::Tree => layout_tree(&ctx, visible_roots, area, output)?,
-        DiagramAlgorithm::Radial => layout_radial(&ctx, visible_roots, area, output)?,
-        DiagramAlgorithm::Venn => layout_venn(&ctx, visible_roots, area, output)?,
-        DiagramAlgorithm::Target => layout_target(&ctx, visible_roots, area, output)?,
-        DiagramAlgorithm::Matrix => layout_matrix(&ctx, visible_roots, area, output)?,
-        DiagramAlgorithm::Pyramid => layout_pyramid(&ctx, visible_roots, area, output)?,
-        DiagramAlgorithm::Funnel => layout_funnel(&ctx, visible_roots, area, output)?,
-        DiagramAlgorithm::Balance => layout_balance(&ctx, visible_roots, area, output)?,
+        DiagramAlgorithm::Grid => layout_grid(&mut ctx, visible_roots, area, output)?,
+        DiagramAlgorithm::Flow => layout_flow(&mut ctx, visible_roots, area, output)?,
+        DiagramAlgorithm::Cycle => layout_cycle(&mut ctx, visible_roots, area, output)?,
+        DiagramAlgorithm::Tree => layout_tree(&mut ctx, visible_roots, area, output)?,
+        DiagramAlgorithm::Radial => layout_radial(&mut ctx, visible_roots, area, output)?,
+        DiagramAlgorithm::Venn => layout_venn(&mut ctx, visible_roots, area, output)?,
+        DiagramAlgorithm::Target => layout_target(&mut ctx, visible_roots, area, output)?,
+        DiagramAlgorithm::Matrix => layout_matrix(&mut ctx, visible_roots, area, output)?,
+        DiagramAlgorithm::Pyramid => layout_pyramid(&mut ctx, visible_roots, area, output)?,
+        DiagramAlgorithm::Funnel => layout_funnel(&mut ctx, visible_roots, area, output)?,
+        DiagramAlgorithm::Balance => layout_balance(&mut ctx, visible_roots, area, output)?,
     }
 
-    // Count ALL hidden nodes including their descendants (Rubber Duck #20).
-    let mut hidden_total = 0usize;
-    let mut hidden_titles = Vec::new();
-    for &root in hidden_roots {
-        hidden_total = hidden_total.saturating_add(tree.subtree_count(root));
-        collect_subtree_titles(&tree, root, &mut hidden_titles);
-    }
+    // Count EVERY node not emitted into the diagram (hidden roots, descendants,
+    // children in 1-level layouts, >6 children in panels, assistant subtrees).
+    let hidden_nodes: Vec<&DiagramNode> = tree
+        .nodes
+        .iter()
+        .filter(|node| !ctx.rendered_rows.contains(&node.row_id))
+        .collect();
+    let hidden_total = hidden_nodes.len();
     if hidden_total > 0 {
+        let hidden_titles: Vec<String> = hidden_nodes
+            .iter()
+            .take(16)
+            .map(|n| n.title.clone())
+            .collect();
         output.diagnostics.add(
             SmartViewDiagnosticCode::NodesExceedLayoutCapacity,
-            tree.nodes.get(hidden_roots[0]).map(|n| n.row_id),
+            Some(hidden_nodes[0].row_id),
             None,
         );
         let badge_rect = SceneRect {
@@ -151,7 +158,7 @@ pub(crate) fn build_diagram_scene(
             badge_fill,
             darken(badge_fill, 0.2),
             false,
-            SeriesKey::Row(tree.nodes[hidden_roots[0]].row_id),
+            SeriesKey::Row(hidden_nodes[0].row_id),
             None,
             output,
         )?;
@@ -198,6 +205,7 @@ struct LayoutEnv<'a> {
     reverse: bool,
     color_mode: DiagramColorMode,
     branch_of: Vec<usize>,
+    rendered_rows: std::collections::HashSet<crate::data_table::RowId>,
 }
 
 impl<'a> LayoutEnv<'a> {
@@ -258,12 +266,13 @@ impl<'a> LayoutEnv<'a> {
     }
 
     fn emit_node_hit(
-        &self,
+        &mut self,
         node: &DiagramNode,
         bounds: SceneRect,
         edit_bounds: SceneRect,
         output: &mut OutputBuilder<'_>,
     ) -> Result<(), BuildFailure> {
+        self.rendered_rows.insert(node.row_id);
         let tooltip = if node.description.is_empty() {
             node.title.clone()
         } else {
@@ -293,16 +302,6 @@ fn compute_branch_indices(tree: &DiagramTree) -> Vec<usize> {
         }
     }
     branch
-}
-
-fn collect_subtree_titles(tree: &DiagramTree, idx: usize, out: &mut Vec<String>) {
-    if out.len() >= 16 {
-        return;
-    }
-    out.push(tree.nodes[idx].title.clone());
-    for &child in &tree.nodes[idx].children {
-        collect_subtree_titles(tree, child, out);
-    }
 }
 
 fn emit_diagram_header(
@@ -385,7 +384,7 @@ fn diagram_content_bounds(object: &SmartObjectRef, rect: SceneRect) -> SceneRect
 // ============================================================================
 
 fn layout_grid(
-    env: &LayoutEnv<'_>,
+    env: &mut LayoutEnv<'_>,
     roots: &[usize],
     area: SceneRect,
     output: &mut OutputBuilder<'_>,
@@ -443,7 +442,7 @@ fn layout_grid(
 /// Renders a diagram card/block supporting accent styles, avatars, image slots,
 /// and optional level-2 child panels or bullet rows.
 fn emit_rich_card(
-    env: &LayoutEnv<'_>,
+    env: &mut LayoutEnv<'_>,
     node_idx: usize,
     slot: usize,
     rect: SceneRect,
@@ -827,7 +826,7 @@ fn emit_rich_card(
 // ============================================================================
 
 fn layout_flow(
-    env: &LayoutEnv<'_>,
+    env: &mut LayoutEnv<'_>,
     roots: &[usize],
     area: SceneRect,
     output: &mut OutputBuilder<'_>,
@@ -852,11 +851,7 @@ fn layout_flow(
 
     let mut boxes = Vec::with_capacity(count);
     for (i, &node_idx) in roots.iter().enumerate() {
-        let visual_i = if env.reverse && !vertical {
-            count - 1 - i
-        } else {
-            i
-        };
+        let visual_i = if env.reverse { count - 1 - i } else { i };
         let frac = if count <= 1 {
             0.0
         } else {
@@ -867,7 +862,7 @@ fn layout_flow(
                 ((area.height - gap * (count.saturating_sub(1) as f64)) / count as f64).max(20.0);
             SceneRect {
                 x: area.x,
-                y: area.y + i as f64 * (item_h + gap),
+                y: area.y + visual_i as f64 * (item_h + gap),
                 width: area.width,
                 height: item_h,
             }
@@ -907,10 +902,17 @@ fn layout_flow(
             let (_, _, a) = pair[0];
             let (_, _, b) = pair[1];
             let (start, end) = if vertical {
-                (
-                    [a.x + a.width * 0.5, a.y + a.height + 2.0],
-                    [b.x + b.width * 0.5, b.y - 2.0],
-                )
+                if env.reverse {
+                    (
+                        [a.x + a.width * 0.5, a.y - 2.0],
+                        [b.x + b.width * 0.5, b.y + b.height + 2.0],
+                    )
+                } else {
+                    (
+                        [a.x + a.width * 0.5, a.y + a.height + 2.0],
+                        [b.x + b.width * 0.5, b.y - 2.0],
+                    )
+                }
             } else if env.reverse {
                 (
                     [a.x - 2.0, a.y + a.height * 0.5],
@@ -934,7 +936,7 @@ fn layout_flow(
 }
 
 fn layout_snake_flow(
-    env: &LayoutEnv<'_>,
+    env: &mut LayoutEnv<'_>,
     roots: &[usize],
     area: SceneRect,
     output: &mut OutputBuilder<'_>,
@@ -995,7 +997,7 @@ fn layout_snake_flow(
 }
 
 fn layout_sequence_track(
-    env: &LayoutEnv<'_>,
+    env: &mut LayoutEnv<'_>,
     roots: &[usize],
     area: SceneRect,
     output: &mut OutputBuilder<'_>,
@@ -1112,7 +1114,7 @@ fn layout_sequence_track(
 // ============================================================================
 
 fn layout_cycle(
-    env: &LayoutEnv<'_>,
+    env: &mut LayoutEnv<'_>,
     roots: &[usize],
     area: SceneRect,
     output: &mut OutputBuilder<'_>,
@@ -1206,6 +1208,7 @@ fn layout_cycle(
     }
 
     if let Some(hub_idx) = hub_opt {
+        output.evaluate()?;
         let hub = &env.tree.nodes[hub_idx];
         let hub_r = (radius * 0.28).clamp(22.0, 52.0);
         let hub_rect = SceneRect {
@@ -1284,7 +1287,7 @@ fn layout_cycle(
 // ============================================================================
 
 fn layout_tree(
-    env: &LayoutEnv<'_>,
+    env: &mut LayoutEnv<'_>,
     roots: &[usize],
     area: SceneRect,
     output: &mut OutputBuilder<'_>,
@@ -1651,7 +1654,7 @@ fn place_tree_horizontal(
 }
 
 fn layout_indented_hierarchy(
-    env: &LayoutEnv<'_>,
+    env: &mut LayoutEnv<'_>,
     roots: &[usize],
     area: SceneRect,
     output: &mut OutputBuilder<'_>,
@@ -1708,7 +1711,7 @@ fn collect_preorder(tree: &DiagramTree, idx: usize, out: &mut Vec<usize>) {
 // ============================================================================
 
 fn layout_radial(
-    env: &LayoutEnv<'_>,
+    env: &mut LayoutEnv<'_>,
     roots: &[usize],
     area: SceneRect,
     output: &mut OutputBuilder<'_>,
@@ -1780,6 +1783,7 @@ fn layout_radial(
         env.emit_node_hit(sat, sat_rect, inset(sat_rect, 4.0), output)?;
     }
 
+    output.evaluate()?;
     let center = &env.tree.nodes[center_idx];
     let hub_rect = SceneRect {
         x: cx - hub_r,
@@ -1813,7 +1817,7 @@ fn layout_radial(
 // ============================================================================
 
 fn layout_venn(
-    env: &LayoutEnv<'_>,
+    env: &mut LayoutEnv<'_>,
     roots: &[usize],
     area: SceneRect,
     output: &mut OutputBuilder<'_>,
@@ -1891,7 +1895,7 @@ fn layout_venn(
 // ============================================================================
 
 fn layout_target(
-    env: &LayoutEnv<'_>,
+    env: &mut LayoutEnv<'_>,
     roots: &[usize],
     area: SceneRect,
     output: &mut OutputBuilder<'_>,
@@ -1952,7 +1956,7 @@ fn layout_target(
 // ============================================================================
 
 fn layout_matrix(
-    env: &LayoutEnv<'_>,
+    env: &mut LayoutEnv<'_>,
     roots: &[usize],
     area: SceneRect,
     output: &mut OutputBuilder<'_>,
@@ -2033,6 +2037,7 @@ fn layout_matrix(
     }
 
     if let Some(hub_idx) = hub_opt {
+        output.evaluate()?;
         let hub = &env.tree.nodes[hub_idx];
         let hub_w = (inner.width * 0.28).clamp(52.0, 120.0);
         let hub_h = (inner.height * 0.28).clamp(36.0, 76.0);
@@ -2069,7 +2074,7 @@ fn layout_matrix(
 // ============================================================================
 
 fn layout_pyramid(
-    env: &LayoutEnv<'_>,
+    env: &mut LayoutEnv<'_>,
     roots: &[usize],
     area: SceneRect,
     output: &mut OutputBuilder<'_>,
@@ -2177,7 +2182,7 @@ fn layout_pyramid(
 // ============================================================================
 
 fn layout_funnel(
-    env: &LayoutEnv<'_>,
+    env: &mut LayoutEnv<'_>,
     roots: &[usize],
     area: SceneRect,
     output: &mut OutputBuilder<'_>,
@@ -2258,7 +2263,7 @@ fn layout_funnel(
 // ============================================================================
 
 fn layout_balance(
-    env: &LayoutEnv<'_>,
+    env: &mut LayoutEnv<'_>,
     roots: &[usize],
     area: SceneRect,
     output: &mut OutputBuilder<'_>,

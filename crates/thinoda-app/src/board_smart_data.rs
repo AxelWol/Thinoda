@@ -59,6 +59,9 @@ struct DataDialog {
     next_provisional: u64,
     /// Share of the side-by-side body width given to the table.
     table_fraction: f32,
+    /// Tracks the last non-empty `node_id` of a cell being edited so clearing
+    /// and retyping a replacement still cascades `parent_id` references.
+    editing_node_id_origin: Option<((usize, usize), String)>,
 }
 
 struct SheetDraft<'a> {
@@ -179,6 +182,7 @@ pub(crate) fn open(
         provisional_rows: Vec::new(),
         next_provisional: u64::MAX,
         table_fraction: DEFAULT_TABLE_FRACTION,
+        editing_node_id_origin: None,
     };
     ctx.data_mut(|data| {
         data.insert_temp(dialog_id(object_id), state.clone());
@@ -935,14 +939,39 @@ fn show_grid_rows(ui: &mut Ui, state: &mut DataDialog, max_height: f32) {
                                             _ => None,
                                         };
                                         let edited_col_id = state.draft.columns[col_index].id;
+                                        let is_node_id_col = state
+                                            .bindings
+                                            .get(thinoda_core::smart_diagram::NODE_ID_ROLE)
+                                            .and_then(|cols| cols.first().copied())
+                                            == Some(edited_col_id);
+                                        if is_node_id_col {
+                                            let tracked = state
+                                                .editing_node_id_origin
+                                                .as_ref()
+                                                .filter(|(k, _)| *k == cell_key)
+                                                .map(|(_, id)| id.clone());
+                                            if tracked.is_none()
+                                                && let Some(old_id) = old_text.as_deref()
+                                                && !old_id.trim().is_empty()
+                                            {
+                                                state.editing_node_id_origin =
+                                                    Some((cell_key, old_id.to_owned()));
+                                            }
+                                        } else {
+                                            state.editing_node_id_origin = None;
+                                        }
                                         state.draft.rows[row_index].cells[col_index] = parsed;
-                                        // Cascade unique SmartArt node_id renames to matching parent_id cells.
-                                        if let (Some(old_id), Some(new_id)) = (old_text, new_text)
-                                            && state
-                                                .bindings
-                                                .get(thinoda_core::smart_diagram::NODE_ID_ROLE)
-                                                .and_then(|cols| cols.first().copied())
-                                                == Some(edited_col_id)
+                                        // Cascade unique SmartArt node_id renames to matching parent_id cells,
+                                        // even if the user cleared the cell before typing the new ID.
+                                        if is_node_id_col
+                                            && let Some(new_id) = new_text.as_deref()
+                                            && !new_id.trim().is_empty()
+                                            && let Some(origin_id) = state
+                                                .editing_node_id_origin
+                                                .as_ref()
+                                                .filter(|(k, _)| *k == cell_key)
+                                                .map(|(_, id)| id.clone())
+                                                .or(old_text)
                                             && let Ok(binding) =
                                                 thinoda_core::smart_diagram::DiagramBinding::from_smart_object(
                                                     &SmartObjectRef {
@@ -959,9 +988,11 @@ fn show_grid_rows(ui: &mut Ui, state: &mut DataDialog, max_height: f32) {
                                             thinoda_core::smart_diagram::cascade_parent_id_rename(
                                                 &mut state.draft,
                                                 &binding,
-                                                &old_id,
-                                                &new_id,
+                                                &origin_id,
+                                                new_id,
                                             );
+                                            state.editing_node_id_origin =
+                                                Some((cell_key, new_id.to_owned()));
                                             state.cell_text.clear();
                                         }
                                     }
@@ -2230,6 +2261,7 @@ mod tests {
             provisional_rows: Vec::new(),
             next_provisional: u64::MAX,
             table_fraction: DEFAULT_TABLE_FRACTION,
+            editing_node_id_origin: None,
         };
         let values = vec![vec!["1.234".into()]];
         assert!(paste_has_ambiguity(&state, &values));

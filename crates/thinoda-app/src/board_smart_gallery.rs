@@ -17,10 +17,15 @@ use thinoda_core::{
 
 use crate::{app::ThinodaApp, i18n::t};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 enum GalleryMode {
     Insert,
-    SwitchLayout(CanvasObjectId),
+    SwitchLayout {
+        object_id: CanvasObjectId,
+        document_key: String,
+        document_instance: u64,
+        sheet_index: usize,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -86,7 +91,12 @@ pub(crate) fn open_insert(ctx: &Context) {
     });
 }
 
-pub(crate) fn open_switch_layout(ctx: &Context, object_id: CanvasObjectId, current_def: &str) {
+pub(crate) fn open_switch_layout(
+    ctx: &Context,
+    document: &crate::doc::OpenDoc,
+    object_id: CanvasObjectId,
+    current_def: &str,
+) {
     let initial_filter = builtin_smart_view_definitions()
         .iter()
         .find(|d| d.id == current_def)
@@ -96,7 +106,12 @@ pub(crate) fn open_switch_layout(ctx: &Context, object_id: CanvasObjectId, curre
         data.insert_temp(
             gallery_state_id(),
             GalleryState {
-                mode: GalleryMode::SwitchLayout(object_id),
+                mode: GalleryMode::SwitchLayout {
+                    object_id,
+                    document_key: document.key.clone(),
+                    document_instance: document.doc.instance_id(),
+                    sheet_index: document.doc.active_index(),
+                },
                 filter: initial_filter,
                 search: String::new(),
                 selected_id: current_def.to_owned(),
@@ -268,7 +283,7 @@ fn show_gallery_dialog(ctx: &Context, app: &mut ThinodaApp) {
     let mut open = true;
     let mut confirm: Option<String> = None;
     let mut cancel = false;
-    let switch_only = matches!(state.mode, GalleryMode::SwitchLayout(_));
+    let switch_only = matches!(state.mode, GalleryMode::SwitchLayout { .. });
     let window_title = if switch_only {
         t("Change SmartArt layout")
     } else {
@@ -448,13 +463,32 @@ fn show_gallery_dialog(ctx: &Context, app: &mut ThinodaApp) {
             GalleryMode::Insert => {
                 app.insert_board_smart_object_public(ctx, &chosen_id);
             }
-            GalleryMode::SwitchLayout(obj_id) => {
-                if let Some(doc) = app.doc_mut()
+            GalleryMode::SwitchLayout {
+                object_id,
+                document_key,
+                document_instance,
+                sheet_index,
+            } => {
+                let mut err: Option<String> = None;
+                let matches_owner = app.doc().is_some_and(|doc| {
+                    doc.key == document_key
+                        && doc.doc.instance_id() == document_instance
+                        && doc.doc.active_index() == sheet_index
+                });
+                if !matches_owner {
+                    err = Some(
+                        t("The original document or sheet is no longer active. Cancel and reopen this dialog.")
+                            .to_owned(),
+                    );
+                } else if let Some(doc) = app.doc_mut()
                     && let Err(error) =
                         doc.view
-                            .smart_diagram_switch_layout(&mut doc.doc, obj_id, &chosen_id)
+                            .smart_diagram_switch_layout(&mut doc.doc, object_id, &chosen_id)
                 {
-                    app.toasts.error(error.to_string());
+                    err = Some(error.to_string());
+                }
+                if let Some(error) = err {
+                    app.toasts.error(error);
                 }
             }
         }
@@ -664,7 +698,11 @@ fn show_part_toolbar(ctx: &Context, app: &mut ThinodaApp) {
     let Some(act) = action else { return };
     let mut err: Option<String> = None;
     match act {
-        PartAction::SwitchLayout => open_switch_layout(ctx, obj_id, &current_def),
+        PartAction::SwitchLayout => {
+            if let Some(doc) = app.doc() {
+                open_switch_layout(ctx, doc, obj_id, &current_def);
+            }
+        }
         PartAction::EditText => {
             if let Some(doc) = app.doc_mut() {
                 doc.view.begin_smart_part_edit(&doc.doc, obj_id, row_id);
@@ -789,7 +827,12 @@ mod tests {
         assert_eq!(initial_rows, 4);
 
         // Open gallery in Switch Layout mode and switch to Basic cycle preserving data.
-        open_switch_layout(&harness.ctx, obj_id, "diagram.process.chevron");
+        open_switch_layout(
+            &harness.ctx,
+            harness.state().doc().unwrap(),
+            obj_id,
+            "diagram.process.chevron",
+        );
         harness.run_steps(4);
         harness
             .get_by_role_and_label(egui::Role::Button, "Cycle")
