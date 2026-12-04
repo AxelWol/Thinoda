@@ -17,6 +17,79 @@ pub trait Host {
         &self,
         bookmark: &[u8],
     ) -> Result<(std::path::PathBuf, Option<Vec<u8>>), String>;
+
+    /// True where UIKit can show several windows of the app (iPadOS).
+    fn supports_multiple_windows(&self) -> bool {
+        false
+    }
+    /// Asks UIKit for a new window scene, reported later by `scene_connected`.
+    fn request_window(&self) -> Result<(), String> {
+        Err("multiple windows are unavailable".into())
+    }
+    fn scene_window(&self, _scene: &str) -> SceneWindow {
+        SceneWindow::Missing
+    }
+    /// Records the document a scene shows so iPadOS can restore the window.
+    fn set_window_document(&self, _scene: &str, _path: Option<&Path>) {}
+    /// Dismisses a scene whose document window is gone.
+    fn close_window(&self, _scene: &str) {}
+    /// Safe-area insets of the scene's window, in UIKit points.
+    fn window_insets(&self, _scene: &str) -> Option<egui::epaint::MarginF32> {
+        None
+    }
+}
+
+/// Whether a connected scene already shows a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SceneWindow {
+    Missing,
+    Empty,
+    Attached,
+}
+
+/// What a newly connected scene should show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Restore {
+    /// A new scene: the next requested document, or a new mind map.
+    Fresh,
+    /// A restored document window.
+    Path(std::path::PathBuf),
+    /// A restored window whose document was never saved; recovery owns it.
+    Empty,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SceneEvent {
+    Connected { scene: String, restore: Restore },
+    Disconnected { scene: String },
+}
+
+#[cfg(target_os = "ios")]
+thread_local! {
+    static SCENE_EVENTS: std::cell::RefCell<Vec<SceneEvent>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Queues a UIKit scene connection for the app's next frame.
+#[cfg(target_os = "ios")]
+pub fn scene_connected(scene: String, restore: Restore) {
+    push_scene_event(SceneEvent::Connected { scene, restore });
+}
+
+#[cfg(target_os = "ios")]
+pub fn scene_disconnected(scene: String) {
+    push_scene_event(SceneEvent::Disconnected { scene });
+}
+
+#[cfg(target_os = "ios")]
+fn push_scene_event(event: SceneEvent) {
+    SCENE_EVENTS.with(|events| events.borrow_mut().push(event));
+    files::request_repaint();
+}
+
+#[cfg(target_os = "ios")]
+pub(crate) fn take_scene_events() -> Vec<SceneEvent> {
+    SCENE_EVENTS.with(std::cell::RefCell::take)
 }
 
 #[cfg(any(target_os = "ios", test))]

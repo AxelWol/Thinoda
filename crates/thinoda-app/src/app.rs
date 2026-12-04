@@ -29,6 +29,19 @@ use crate::{
     ui::CardOpenOrder,
 };
 
+#[cfg(any(target_os = "ios", test))]
+#[path = "scene_windows.rs"]
+mod scene_windows;
+
+/// iPhone shows a single window; elsewhere document windows are native.
+fn ios_multiple_windows() -> bool {
+    #[cfg(target_os = "ios")]
+    return crate::ios_bridge::with_host(|host| Ok(host.supports_multiple_windows()))
+        .unwrap_or(false);
+    #[cfg(not(target_os = "ios"))]
+    true
+}
+
 /// Save dialog filters for map documents.
 const MAP_FILTERS: &[files::Filter<'static>] = &[
     ("Thinoda", &["thinoda"]),
@@ -316,6 +329,8 @@ pub struct ThinodaApp {
     pub(crate) cloud_changes: crate::cloud_changes::CloudChanges,
     pub(crate) cloud_program: crate::cloud_program::CloudProgram,
     pub(crate) window_active_documents: HashMap<egui::ViewportId, String>,
+    #[cfg(any(target_os = "ios", test))]
+    pub(crate) scene_windows: scene_windows::SceneWindows,
     pub(crate) current_viewport: egui::ViewportId,
     pub(crate) drawing_document_window: bool,
     pub settings: Settings,
@@ -435,6 +450,8 @@ impl ThinodaApp {
             document_windows: HashMap::new(),
             file_ops: Default::default(),
             window_active_documents: HashMap::new(),
+            #[cfg(any(target_os = "ios", test))]
+            scene_windows: Default::default(),
             current_viewport: egui::ViewportId::ROOT,
             drawing_document_window: false,
             #[cfg(any(target_os = "windows", target_os = "macos", test))]
@@ -755,6 +772,18 @@ impl ThinodaApp {
         self.last_titles.remove(&viewport);
     }
 
+    /// Returns a closing document window and every panel it hosted to the main window.
+    fn return_window_viewports(&mut self, viewport: egui::ViewportId) {
+        self.return_planning_viewport(viewport);
+        self.return_zone_viewport(viewport);
+        self.return_pitch_viewport(viewport);
+        self.return_board_preflight_viewport(viewport);
+        self.return_ai_viewport(viewport);
+        self.return_print_viewport(viewport);
+        self.return_document_window_to_root(viewport);
+    }
+
+    #[cfg_attr(target_os = "ios", allow(dead_code))]
     fn move_active_to_new_window(&mut self, ctx: &Context) {
         let Some(key) = self.doc().map(|doc| doc.key.clone()) else {
             return;
@@ -1202,7 +1231,21 @@ impl ThinodaApp {
                     ctx.send_viewport_cmd_to(self.current_viewport, ViewportCommand::Close);
                 }
             }
-            Cmd::MoveToNewWindow => self.move_active_to_new_window(ctx),
+            Cmd::MoveToNewWindow => {
+                #[cfg(target_os = "ios")]
+                if let Err(error) = crate::ios_bridge::with_host(|host| {
+                    if host.supports_multiple_windows() {
+                        self.request_scene_window(host)
+                    } else {
+                        Err(t("Multiple windows are unavailable on this device").to_owned())
+                    }
+                }) {
+                    self.toasts
+                        .error(format!("{}: {error}", t("Could not open a new window")));
+                }
+                #[cfg(not(target_os = "ios"))]
+                self.move_active_to_new_window(ctx);
+            }
             Cmd::NextDoc => {
                 let visible = self.visible_document_indices(self.current_viewport);
                 if !visible.is_empty() {
@@ -1995,6 +2038,7 @@ impl ThinodaApp {
             }
             Cmd::MoveToNewWindow => {
                 !cfg!(target_arch = "wasm32")
+                    && ios_multiple_windows()
                     && self.current_viewport == egui::ViewportId::ROOT
                     && self.save_all.is_none()
                     && !self.saving_document()
@@ -3266,6 +3310,16 @@ impl ThinodaApp {
         self.last_frame = Instant::now();
         self.toasts.tick(dt);
         files::set_repaint_context(ctx);
+        #[cfg(target_os = "ios")]
+        {
+            let events = crate::ios_bridge::take_scene_events();
+            let _ = crate::ios_bridge::with_host(|host| {
+                if host.supports_multiple_windows() {
+                    self.update_scene_windows(ctx, host, events);
+                }
+                Ok(())
+            });
+        }
         for picked in files::take_picked() {
             let failure = match picked.purpose {
                 files::Purpose::Attachment(_) => t("Could not insert attachment"),
@@ -3538,13 +3592,7 @@ impl ThinodaApp {
                         doc.view.commit_edit(&mut doc.doc);
                     }
                 }
-                self.return_planning_viewport(viewport);
-                self.return_zone_viewport(viewport);
-                self.return_pitch_viewport(viewport);
-                self.return_board_preflight_viewport(viewport);
-                self.return_ai_viewport(viewport);
-                self.return_print_viewport(viewport);
-                self.return_document_window_to_root(viewport);
+                self.return_window_viewports(viewport);
                 ctx.request_repaint();
                 return;
             }

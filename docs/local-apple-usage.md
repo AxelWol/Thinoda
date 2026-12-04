@@ -117,6 +117,13 @@ The export-cancellation gesture is a phone sheet drag; it is not an iPad
 popover-dismissal check. System Files labels follow the simulator's language,
 independently of Thinoda's English test profile.
 
+`testP4cMoveDocumentToNewWindow` (iPad only; skipped on iPhone) moves the
+open document to a second scene and keeps a `p4c-new-window` screenshot.
+The save tests expect a fresh name: remove leftover `P2 local save*` and
+`P2 command save*` files from `$DATA/Documents` before rerunning them,
+otherwise Thinoda saves `… (2)` and the reopen check fails. The physical-iPad
+multi-window checklist is in `APPLE-PLATFORMS-ISSUES-178-179.md` §22.
+
 Before copy-in, install the app and seed the repository's non-sensitive
 fixture into this **simulator** container:
 

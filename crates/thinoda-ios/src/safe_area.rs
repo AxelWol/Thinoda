@@ -11,13 +11,15 @@ impl eframe::App for IosApp {
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         // winit's initial resize/focus events can precede UIKit's safe-area layout.
         // Read it each frame so scene activation and rotation cannot leave stale insets.
-        if let Some(insets) = window_insets() {
+        if let Some(window) = main_window() {
+            let insets = window_insets(&window);
             input.safe_area_insets = Some(egui_insets(insets, ctx.zoom_factor()));
         }
         self.0.borrow_mut().raw_input_hook(ctx, input);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        crate::platform::scenes::note_root(frame);
         show_safe_content(ui, |ui| self.0.borrow_mut().ui(ui, frame));
         #[cfg(all(target_abi = "sim", debug_assertions))]
         crate::probe::frame(ui.ctx());
@@ -28,18 +30,24 @@ impl eframe::App for IosApp {
     }
 }
 
+/// With several scenes the key window can belong to a document window, so the
+/// root viewport prefers the window eframe created for it.
 #[cfg(target_os = "ios")]
-fn window_insets() -> Option<egui::epaint::MarginF32> {
+fn main_window() -> Option<objc2::rc::Retained<objc2_ui_kit::UIWindow>> {
+    crate::platform::scenes::root_window()
+        .or_else(|| crate::platform::key_window(objc2_foundation::MainThreadMarker::new()?, false))
+}
+
+#[cfg(target_os = "ios")]
+pub(crate) fn window_insets(window: &objc2_ui_kit::UIWindow) -> egui::epaint::MarginF32 {
     use objc2::{
         msg_send,
         runtime::{AnyClass, AnyObject},
         sel,
     };
     use objc2_core_foundation::CGRect;
-    use objc2_foundation::{MainThreadMarker, NSArray, NSObjectProtocol};
+    use objc2_foundation::{NSArray, NSObjectProtocol};
 
-    let mtm = MainThreadMarker::new()?;
-    let window = crate::platform::key_window(mtm, false)?;
     let native = window.safeAreaInsets();
     let mut insets = egui::epaint::MarginF32 {
         top: native.top as f32,
@@ -57,7 +65,7 @@ fn window_insets() -> Option<egui::epaint::MarginF32> {
             if supported {
                 let kind: objc2::rc::Retained<AnyObject> = msg_send![kind, occlusionRegionKind];
                 let regions: objc2::rc::Retained<NSArray<AnyObject>> =
-                    msg_send![&*window, reservedRegionsOfKind: &*kind];
+                    msg_send![window, reservedRegionsOfKind: &*kind];
                 let bounds = window.bounds();
                 let viewport = egui::Rect::from_min_size(
                     egui::pos2(bounds.origin.x as f32, bounds.origin.y as f32),
@@ -77,7 +85,7 @@ fn window_insets() -> Option<egui::epaint::MarginF32> {
             }
         }
     }
-    Some(insets)
+    insets
 }
 
 #[cfg(any(target_os = "ios", test))]
