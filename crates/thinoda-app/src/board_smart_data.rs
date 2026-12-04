@@ -843,11 +843,15 @@ fn show_grid_header(ui: &mut Ui, state: &mut DataDialog) {
 fn show_grid_rows(ui: &mut Ui, state: &mut DataDialog, max_height: f32) {
     let row_count = state.draft.rows.len();
     let row_height = ui.spacing().interact_size.y.max(24.0);
+    let stride = row_height + ui.spacing().item_spacing.y;
+    let visible_height = ((row_count.max(1) as f32) * stride + 6.0)
+        .min(max_height)
+        .max(row_height.min(max_height));
     egui::ScrollArea::vertical()
         .id_salt(("smart_data_rows", state.object))
         .content_margin(0.0)
         .max_height(max_height)
-        .min_scrolled_height(0.0)
+        .min_scrolled_height(visible_height)
         .show_rows(ui, row_height, row_count, |ui, visible_rows| {
             egui::Grid::new(("smart_data_grid_table", state.object))
                 .striped(true)
@@ -1996,6 +2000,50 @@ mod tests {
         harness.run_steps(3);
         assert!(fraction(&harness) > DEFAULT_TABLE_FRACTION + 0.1);
         assert!((preview_left(&harness) - (before + 150.0)).abs() <= 4.0);
+
+        // Table rows must remain visibly tall (never collapsed to 0px) inside the split layout.
+        let first_row_btn = harness
+            .get_by_role_and_label(egui::Role::Button, "1")
+            .rect();
+        assert!(
+            first_row_btn.height() >= 20.0,
+            "table rows collapsed inside split layout: {first_row_btn:?}"
+        );
+        // Verify a SmartArt diagram's Title and Description cells are visibly rendered inside the split table.
+        let mut diag_app = ThinodaApp::headless();
+        let diag_id = {
+            let doc = diag_app.doc_mut().unwrap();
+            doc.view
+                .insert_board_smart_object(&mut doc.doc, "diagram.process.bending")
+                .unwrap()
+        };
+        let mut diag_h = Harness::builder()
+            .with_size(vec2(1200.0, 900.0))
+            .build_ui_state(
+                |ui, app: &mut ThinodaApp| {
+                    app.draw(ui);
+                    show(ui.ctx(), app);
+                },
+                diag_app,
+            );
+        crate::install_context(&diag_h.ctx);
+        diag_h.run_steps(3);
+        open(&diag_h.ctx, diag_h.state().doc().unwrap(), diag_id).unwrap();
+        diag_h.run_steps(5);
+        for cell_label in [
+            "Discover",
+            "Identify the problem",
+            "Deliver",
+            "Release and review",
+        ] {
+            let rect = diag_h
+                .get_by_role_and_label(egui::Role::Button, cell_label)
+                .rect();
+            assert!(
+                rect.height() >= 20.0 && rect.width() >= 40.0,
+                "cell {cell_label} not visibly rendered: {rect:?}"
+            );
+        }
     }
 
     #[test]
