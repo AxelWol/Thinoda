@@ -827,7 +827,7 @@ impl MapView {
                 }
                 if is_scatter {
                     bindings.insert("x".into(), vec![x_or_category]);
-                    bindings.insert("y".into(), vec![y_or_value]);
+                    bindings.insert("values".into(), vec![y_or_value]);
                 } else {
                     bindings.insert("category".into(), vec![x_or_category]);
                     let mut values = vec![y_or_value];

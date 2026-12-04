@@ -58,6 +58,8 @@ struct DataDialog {
     provisional_columns: Vec<ColumnId>,
     provisional_rows: Vec<RowId>,
     next_provisional: u64,
+    /// Share of the side-by-side body width given to the table.
+    table_fraction: f32,
 }
 
 struct SheetDraft<'a> {
@@ -172,6 +174,7 @@ pub(crate) fn open(
         provisional_columns: Vec::new(),
         provisional_rows: Vec::new(),
         next_provisional: u64::MAX,
+        table_fraction: DEFAULT_TABLE_FRACTION,
     };
     ctx.data_mut(|data| {
         data.insert_temp(dialog_id(object_id), state.clone());
@@ -364,21 +367,125 @@ fn show_body(
         ui.separator();
         show_preview(ui, state);
     } else {
-        ui.columns(2, |columns| {
-            show_grid(
-                &mut columns[0],
-                state,
-                row_viewport_height,
-                copy_clipboard,
-                read_clipboard,
-            );
-            show_preview(&mut columns[1], state);
-        });
+        show_split(
+            ui,
+            state,
+            row_viewport_height,
+            copy_clipboard,
+            read_clipboard,
+        );
     }
     ui.separator();
     show_bindings(ui, state);
     ui.separator();
     show_diagnostics(ui, state);
+}
+
+const DEFAULT_TABLE_FRACTION: f32 = 0.5;
+const SPLIT_HANDLE_WIDTH: f32 = 8.0;
+const MIN_SPLIT_PANE_WIDTH: f32 = 220.0;
+
+/// Returns the table and preview widths for a side-by-side body of `usable` width
+/// (excluding the divider), keeping both panes at least a readable minimum wide.
+fn split_widths(usable: f32, fraction: f32) -> (f32, f32) {
+    let usable = usable.max(0.0);
+    let minimum = MIN_SPLIT_PANE_WIDTH.min(usable * 0.5);
+    let fraction = if fraction.is_finite() {
+        fraction
+    } else {
+        DEFAULT_TABLE_FRACTION
+    };
+    let table = (usable * fraction).clamp(minimum, usable - minimum);
+    (table, usable - table)
+}
+
+fn show_split(
+    ui: &mut Ui,
+    state: &mut DataDialog,
+    row_viewport_height: f32,
+    copy_clipboard: &mut bool,
+    read_clipboard: &mut bool,
+) {
+    let spacing = ui.spacing().item_spacing.x;
+    let usable = ui.available_width() - SPLIT_HANDLE_WIDTH - 2.0 * spacing;
+    let (table_width, preview_width) = split_widths(usable, state.table_fraction);
+    let row = ui.horizontal_top(|ui| {
+        ui.allocate_ui_with_layout(
+            vec2(table_width, 0.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width(table_width);
+                show_grid(
+                    ui,
+                    state,
+                    row_viewport_height,
+                    copy_clipboard,
+                    read_clipboard,
+                );
+            },
+        );
+        let (handle, _) =
+            ui.allocate_exact_size(vec2(SPLIT_HANDLE_WIDTH, 0.0), egui::Sense::hover());
+        ui.allocate_ui_with_layout(
+            vec2(preview_width, 0.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                ui.set_width(preview_width);
+                show_preview(ui, state);
+            },
+        );
+        handle.x_range()
+    });
+    let body = row.response.rect;
+    let handle = egui::Rect::from_x_y_ranges(row.inner, body.y_range());
+    let response = ui
+        .interact(
+            handle,
+            egui::Id::unique(("smart_data_split", state.object)),
+            egui::Sense::click_and_drag(),
+        )
+        .on_hover_text(t("Drag to resize the table and preview"));
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Splitter, true, t("Resize table and preview"))
+    });
+    if response.hovered() || response.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+    }
+    if usable > 0.0 {
+        if response.dragged()
+            && let Some(pointer) = response.interact_pointer_pos()
+        {
+            let table = pointer.x - body.left() - spacing - SPLIT_HANDLE_WIDTH * 0.5;
+            state.table_fraction = split_widths(usable, table / usable).0 / usable;
+        }
+        if response.has_focus() {
+            let step = ui.input(|input| {
+                if input.key_pressed(egui::Key::ArrowLeft) {
+                    -0.05
+                } else if input.key_pressed(egui::Key::ArrowRight) {
+                    0.05
+                } else {
+                    0.0
+                }
+            });
+            if step != 0.0 {
+                state.table_fraction = split_widths(usable, state.table_fraction + step).0 / usable;
+            }
+        }
+    }
+    if response.double_clicked() {
+        state.table_fraction = DEFAULT_TABLE_FRACTION;
+    }
+    let visuals = ui.visuals();
+    let stroke = if response.dragged() || response.has_focus() {
+        visuals.widgets.active.fg_stroke
+    } else if response.hovered() {
+        visuals.widgets.hovered.fg_stroke
+    } else {
+        visuals.widgets.noninteractive.bg_stroke
+    };
+    ui.painter()
+        .vline(handle.center().x, handle.y_range(), stroke);
 }
 
 fn restore(
@@ -569,15 +676,20 @@ fn show_grid(
         }
     }
 
-    egui::ScrollArea::horizontal()
-        .id_salt(("smart_data_grid", state.object))
-        .content_margin(0.0)
-        .auto_shrink([false, true])
-        .min_scrolled_width(0.0)
-        .show(ui, |ui| {
-            show_grid_header(ui, state);
-            show_grid_rows(ui, state, row_viewport_height);
-        });
+    ui.scope(|ui| {
+        // A solid, always-visible bar reserves its own space and stays discoverable.
+        ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+        egui::ScrollArea::horizontal()
+            .id_salt(("smart_data_grid", state.object))
+            .content_margin(0.0)
+            .auto_shrink([false, true])
+            .min_scrolled_width(0.0)
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+            .show(ui, |ui| {
+                show_grid_header(ui, state);
+                show_grid_rows(ui, state, row_viewport_height);
+            });
+    });
 
     let diagnostics = diagnose_data_table(&DataTableRecord::Typed(state.draft.clone()));
     ui.label(format!("{} {}", t("Rows"), state.draft.rows.len()));
@@ -1275,8 +1387,10 @@ fn preview_scene(state: &DataDialog) -> SmartScene {
 }
 
 fn paint_preview(ui: &mut Ui, scene: &SmartScene) {
+    // Keep the scene's 16:9 design aspect so the preview grows with its pane.
+    let width = ui.available_width().max(120.0);
     let (rect, _) = ui.allocate_exact_size(
-        vec2(ui.available_width().max(120.0), 180.0),
+        vec2(width, (width * 360.0 / 640.0).clamp(140.0, 480.0)),
         egui::Sense::hover(),
     );
     let painter = ui.painter_at(rect);
@@ -1843,6 +1957,70 @@ mod tests {
     }
 
     #[test]
+    fn smart_data_divider_resizes_table_and_preview() {
+        let mut app = ThinodaApp::headless();
+        let doc = app.doc_mut().unwrap();
+        let id = doc
+            .view
+            .insert_board_smart_object(&mut doc.doc, "chart.line")
+            .unwrap();
+        let mut harness = Harness::builder()
+            .with_size(vec2(1200.0, 900.0))
+            .build_ui_state(
+                |ui, app: &mut ThinodaApp| {
+                    app.draw(ui);
+                    show(ui.ctx(), app);
+                },
+                app,
+            );
+        crate::install_context(&harness.ctx);
+        harness.run_steps(5);
+        open(&harness.ctx, harness.state().doc().unwrap(), id).unwrap();
+        harness.run_steps(5);
+        let active_id = egui::Id::unique("smart_object_data_dialog_active");
+        let fraction = |h: &Harness<'_, ThinodaApp>| {
+            h.ctx.data(|data| {
+                data.get_temp::<DataDialog>(active_id)
+                    .unwrap()
+                    .table_fraction
+            })
+        };
+        let preview_left = |h: &Harness<'_, ThinodaApp>| h.get_by_label("Preview").rect().left();
+        let before = preview_left(&harness);
+        let handle = harness.get_by_label("Resize table and preview").rect();
+        let start = handle.center();
+        let end = start + vec2(150.0, 0.0);
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for event in [
+            egui::Event::PointerMoved(start),
+            button(start, true),
+            egui::Event::PointerMoved(start.lerp(end, 0.5)),
+            egui::Event::PointerMoved(end),
+            button(end, false),
+        ] {
+            harness.event(event);
+            harness.run_steps(2);
+        }
+        harness.run_steps(3);
+        assert!(fraction(&harness) > DEFAULT_TABLE_FRACTION + 0.1);
+        assert!((preview_left(&harness) - (before + 150.0)).abs() <= 4.0);
+    }
+
+    #[test]
+    fn split_widths_keep_both_panes_readable() {
+        assert_eq!(split_widths(800.0, 0.5), (400.0, 400.0));
+        assert_eq!(split_widths(800.0, 0.0), (220.0, 580.0));
+        assert_eq!(split_widths(800.0, 1.0), (580.0, 220.0));
+        assert_eq!(split_widths(300.0, 0.9), (150.0, 150.0));
+        assert_eq!(split_widths(800.0, f32::NAN), (400.0, 400.0));
+    }
+
+    #[test]
     fn smart_data_window_keeps_its_dragged_size_and_footer() {
         let mut app = ThinodaApp::headless();
         let doc = app.doc_mut().unwrap();
@@ -2093,6 +2271,7 @@ mod tests {
             provisional_columns: Vec::new(),
             provisional_rows: Vec::new(),
             next_provisional: u64::MAX,
+            table_fraction: DEFAULT_TABLE_FRACTION,
         };
         let values = vec![vec!["1.234".into()]];
         assert!(paste_has_ambiguity(&state, &values));

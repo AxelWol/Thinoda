@@ -573,6 +573,19 @@ mod tests {
             let smart = object.smart.as_ref().unwrap();
             assert_eq!(smart.view.definition, definition.id);
             assert!(doc.sheet().data_tables.contains_key(&smart.table));
+            let table = doc.sheet().data_tables[&smart.table].as_typed().unwrap();
+            let scene = interpret_smart_view(
+                table,
+                smart,
+                Some(definition),
+                &SmartViewContext::default(),
+                InterpreterBudget::default(),
+            );
+            assert!(
+                !scene.placeholder,
+                "{} starter data does not render",
+                definition.id
+            );
             assert_eq!(view.board_selection, vec![id]);
             assert_eq!(doc.undo_label(), Some("Insert Smart Object"));
             assert!(doc.undo());

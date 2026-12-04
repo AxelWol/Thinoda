@@ -1122,6 +1122,14 @@ const DE: &[(&str, &str)] = &[
     ("Doughnut chart", "Ringdiagramm"),
     ("Scatter chart", "Punktdiagramm"),
     (
+        "Drag to resize the table and preview",
+        "Ziehen, um Tabelle und Vorschau anzupassen",
+    ),
+    (
+        "Resize table and preview",
+        "Größe von Tabelle und Vorschau anpassen",
+    ),
+    (
         "Unsupported Smart Object view",
         "Nicht unterstützte Smart-Objekt-Ansicht",
     ),
