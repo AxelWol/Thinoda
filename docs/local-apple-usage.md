@@ -1,3 +1,5 @@
+_Last updated: 2026-12-03 13:53:37 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+
 # Local Mac: build and run the iOS P1 spike
 
 This is the unsigned `Thinoda P1` simulator app, not an App Store or
@@ -601,6 +603,12 @@ identity. Keep `CODE_SIGN_STYLE=Automatic`, `CODE_SIGN_IDENTITY='Apple Developme
 each connected device with `-destination "platform=iOS,id=<device-udid>"`.
 Keep the existing Rust archive search path shown above. Never send account
 passwords, unlock/export keys remotely, or install an unsigned fallback.
+The app target references `ThinodaP1/ThinodaP1.entitlements` (iCloud
+Documents, container `iCloud.io.github.axelwol.thinoda`). Automatic signing
+adds the capability and container to the App ID and profile the first time
+a signed build runs; a free personal team cannot use it. Unsigned simulator
+builds ignore the file and save locally. See contract §23 for the iCloud
+device checks.
 SSH sessions cannot use the login Keychain for `codesign`
 (`errSecInternalComponent`). Build the library over SSH with
 `cargo build -p thinoda-ios --target aarch64-apple-ios`, then press Run in

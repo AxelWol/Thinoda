@@ -77,6 +77,7 @@ pub struct SmartObjectRef {
 pub struct SmartObjectRevision {
     pub object_edit_revision: u64,
     pub data_table_revision: Option<u64>,
+    pub data_table_hash: String,
     pub definition_hash: String,
     pub options_hash: String,
 }

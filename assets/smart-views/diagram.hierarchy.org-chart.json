@@ -1,0 +1,36 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 2,
+  "package": "thinoda.smart",
+  "id": "diagram.hierarchy.org-chart",
+  "title": "Organization chart",
+  "revision": 1,
+  "requires": [
+    "diagram.tree",
+    "mark.path",
+    "mark.text"
+  ],
+  "roles": [
+    "node_id",
+    "parent_id",
+    "title",
+    "description",
+    "node_type",
+    "badge",
+    "value",
+    "link",
+    "color"
+  ],
+  "mark": "diagram",
+  "category": "hierarchy",
+  "description": "Show reporting relationships including assistant roles.",
+  "diagram": {
+    "algorithm": "tree",
+    "direction": "top-down",
+    "nodeShape": "rounded-rect",
+    "assistants": true,
+    "colorMode": "by-level",
+    "starterPreset": "hierarchy"
+  }
+}

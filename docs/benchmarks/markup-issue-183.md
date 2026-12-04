@@ -1,3 +1,5 @@
+_Last updated: 2026-12-01 20:18:48 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+
 # Markup parse/layout benchmark (#183, §9.3)
 
 Recorded 2026-11 at commit `18d0e6ca` (branch `axelwol-markup-concept-183`).

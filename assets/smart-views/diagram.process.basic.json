@@ -1,0 +1,35 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 2,
+  "package": "thinoda.smart",
+  "id": "diagram.process.basic",
+  "title": "Basic process",
+  "revision": 1,
+  "requires": [
+    "diagram.flow",
+    "mark.path",
+    "mark.text"
+  ],
+  "roles": [
+    "node_id",
+    "parent_id",
+    "title",
+    "description",
+    "node_type",
+    "badge",
+    "value",
+    "link",
+    "color"
+  ],
+  "mark": "diagram",
+  "category": "process",
+  "description": "Show a linear progression of steps in a workflow.",
+  "diagram": {
+    "algorithm": "flow",
+    "direction": "horizontal",
+    "nodeShape": "rounded-rect",
+    "connector": "arrow",
+    "starterPreset": "process"
+  }
+}

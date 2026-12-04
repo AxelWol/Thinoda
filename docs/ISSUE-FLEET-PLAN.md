@@ -1,3 +1,5 @@
+_Last updated: 2026-12-02 18:25:35 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+
 # Thinoda issue fleet
 
 Planning baseline: 2026-12-01, main revision

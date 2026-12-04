@@ -1,0 +1,33 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 2,
+  "package": "thinoda.smart",
+  "id": "diagram.pyramid.list",
+  "title": "Pyramid list",
+  "revision": 1,
+  "requires": [
+    "diagram.pyramid",
+    "mark.path",
+    "mark.text"
+  ],
+  "roles": [
+    "node_id",
+    "parent_id",
+    "title",
+    "description",
+    "node_type",
+    "badge",
+    "value",
+    "link",
+    "color"
+  ],
+  "mark": "diagram",
+  "category": "pyramid",
+  "description": "Pair hierarchical pyramid tiers with aligned detail panels.",
+  "diagram": {
+    "algorithm": "pyramid",
+    "variant": "list",
+    "starterPreset": "pyramid"
+  }
+}

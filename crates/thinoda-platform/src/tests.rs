@@ -424,6 +424,7 @@ fn settings_roundtrip_every_field() {
         spell_check: true,
         check_for_updates: false,
         confirm_on_delete: false,
+        icloud_documents: false,
         window: Some(WindowState {
             width: 900.0,
             height: 650.0,

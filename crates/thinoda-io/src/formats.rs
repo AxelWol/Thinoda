@@ -178,6 +178,11 @@ pub(crate) fn native_import(bytes: &[u8]) -> Result<Workbook, IoError> {
                 "embedded resources require native format version 3".into(),
             ));
         }
+        if version < 59 && book.has_v2_smart_views() {
+            return Err(IoError::NewerVersion(
+                "SmartArt diagrams require native format version 59".into(),
+            ));
+        }
         if version < 4 && thinoda_core::notes::has_formatted_notes(&book) {
             return Err(IoError::Invalid(
                 "formatted notes require native format version 4".into(),
@@ -354,6 +359,11 @@ pub(crate) fn native_import(bytes: &[u8]) -> Result<Workbook, IoError> {
         Ok(book)
     } else {
         let book: Workbook = serde_json::from_slice(bytes)?;
+        if book.has_v2_smart_views() {
+            return Err(IoError::NewerVersion(
+                "SmartArt diagrams require native format version 59".into(),
+            ));
+        }
         if book.has_text_markup() || book.has_drawio_page_math() {
             return Err(IoError::NewerVersion(
                 "markup syntax metadata requires native format version 58".into(),

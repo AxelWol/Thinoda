@@ -812,7 +812,9 @@ impl ThinodaApp {
     /// through `exec` so pending card input is ordered before the open.
     pub fn open_path(&mut self, path: &Path) {
         #[cfg(target_os = "ios")]
-        let path = &crate::ios_bridge::files::prepare_open(path);
+        let Some(path) = &crate::ios_bridge::files::prepare_open(path) else {
+            return;
+        };
         if self.activate_open_path(path) {
             return;
         }
@@ -3312,6 +3314,7 @@ impl ThinodaApp {
         files::set_repaint_context(ctx);
         #[cfg(target_os = "ios")]
         {
+            crate::ios_bridge::files::set_prefer_icloud(self.settings.icloud_documents);
             let events = crate::ios_bridge::take_scene_events();
             let _ = crate::ios_bridge::with_host(|host| {
                 if host.supports_multiple_windows() {

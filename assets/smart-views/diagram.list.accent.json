@@ -1,0 +1,36 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 2,
+  "package": "thinoda.smart",
+  "id": "diagram.list.accent",
+  "title": "Square accent list",
+  "revision": 1,
+  "requires": [
+    "diagram.grid",
+    "mark.path",
+    "mark.text"
+  ],
+  "roles": [
+    "node_id",
+    "parent_id",
+    "title",
+    "description",
+    "node_type",
+    "badge",
+    "value",
+    "link",
+    "color"
+  ],
+  "mark": "diagram",
+  "category": "list",
+  "description": "Highlight key items with square badges and detail panels.",
+  "diagram": {
+    "algorithm": "grid",
+    "direction": "vertical",
+    "nodeShape": "rounded-rect",
+    "accent": "square-badge",
+    "columns": 1,
+    "starterPreset": "list"
+  }
+}

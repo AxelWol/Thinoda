@@ -1,4 +1,4 @@
-_Last updated: 2026-12-01 13:24:16 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-02 13:50:35 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # Apple iOS P1 feasibility spike
 

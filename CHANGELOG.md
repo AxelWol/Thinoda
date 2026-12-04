@@ -1,4 +1,4 @@
-_Last updated: 2026-11-30 10:54:34 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-03 19:13:30 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # Changelog
 
@@ -38,6 +38,70 @@ while the version is `0.x`, breaking changes bump the minor version). See
   notes/changelog and download links (no automatic native installation).
 - Dismissible update notices in all ten languages and light/dark mode,
   bounded networking/backoff, lifecycle tests and updated privacy documentation.
+
+## [0.33.0](https://github.com/AxelWol/Thinoda/compare/v0.32.0...v0.33.0) (2026-12-03)
+
+
+### Features
+
+* **ai,#180:** P1a/P2 typed proposal contract and Propose task ([7e16afc](https://github.com/AxelWol/Thinoda/commit/7e16afc07b83d40e155e599051b5e294af0032a6))
+* **app:** matrix distribution commands, menus and help ([#181](https://github.com/AxelWol/Thinoda/issues/181)) ([898e99e](https://github.com/AxelWol/Thinoda/commit/898e99e7a206089c7a8c3c4063473efdbfc38de0))
+* **canvas:** route matrix distribution through board layout ([#181](https://github.com/AxelWol/Thinoda/issues/181)) ([90bd223](https://github.com/AxelWol/Thinoda/commit/90bd223277a7d1f506d228c048542fc1f1351230))
+* **core:** add bounded markup projections ([725909f](https://github.com/AxelWol/Thinoda/commit/725909fef22163de7535bf4f983940dc2a8f366e))
+* **core:** add restricted markup math interchange ([ca214f0](https://github.com/AxelWol/Thinoda/commit/ca214f05e35593d28f4c77b8a334000a24108f64))
+* **core:** matrix distribution layout ([#181](https://github.com/AxelWol/Thinoda/issues/181)) ([8b63c7b](https://github.com/AxelWol/Thinoda/commit/8b63c7b4176f83d059c32dbb22392f5c3261841d))
+* **drawio:** import and export draw.io math as markup math ([#183](https://github.com/AxelWol/Thinoda/issues/183) P6) ([f946796](https://github.com/AxelWol/Thinoda/commit/f946796c6ea2358a1772616665ae424aa8e0ed45))
+* **ios:** add native app icon appearance variants ([770b284](https://github.com/AxelWol/Thinoda/commit/770b284bd5598ca7e32b620fa78ff82683646c65))
+* **ios:** hardware keyboard pin and accessible detached menus ([adf20b3](https://github.com/AxelWol/Thinoda/commit/adf20b3becdd931a67c6ab7a73413824f8ce48df))
+* **ios:** start native iOS P1 spike ([1862b19](https://github.com/AxelWol/Thinoda/commit/1862b19193d939f27fca4362c626ec532d67fa4d))
+* **markup:** add retained run shaping ([cb03d01](https://github.com/AxelWol/Thinoda/commit/cb03d0167dfbed1b0ecb99131ef2145fc117fd9e))
+
+
+### Bug Fixes
+
+* **ai:** give proposal requests a reasoning-safe token budget ([#180](https://github.com/AxelWol/Thinoda/issues/180)) ([a52e78e](https://github.com/AxelWol/Thinoda/commit/a52e78e4357b122506cf905fad154264ed5b7fa7))
+* **ai:** scale stream limits with the completion budget ([#180](https://github.com/AxelWol/Thinoda/issues/180)) ([767d5ea](https://github.com/AxelWol/Thinoda/commit/767d5eacb3d606b911344a1ce8237bf8f16f0518))
+* **ci:** match simulator host architecture to the Rust archive ([97da8bb](https://github.com/AxelWol/Thinoda/commit/97da8bb895857d844a4c6f70168df9bf6d300695))
+* **ci:** use GitHub Xcode 27 runner label ([27fedc2](https://github.com/AxelWol/Thinoda/commit/27fedc2852c92b8c21377230ec9afd7acd517eeb))
+* **ios:** add asset catalog root metadata ([995ec75](https://github.com/AxelWol/Thinoda/commit/995ec752b0260e450e4d7957d7bc422c107282bf))
+* **ios:** adopt UIKit scenes for the simulator host ([5c87895](https://github.com/AxelWol/Thinoda/commit/5c87895ed3738c74f10f39ddb8893df1002e6ffe))
+* **ios:** initialize the simulator Metal renderer ([9277deb](https://github.com/AxelWol/Thinoda/commit/9277deb71791f4e6d889027752f1ea940ef5affa))
+* **ios:** keep app controls inside UIKit safe areas ([29a6b6d](https://github.com/AxelWol/Thinoda/commit/29a6b6d8b72439b129ddeb06b8931feb4990b237))
+* **ios:** link Keychain services and align native deployment targets ([29abb5a](https://github.com/AxelWol/Thinoda/commit/29abb5a98498c2a49ec7c59ff74cb9d0d7b29cf6))
+* **ios:** resolve host inputs from Xcode's project directory ([2ea2ffa](https://github.com/AxelWol/Thinoda/commit/2ea2ffa6b0bac9e9c4f0e127d292ffc50849f1eb))
+* **ios:** resolve target-specific unused code warnings ([6a15856](https://github.com/AxelWol/Thinoda/commit/6a1585643353997307a8ba20fbebbbc0a333e8b0))
+* **ios:** restore headless clipboard bridge ([2fc7aa6](https://github.com/AxelWol/Thinoda/commit/2fc7aa6de9cce6c80d19f3c80fc2f9158c4669d6))
+* **platform:** keep credential decoding available on wasm32 ([6862bb2](https://github.com/AxelWol/Thinoda/commit/6862bb2065c099be91a53103928a27698f035eb8))
+* **web:** keep mobile canvas content inside safe areas ([b34378b](https://github.com/AxelWol/Thinoda/commit/b34378b71f6b5e2490701e7851c71d3d5d8bbb92))
+* **web:** retain shared cloud credential decoder on wasm32 ([084ded6](https://github.com/AxelWol/Thinoda/commit/084ded638de4a7b4a0b664364abe7597ea58f661))
+
+
+### Documentation
+
+* **#180:** record approved decisions D1-D5 and extension point ([9bb11ed](https://github.com/AxelWol/Thinoda/commit/9bb11ed66b1842dcf140ee7210efe4b3eb35f27c))
+* AI across maps, boards and object types concept and plan ([#180](https://github.com/AxelWol/Thinoda/issues/180)) ([eb6a477](https://github.com/AxelWol/Thinoda/commit/eb6a47765a596047ae49f634aa7df9790bf88475))
+* **ai:** help, locales and READMEs for board AI ([#180](https://github.com/AxelWol/Thinoda/issues/180) P7) ([aa6c621](https://github.com/AxelWol/Thinoda/commit/aa6c62139618aea4fa661ec44374a9ba004b414f))
+* Apple platforms feasibility contract for [#178](https://github.com/AxelWol/Thinoda/issues/178)/[#179](https://github.com/AxelWol/Thinoda/issues/179) ([bc8c00c](https://github.com/AxelWol/Thinoda/commit/bc8c00cb1133036401c90a3d24dae18608696b98))
+* **apple:** record bundle ID decision for [#178](https://github.com/AxelWol/Thinoda/issues/178)/[#179](https://github.com/AxelWol/Thinoda/issues/179) ([2f9b29f](https://github.com/AxelWol/Thinoda/commit/2f9b29fbad98a231372826d179a3caeff58ff83e))
+* **apple:** record owner decisions for [#178](https://github.com/AxelWol/Thinoda/issues/178)/[#179](https://github.com/AxelWol/Thinoda/issues/179) ([8f0f3a6](https://github.com/AxelWol/Thinoda/commit/8f0f3a6335b31ccc0156ba23904d1128d6f11628))
+* describe matrix distribution ([#181](https://github.com/AxelWol/Thinoda/issues/181)) ([b9f3c9d](https://github.com/AxelWol/Thinoda/commit/b9f3c9d7c8734a9fb00398f342d16121fc26405e))
+* **ios:** record local simulator setup and scene launch blocker ([91b3956](https://github.com/AxelWol/Thinoda/commit/91b39569f94677f75f24cc3c73d5961c71d8be5d))
+* **ios:** record local simulator setup and scene launch blocker ([9f8f982](https://github.com/AxelWol/Thinoda/commit/9f8f98254d641c08cee0b38c3737c58143ca5d72))
+* **ios:** record successful Apple CI builds ([b16aea1](https://github.com/AxelWol/Thinoda/commit/b16aea15018ad9bc6a203f50330a325e43860303))
+* **ios:** use Device Hub for local simulator runs ([7da010d](https://github.com/AxelWol/Thinoda/commit/7da010d6d0b58bd17f30ff008ae1f5c3467c6b2a))
+* markup concept, plan and QA contract for [#183](https://github.com/AxelWol/Thinoda/issues/183) ([5786411](https://github.com/AxelWol/Thinoda/commit/57864115b3cecb9925e79f145aa6656d4a1dbf5a))
+* **markup:** accept bounded P1a cuts ([1e20a2f](https://github.com/AxelWol/Thinoda/commit/1e20a2f7f6a5e0d73742754258c77b9630d27af1))
+* **markup:** record P8 status and conformance review ([#183](https://github.com/AxelWol/Thinoda/issues/183)) ([989eb23](https://github.com/AxelWol/Thinoda/commit/989eb231f95ba268702b5ee13d7c5df719f6981c))
+* plan phased issue fleet and integration gates ([b005e6a](https://github.com/AxelWol/Thinoda/commit/b005e6a3d3681abdfdc25ca91ae03fa137b26a53))
+* reconcile fleet implementation and Apple QA status ([a035b0e](https://github.com/AxelWol/Thinoda/commit/a035b0e9b658cfe7fd75fabee6a00656fee8fa62))
+* record Apple simulator smoke and winit patch risk ([c4cb602](https://github.com/AxelWol/Thinoda/commit/c4cb60215bd75a5a008d652980a1a0b4661e216f))
+* record fleet implementation owners, decisions and version allocation ([8f91e60](https://github.com/AxelWol/Thinoda/commit/8f91e60d45038dead22fb04214897ed06eef9d95))
+* refresh docs-stamp for Apple platforms contract ([79ee46c](https://github.com/AxelWol/Thinoda/commit/79ee46c5f4beb884e35ad62db976cf64768e2ef9))
+* refresh docs-stamp for Apple platforms contract ([38d9751](https://github.com/AxelWol/Thinoda/commit/38d975198ca9af400fe01a9fd615825a7733e3da))
+* refresh P1 feasibility spike timestamps ([0f04c5f](https://github.com/AxelWol/Thinoda/commit/0f04c5f637c68bc2f07ea3a0d8c58bbee7ad270c))
+* refresh P1 runner correction timestamp ([d90d8ad](https://github.com/AxelWol/Thinoda/commit/d90d8ad1158507516e82dc108f1e5ee5e1ee8b05))
+* Smart Objects and Timeline contracts for [#184](https://github.com/AxelWol/Thinoda/issues/184)/[#185](https://github.com/AxelWol/Thinoda/issues/185) ([c824482](https://github.com/AxelWol/Thinoda/commit/c8244829f155897323cb5aa5f77ac146ee08ba1a))
+* stamp Apple platforms feasibility contract ([7f92143](https://github.com/AxelWol/Thinoda/commit/7f921431b3d7fc81d9a257a0285ec414fe219cc1))
 
 ## [0.32.0](https://github.com/AxelWol/Thinoda/compare/v0.31.0...v0.32.0) (2026-11-30)
 

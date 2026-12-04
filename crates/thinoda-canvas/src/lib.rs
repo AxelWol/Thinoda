@@ -48,6 +48,7 @@ mod relationship_editing;
 mod render;
 mod shape_effects;
 mod smart_object;
+mod smart_part_input;
 mod topic_drag;
 #[cfg(test)]
 mod topic_ordering_tests;
@@ -61,6 +62,7 @@ pub use render::{
     PaintOptions, THUMBNAIL_MIN_LABEL_SIZE, Xf, automatic_board_stroke, board_label_colors,
     color32, paint_map, paint_marker_colored, paint_thumbnail, resource_preview_texture,
 };
+pub use smart_object::paint_smart_preview;
 pub use view::{
     AddControlLabels, BoardLabelTarget, BoardLabels, BoardTool, CanvasOutput, CardTitleFormat,
     CardTitleInlineValues, CardTitleStyle, MapCanvas, MapView, NewTopicTitles, ObjectSelection,

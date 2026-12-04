@@ -12,7 +12,7 @@ use thinoda_core::{
 };
 
 /// Native `.thinoda` format version written by this build.
-pub const NATIVE_FORMAT_VERSION: u64 = 58;
+pub const NATIVE_FORMAT_VERSION: u64 = 59;
 
 /// Lowest native format version able to represent `book`.
 ///
@@ -45,7 +45,9 @@ pub const NATIVE_FORMAT_VERSION: u64 = 58;
 /// page math flag). A 58 file may also carry Smart Objects.
 /// Workbooks without newer content keep their previous format version.
 pub fn required_native_version(book: &Workbook) -> u64 {
-    if book.has_text_markup() || book.has_drawio_page_math() {
+    if book.has_v2_smart_views() {
+        59
+    } else if book.has_text_markup() || book.has_drawio_page_math() {
         58
     } else if book.has_smart_objects() || book.has_data_tables() {
         57

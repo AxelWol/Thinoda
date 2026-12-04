@@ -34,6 +34,7 @@ fn run() -> anyhow::Result<()> {
     platform::in_place::install();
     platform::scenes::install();
     thinoda_app::ios_bridge::restore_known_files();
+    platform::icloud::install();
     let paths = thinoda_platform::Paths::new()?;
     let startup = thinoda_app::start_services(paths, None);
     let options = eframe::NativeOptions {

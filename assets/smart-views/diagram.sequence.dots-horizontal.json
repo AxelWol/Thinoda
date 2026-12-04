@@ -1,0 +1,36 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 2,
+  "package": "thinoda.smart",
+  "id": "diagram.sequence.dots-horizontal",
+  "title": "Numbered milestone track",
+  "revision": 1,
+  "requires": [
+    "diagram.flow",
+    "mark.path",
+    "mark.point",
+    "mark.text"
+  ],
+  "roles": [
+    "node_id",
+    "parent_id",
+    "title",
+    "description",
+    "node_type",
+    "badge",
+    "value",
+    "link",
+    "color"
+  ],
+  "mark": "diagram",
+  "category": "sequence",
+  "description": "Show ordered milestones along a horizontal numbered track.",
+  "diagram": {
+    "algorithm": "flow",
+    "direction": "horizontal",
+    "alternating": true,
+    "numbering": true,
+    "starterPreset": "sequence"
+  }
+}

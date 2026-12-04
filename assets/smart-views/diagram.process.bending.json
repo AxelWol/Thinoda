@@ -1,0 +1,36 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 2,
+  "package": "thinoda.smart",
+  "id": "diagram.process.bending",
+  "title": "Bending process",
+  "revision": 1,
+  "requires": [
+    "diagram.flow",
+    "mark.path",
+    "mark.text"
+  ],
+  "roles": [
+    "node_id",
+    "parent_id",
+    "title",
+    "description",
+    "node_type",
+    "badge",
+    "value",
+    "link",
+    "color"
+  ],
+  "mark": "diagram",
+  "category": "process",
+  "description": "Show a longer sequential flow wrapping across rows.",
+  "diagram": {
+    "algorithm": "flow",
+    "direction": "snake",
+    "nodeShape": "rounded-rect",
+    "connector": "arrow",
+    "columns": 3,
+    "starterPreset": "process"
+  }
+}

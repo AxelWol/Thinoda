@@ -1,0 +1,34 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 2,
+  "package": "thinoda.smart",
+  "id": "diagram.relationship.linear-venn",
+  "title": "Linear Venn",
+  "revision": 1,
+  "requires": [
+    "diagram.venn",
+    "mark.path",
+    "mark.text"
+  ],
+  "roles": [
+    "node_id",
+    "parent_id",
+    "title",
+    "description",
+    "node_type",
+    "badge",
+    "value",
+    "link",
+    "color"
+  ],
+  "mark": "diagram",
+  "category": "relationship",
+  "description": "Show sequentially overlapping concepts along a horizontal line.",
+  "diagram": {
+    "algorithm": "venn",
+    "variant": "linear",
+    "maxVisibleRoots": 6,
+    "starterPreset": "venn"
+  }
+}

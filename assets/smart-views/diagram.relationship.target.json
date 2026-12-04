@@ -1,0 +1,33 @@
+{
+  "schema": "thinoda.smart-view",
+  "schemaVersion": 1,
+  "dslVersion": 2,
+  "package": "thinoda.smart",
+  "id": "diagram.relationship.target",
+  "title": "Basic target",
+  "revision": 1,
+  "requires": [
+    "diagram.target",
+    "mark.path",
+    "mark.text"
+  ],
+  "roles": [
+    "node_id",
+    "parent_id",
+    "title",
+    "description",
+    "node_type",
+    "badge",
+    "value",
+    "link",
+    "color"
+  ],
+  "mark": "diagram",
+  "category": "relationship",
+  "description": "Show concentric layers progressing toward a core goal.",
+  "diagram": {
+    "algorithm": "target",
+    "maxVisibleRoots": 6,
+    "starterPreset": "target"
+  }
+}

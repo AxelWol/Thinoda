@@ -6,7 +6,13 @@ use std::{
 
 #[cfg(target_os = "ios")]
 mod platform {
-    use std::cell::RefCell;
+    use std::{
+        cell::RefCell,
+        sync::{
+            Mutex, MutexGuard, OnceLock, PoisonError,
+            atomic::{AtomicBool, Ordering},
+        },
+    };
 
     use crate::files::{Picked, Purpose, Target};
 
@@ -15,6 +21,25 @@ mod platform {
     thread_local! {
         static PICKS: RefCell<Vec<Picked>> = const { RefCell::new(Vec::new()) };
         static CONTEXT: RefCell<Option<egui::Context>> = const { RefCell::new(None) };
+    }
+
+    /// The app's iCloud Drive `Documents` folder, once the host resolved it.
+    static ICLOUD: Mutex<Option<PathBuf>> = Mutex::new(None);
+    static PREFER_ICLOUD: AtomicBool = AtomicBool::new(true);
+    static DOWNLOADS: Mutex<Downloads> = Mutex::new(Downloads {
+        pending: Vec::new(),
+        done: Vec::new(),
+    });
+    /// Repaints from the host's background threads.
+    static SHARED_CONTEXT: OnceLock<egui::Context> = OnceLock::new();
+
+    struct Downloads {
+        pending: Vec<PathBuf>,
+        done: Vec<(PathBuf, Result<(), String>)>,
+    }
+
+    fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+        mutex.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn documents() -> io::Result<PathBuf> {
@@ -30,10 +55,72 @@ mod platform {
 
     pub(crate) fn set_context(ctx: &egui::Context) {
         CONTEXT.with(|slot| slot.replace(Some(ctx.clone())));
+        let _ = SHARED_CONTEXT.set(ctx.clone());
     }
 
     pub(crate) fn take_picked() -> Vec<Picked> {
+        let done = std::mem::take(&mut lock(&DOWNLOADS).done);
+        for (path, result) in done {
+            match result {
+                Ok(()) => queue_picked(Purpose::Open, vec![path], Vec::new()),
+                Err(error) => queue_picked(
+                    Purpose::Open,
+                    Vec::new(),
+                    vec![format!("{}: {error}", path.display())],
+                ),
+            }
+        }
         PICKS.with(RefCell::take)
+    }
+
+    /// Called by the host, from any thread, once it knows whether iCloud Drive
+    /// is available (`None` without an iCloud account or entitlement).
+    pub(crate) fn set_icloud_documents(dir: Option<PathBuf>) {
+        if let Some(dir) = &dir {
+            log::info!("iCloud Drive documents: {}", dir.display());
+        }
+        *lock(&ICLOUD) = dir;
+        restore_known();
+        repaint_shared();
+    }
+
+    pub(crate) fn icloud_documents() -> Option<PathBuf> {
+        lock(&ICLOUD).clone()
+    }
+
+    pub(crate) fn set_prefer_icloud(prefer: bool) {
+        PREFER_ICLOUD.store(prefer, Ordering::Relaxed);
+    }
+
+    /// Called by the host, from any thread, when the download it started for
+    /// `path` has finished. The file then opens like a picked file.
+    pub(crate) fn download_finished(path: PathBuf, result: Result<(), String>) {
+        {
+            let mut downloads = lock(&DOWNLOADS);
+            downloads.pending.retain(|pending| *pending != path);
+            downloads.done.push((path, result));
+        }
+        repaint_shared();
+    }
+
+    fn repaint_shared() {
+        if let Some(ctx) = SHARED_CONTEXT.get() {
+            ctx.request_repaint();
+        }
+    }
+
+    /// Starts downloading an evicted iCloud file once; it opens when done.
+    fn download(path: &Path) {
+        {
+            let mut downloads = lock(&DOWNLOADS);
+            if downloads.pending.iter().any(|pending| pending == path) {
+                return;
+            }
+            downloads.pending.push(path.to_path_buf());
+        }
+        if let Err(error) = crate::ios_bridge::with_host(|host| host.start_download(path)) {
+            download_finished(path.to_path_buf(), Err(error));
+        }
     }
 
     pub(crate) fn finish_pick(purpose: Purpose, paths: Vec<PathBuf>, mut errors: Vec<String>) {
@@ -103,16 +190,27 @@ mod platform {
     }
 
     /// Restores access to a file opened in place in an earlier session and
-    /// returns its current path, which differs if the file was moved.
-    pub(crate) fn prepare_open(path: &Path) -> PathBuf {
+    /// returns its current path, which differs if the file was moved. Returns
+    /// `None` while an evicted iCloud file downloads; it opens when done.
+    pub(crate) fn prepare_open(path: &Path) -> Option<PathBuf> {
+        if let Some(dir) = icloud_documents()
+            && is_within(path, &dir)
+        {
+            if !path.exists() && placeholder_for(path).is_some_and(|stub| stub.exists()) {
+                download(path);
+                return None;
+            }
+            thinoda_platform::fs::external::register(path);
+            return Some(path.to_path_buf());
+        }
         if thinoda_platform::fs::external::is_registered(path) {
-            return path.to_path_buf();
+            return Some(path.to_path_buf());
         }
         let Ok(dir) = store_dir() else {
-            return path.to_path_buf();
+            return Some(path.to_path_buf());
         };
         let Some(bookmark) = bookmark_for(&dir, path) else {
-            return path.to_path_buf();
+            return Some(path.to_path_buf());
         };
         match crate::ios_bridge::with_host(|host| host.resolve_bookmark(&bookmark)) {
             Ok((resolved, refreshed)) => {
@@ -126,21 +224,26 @@ mod platform {
                         );
                     }
                 }
-                resolved
+                Some(resolved)
             }
             Err(error) => {
                 log::warn!("Could not restore access to {}: {error}", path.display());
-                path.to_path_buf()
+                Some(path.to_path_buf())
             }
         }
     }
 
-    /// Keeps files opened in place in earlier sessions in the recent list,
-    /// although the sandbox hides them until their bookmark is resolved.
+    /// Keeps files opened in place in earlier sessions, and iCloud files
+    /// evicted from this device, in the recent list although they are hidden
+    /// until their bookmark is resolved or they are downloaded again.
     pub(crate) fn restore_known() {
-        if let Ok(dir) = store_dir() {
-            thinoda_platform::fs::external::set_restorable(bookmarked_paths(&dir));
+        let mut paths = store_dir()
+            .map(|dir| bookmarked_paths(&dir))
+            .unwrap_or_default();
+        if let Some(dir) = icloud_documents() {
+            paths.extend(evicted(&dir, EVICTED_LIMIT));
         }
+        thinoda_platform::fs::external::set_restorable(paths);
     }
 
     fn store_dir() -> io::Result<PathBuf> {
@@ -178,7 +281,23 @@ mod platform {
 
     pub(crate) fn save_target(name: &str, target: Target) -> io::Result<PathBuf> {
         let dir = match target {
-            Target::Document => documents()?,
+            Target::Document => {
+                if PREFER_ICLOUD.load(Ordering::Relaxed)
+                    && let Some(dir) = icloud_documents()
+                {
+                    match reserve_target(&dir, name) {
+                        Ok(path) => {
+                            // Writes to iCloud Drive must be coordinated.
+                            thinoda_platform::fs::external::register(&path);
+                            return Ok(path);
+                        }
+                        Err(error) => log::warn!(
+                            "Saving on this device: iCloud Drive refused {name}: {error}"
+                        ),
+                    }
+                }
+                documents()?
+            }
             Target::Download => exports(),
         };
         reserve_target(&dir, name)
@@ -205,6 +324,66 @@ pub(crate) use platform::*;
 
 fn names_exhausted() -> io::Error {
     io::Error::new(ErrorKind::AlreadyExists, "too many files with this name")
+}
+
+/// Evicted iCloud files listed as recent files; a larger folder is not scanned
+/// further.
+const EVICTED_LIMIT: usize = 512;
+/// Folder depth scanned for evicted iCloud files.
+const EVICTED_DEPTH: usize = 8;
+
+fn is_within(path: &Path, dir: &Path) -> bool {
+    path.starts_with(dir)
+        || fs::canonicalize(dir).is_ok_and(|dir| {
+            path.starts_with(&dir)
+                || path
+                    .parent()
+                    .and_then(|parent| fs::canonicalize(parent).ok())
+                    .is_some_and(|parent| parent.starts_with(&dir))
+        })
+}
+
+/// The placeholder iCloud leaves in place of an evicted file: `.Name.icloud`.
+fn placeholder_for(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?.to_str()?;
+    Some(path.with_file_name(format!(".{name}.icloud")))
+}
+
+/// The file an iCloud placeholder stands for.
+fn placeholder_target(stub: &Path) -> Option<PathBuf> {
+    let name = stub.file_name()?.to_str()?;
+    let name = name.strip_prefix('.')?.strip_suffix(".icloud")?;
+    (!name.is_empty()).then(|| stub.with_file_name(name))
+}
+
+/// Files evicted from this device below `dir`, found by their placeholders.
+fn evicted(dir: &Path, limit: usize) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut folders = vec![(dir.to_path_buf(), 0)];
+    while let Some((folder, depth)) = folders.pop() {
+        let Ok(entries) = fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                if depth < EVICTED_DEPTH {
+                    folders.push((path, depth + 1));
+                }
+            } else if let Some(target) = placeholder_target(&path) {
+                found.push(target);
+                if found.len() >= limit {
+                    found.sort();
+                    return found;
+                }
+            }
+        }
+    }
+    found.sort();
+    found
 }
 
 const BOOKMARKS: &str = "in-place-bookmarks.json";
@@ -384,6 +563,38 @@ mod tests {
         assert_eq!(fs::read(existing).unwrap(), b"old");
         assert_eq!(fs::read(source).unwrap(), b"new");
         assert!(import_copy(documents.path(), provider.path()).is_err());
+    }
+
+    #[test]
+    fn evicted_icloud_files_are_found_by_their_placeholders() {
+        let drive = tempfile::tempdir().unwrap();
+        let nested = drive.path().join("Projects");
+        fs::create_dir(&nested).unwrap();
+        fs::write(drive.path().join(".Plan.thinoda.icloud"), b"").unwrap();
+        fs::write(nested.join(".Flow.drawio.png.icloud"), b"").unwrap();
+        fs::write(drive.path().join("Local.thinoda"), b"").unwrap();
+        fs::write(drive.path().join(".icloud"), b"").unwrap();
+        fs::write(drive.path().join("..icloud"), b"").unwrap();
+
+        let found = evicted(drive.path(), EVICTED_LIMIT);
+        assert_eq!(
+            found,
+            [
+                drive.path().join("Plan.thinoda"),
+                nested.join("Flow.drawio.png"),
+            ]
+        );
+        assert_eq!(evicted(drive.path(), 1).len(), 1);
+
+        let plan = drive.path().join("Plan.thinoda");
+        let stub = placeholder_for(&plan).unwrap();
+        assert!(stub.exists());
+        assert_eq!(placeholder_target(&stub), Some(plan.clone()));
+        assert!(is_within(&plan, drive.path()));
+        assert!(!is_within(
+            Path::new("/elsewhere/Plan.thinoda"),
+            drive.path()
+        ));
     }
 
     #[test]
