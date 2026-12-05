@@ -1654,17 +1654,36 @@ Shift-Enter inserts a new line.
   active), the canvas sets egui's `IMEOutput`. egui-winit then calls
   `set_ime_allowed(true)`. The winit fork makes the view the first responder,
   which shows the software keyboard; iOS hides it when a hardware keyboard is
-  attached. Typed text arrives through `insertText`, and Return is normalized
-  to Enter (§20). Shift state comes from the hardware modifiers.
-- No winit or dependency change was needed.
+  attached. Typed text arrives through `insertText`, and a software Return is
+  normalized to Enter (§20). Shift state comes from the hardware modifiers.
+- While text input is active, the fork's window `pressesBegan` hands
+  printable presses to UIKit so they come back through `insertText`. Before
+  this change, Return was handled the same way. That relied on UIKit turning
+  a hardware Return into `insertText "\n"`, and nothing guarantees it does,
+  so Shift-Return would also lose its Shift. The AxelWol/winit fork commit
+  `0262e1ce` (branch `thinoda-ios-hardware-return`, on top of `b2151b09`)
+  treats Return and keypad Enter like other non-text keys: they arrive as
+  `NamedKey::Enter` with the current modifiers. This is the only backend
+  change; it is iOS-only and upstreamable, and Thinoda pins it in
+  `Cargo.toml`. Like Escape, the arrow keys and shortcuts, a delivered
+  Return press is not passed on to UIKit's responder chain. egui then
+  handles Enter and Shift-Enter exactly as on desktop.
+- Evidence limit: the simulator can't confirm this change. With the
+  software keyboard visible and no Simulator.app session (Xcode 27 on the
+  test Mac doesn't install it), XCTest's hardware `typeKey` delivers
+  characters, Tab and Shift. Return, Escape and Delete never reach any app
+  responder. An instrumented winit build showed this: those keys produced
+  no window or view `pressesBegan`, no `insertText`, no `deleteBackward`,
+  and no priority `UIKeyCommand`. Hardware Return, Shift-Return, Escape and
+  Backspace therefore need the owner's physical-device check.
 
 ### Known limits
 
 - The software keyboard has no Shift-Return, so Return always commits there.
   Multi-line text needs a hardware keyboard.
-- Without an active edit, software-keyboard keys act like desktop keys on the
-  selection. Backspace deletes the selected object (undoable), and Return on
-  a selected topic inserts a sibling.
+- Without an active edit, software- and hardware-keyboard keys act like
+  desktop keys on the selection. Backspace deletes the selected object
+  (undoable), and Return on a selected topic inserts a sibling.
 - The input rectangle is the whole canvas. There is no keyboard avoidance,
   so the keyboard can cover the selected object.
 - In a multi-selection of one topic plus board objects, typing edits the
@@ -1677,12 +1696,9 @@ Shift-Enter inserts a new line.
 | kittest `touch_keyboard_follows_a_single_text_capable_selection`: flag off → no request; card, shape → request; empty selection → none | passed |
 | kittest `touch_keyboard_stays_up_while_typing_seeds_and_enter_commits`: seeded shape label, Shift-Enter newline, Enter commit; seeded topic title | passed |
 | rustfmt, `cargo clippy --workspace --all-targets -D warnings`, `cargo test -p thinoda-canvas`, `cargo test -p thinoda-app --lib -- --test-threads=1`, wasm check of `thinoda-web` | all green on Windows |
-| XCTest `testTextInputFollowsSelection` (software keyboard shown on selection, seeded typing, hardware keys, deselect hides the keyboard) | **not run**: the Mac was unreachable over SSH when this was written |
-
-The XCTest and a regression run of the existing UI tests must pass on the
-iPhone and iPad simulators before this is merged. The keyboard now stays up
-after a map is created, because the root topic stays selected, and could
-cover controls that other tests use.
+| XCTest `testTextInputFollowsSelection`, iPhone 17 Pro (iOS 26.5) and iPad simulators: the software keyboard appears on selection; software typing seeds the edit and Return commits; hardware characters "Hw" seed the editor; deselect hides the keyboard | passed on both |
+| Hardware Return, Shift-Return, Escape and Backspace in the simulator | **not testable**: XCTest's special keys never reach the app (see Mechanism) |
+| Full UI-test regression on the iPhone and iPad simulators | iPhone: 15/15 passed. iPad: 15/16 passed; `testP2ExportPickerCancellation` (swipe-to-dismiss of the export sheet) fails 3 of 3 runs, and also fails on the develop base `b632be48` without this change, so it is a pre-existing iPad failure. |
 
 ### Owner device checks
 
@@ -1692,6 +1708,8 @@ cover controls that other tests use.
 2. iPad without a keyboard: the same as step 1.
 3. iPad with a Magic Keyboard or other hardware keyboard: no software
    keyboard. Select an object and type: editing starts with the first key.
-   Shift-Return inserts a new line; Return commits; Escape cancels.
+   Shift-Return inserts a new line; Return commits; Escape cancels;
+   Backspace deletes the last character while editing. These hardware keys
+   are verified only on the device (see Mechanism).
 4. Tap empty canvas: the keyboard goes away.
 5. Cmd-S and other shortcuts still work while an object is selected.

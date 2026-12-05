@@ -557,22 +557,25 @@
     XCTAssertTrue(keyboard.exists, @"Commit keeps the selection and its keyboard");
     [self capture:@"text-input-seeded-commit"];
 
-    // Hardware characters reach the same path through UIKeyInput while the view is first
-    // responder; hardware Return arrives as a key press, so Shift-Return breaks the line and
-    // Return commits.
+    // Hardware characters seed the edit through the same UIKeyInput path. The headless
+    // simulator drops XCTest's hardware Return, Escape and Delete before any app responder
+    // sees them, so the edit is committed with the software Return; hardware Return,
+    // Shift-Return, Escape and Backspace are physical-device checks (§24).
     [app typeKey:@"H" modifierFlags:0];
     [app typeKey:@"w" modifierFlags:0];
-    [app typeKey:XCUIKeyboardKeyReturn modifierFlags:XCUIKeyModifierShift];
-    [app typeKey:@"x" modifierFlags:0];
-    [app typeKey:XCUIKeyboardKeyReturn modifierFlags:0];
+    XCUIElement *hardwareEdit = [[app descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label == %@ AND value BEGINSWITH %@", @"Topic title", @"Hw"]].firstMatch;
+    XCTAssertTrue([hardwareEdit waitForExistenceWithTimeout:30], @"%@", app.debugDescription);
+    [app typeText:@"x\n"];
     XCUIElement *hardware = [app.switches matchingPredicate:
-        [NSPredicate predicateWithFormat:@"label CONTAINS %@ AND label ENDSWITH %@", @"Hw\nx", @"x"]].firstMatch;
+        [NSPredicate predicateWithFormat:@"label ENDSWITH %@", @"Hwx"]].firstMatch;
     XCTAssertTrue([hardware waitForExistenceWithTimeout:30], @"%@", app.debugDescription);
-    XCTAssertFalse(editor.exists, @"Hardware Return must commit the edit");
+    XCTAssertFalse(editor.exists, @"Return must commit the edit");
 
-    // Tapping empty canvas clears the selection and resigns the keyboard.
+    // Tapping empty canvas clears the selection and resigns the keyboard. The top strip stays
+    // clear of the phone's expanded board toolbar and the panel rail.
     XCUIElement *canvas = [self elementIn:app labels:@[@"Mind map canvas"]];
-    [[canvas coordinateWithNormalizedOffset:CGVectorMake(0.1, 0.15)] tap];
+    [[canvas coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.05)] tap];
     NSPredicate *gone = [NSPredicate predicateWithFormat:@"exists == NO"];
     XCTNSPredicateExpectation *hidden = [[XCTNSPredicateExpectation alloc]
         initWithPredicate:gone object:keyboard];
