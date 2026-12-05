@@ -119,6 +119,13 @@ The export-cancellation gesture is a phone sheet drag; it is not an iPad
 popover-dismissal check. System Files labels follow the simulator's language,
 independently of Thinoda's English test profile.
 
+`testP4cMoveDocumentToNewWindow` (iPad only; skipped on iPhone) moves the
+open document to a second scene and keeps a `p4c-new-window` screenshot.
+The save tests expect a fresh name: remove leftover `P2 local save*` and
+`P2 command save*` files from `$DATA/Documents` before rerunning them,
+otherwise Thinoda saves `… (2)` and the reopen check fails. The physical-iPad
+multi-window checklist is in `APPLE-PLATFORMS-ISSUES-178-179.md` §22.
+
 Before copy-in, install the app and seed the repository's non-sensitive
 fixture into this **simulator** container:
 
@@ -596,6 +603,12 @@ identity. Keep `CODE_SIGN_STYLE=Automatic`, `CODE_SIGN_IDENTITY='Apple Developme
 each connected device with `-destination "platform=iOS,id=<device-udid>"`.
 Keep the existing Rust archive search path shown above. Never send account
 passwords, unlock/export keys remotely, or install an unsigned fallback.
+The app target references `ThinodaP1/ThinodaP1.entitlements` (iCloud
+Documents, container `iCloud.io.github.axelwol.thinoda`). Automatic signing
+adds the capability and container to the App ID and profile the first time
+a signed build runs; a free personal team cannot use it. Unsigned simulator
+builds ignore the file and save locally. See contract §23 for the iCloud
+device checks.
 SSH sessions cannot use the login Keychain for `codesign`
 (`errSecInternalComponent`). Build the library over SSH with
 `cargo build -p thinoda-ios --target aarch64-apple-ios`, then press Run in

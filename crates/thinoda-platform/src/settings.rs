@@ -473,6 +473,9 @@ pub struct Settings {
     pub spell_check: bool,
     pub check_for_updates: bool,
     pub confirm_on_delete: bool,
+    /// iOS: save new documents to the app's iCloud Drive folder when iCloud is
+    /// available; otherwise they stay on the device.
+    pub icloud_documents: bool,
     /// Opt-in, local-only context-menu activation counts; never reorders menus.
     pub collect_menu_usage: bool,
     pub window: Option<WindowState>,
@@ -526,6 +529,7 @@ impl Default for Settings {
             spell_check: false,
             check_for_updates: true,
             confirm_on_delete: true,
+            icloud_documents: true,
             collect_menu_usage: false,
             window: None,
             last_open_dir: None,

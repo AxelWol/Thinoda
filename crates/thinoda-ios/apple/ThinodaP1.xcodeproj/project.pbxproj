@@ -183,6 +183,7 @@
 			buildSettings = {
 				CLANG_ENABLE_MODULES = YES;
 				CARGO_TARGET_SUBDIR = "aarch64-apple-ios/debug";
+				CODE_SIGN_ENTITLEMENTS = ThinodaP1/ThinodaP1.entitlements;
 				INFOPLIST_FILE = ThinodaP1/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -201,6 +202,7 @@
 			buildSettings = {
 				CLANG_ENABLE_MODULES = YES;
 				CARGO_TARGET_SUBDIR = "aarch64-apple-ios/release";
+				CODE_SIGN_ENTITLEMENTS = ThinodaP1/ThinodaP1.entitlements;
 				INFOPLIST_FILE = ThinodaP1/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
