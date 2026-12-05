@@ -10610,3 +10610,108 @@ fn matrix_distribution_mixes_topics_with_shapes_and_requires_floating_topics() {
     }
     assert!(h.state().errors.is_empty(), "{:?}", h.state().errors);
 }
+
+fn keyboard_requested(h: &Harness<'static, State>) -> bool {
+    h.output().platform_output.ime.is_some()
+}
+
+#[test]
+fn touch_keyboard_follows_a_single_text_capable_selection() {
+    let mut sheet = board();
+    let card = sheet
+        .add_card(
+            "Card",
+            Vec2::new(-300.0, 0.0),
+            Card::new(CardKind::Sticky, Vec2::new(120.0, 100.0)),
+        )
+        .unwrap();
+    let object = shape(&mut sheet, 200.0, 0.0, "Shape");
+    let mut h = harness(sheet);
+    h.state_mut().view.board_selection = vec![object];
+    h.run_steps(2);
+    assert!(
+        !keyboard_requested(&h),
+        "desktop keeps IME off for a selection"
+    );
+
+    h.state_mut().view.keyboard_follows_selection = true;
+    for (topics, objects, expected) in [
+        (vec![card], vec![], true),
+        (vec![], vec![object], true),
+        (vec![], vec![], false),
+        (vec![card], vec![object], true),
+    ] {
+        let state = h.state_mut();
+        state.view.selection = topics.clone();
+        state.view.board_selection = objects.clone();
+        h.run_steps(2);
+        assert_eq!(keyboard_requested(&h), expected, "{topics:?} {objects:?}");
+    }
+}
+
+#[test]
+fn touch_keyboard_stays_up_while_typing_seeds_and_enter_commits() {
+    let mut sheet = board();
+    let object = shape(&mut sheet, 0.0, 0.0, "Original");
+    let card = sheet
+        .add_card(
+            "Card",
+            Vec2::new(0.0, 300.0),
+            Card::new(CardKind::Sticky, Vec2::new(120.0, 100.0)),
+        )
+        .unwrap();
+    let mut h = harness(sheet);
+    {
+        let state = h.state_mut();
+        state.view.keyboard_follows_selection = true;
+        state.view.board_selection = vec![object];
+    }
+    h.run_steps(2);
+    assert!(keyboard_requested(&h));
+    h.input_mut().events.push(egui::Event::Text("S".into()));
+    h.run_steps(1);
+    assert_eq!(h.state().view.editing_board_object(), Some(object));
+    assert!(
+        keyboard_requested(&h),
+        "no resign between selection and edit"
+    );
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::Text("eeded".into()));
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::SHIFT, Key::Enter);
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::Text("x".into()));
+    h.run_steps(2);
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    assert_eq!(
+        h.state().doc.sheet().canvas.object(object).unwrap().label(),
+        "Seeded\nx"
+    );
+    assert_eq!(h.state().view.editing_board_object(), None);
+    assert!(
+        keyboard_requested(&h),
+        "selection keeps the keyboard after commit"
+    );
+    assert!(h.state().errors.is_empty(), "{:?}", h.state().errors);
+
+    {
+        let state = h.state_mut();
+        state.view.board_selection.clear();
+        state.view.selection = vec![card];
+    }
+    h.run_steps(2);
+    assert!(keyboard_requested(&h));
+    h.input_mut().events.push(egui::Event::Text("T".into()));
+    h.run_steps(1);
+    assert_eq!(h.state().view.editing_topic(), Some(card));
+    assert!(
+        keyboard_requested(&h),
+        "no resign between topic selection and edit"
+    );
+    h.run_steps(2);
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    assert_eq!(h.state().doc.sheet().topic(card).unwrap().title, "T");
+    assert!(h.state().errors.is_empty(), "{:?}", h.state().errors);
+}

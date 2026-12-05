@@ -1616,3 +1616,77 @@ iCloud-specific needs the signed device checks below.
    launch) and save a new map: it must be saved on the device, and Settings
    must show the unavailable note.
 6. Turn the setting off: new maps must be saved on the device.
+## 24. Text input follows selection (2026-12-05)
+
+Owner report from physical devices on release 0.34.0: selecting an object
+that can hold text must activate text input. On the iPhone, and on an iPad
+without a keyboard, the software keyboard must appear. With a hardware
+keyboard, the first printable key starts editing the object. Enter commits;
+Shift-Enter inserts a new line.
+
+### Behavior
+
+- When exactly one text-capable object is selected, the canvas asks for text
+  input. Text-capable means an unlocked topic that is not an anchor, or a
+  board object (card, shape, connector) whose label can be edited. Ink and
+  locked objects don't count.
+- The first typed character starts editing that object, seeded with the
+  character. This uses the same type-to-edit path as desktop: topics through
+  `begin_edit_with`, board objects through the seeded board-label edit. No
+  iOS-only editing code was added.
+- Enter commits the edit. Shift-Enter inserts a new line. This was already
+  the desktop behavior and is unchanged.
+- Escape cancels the edit, as on desktop.
+- Clearing the selection (tapping empty canvas), or opening a popup or menu,
+  releases the text input, and the software keyboard goes away.
+
+### Mechanism
+
+- `MapView::keyboard_follows_selection` is set only when
+  `cfg!(target_os = "ios")`. Desktop and web keep the flag off and behave as
+  before.
+- While the flag is on and the selection accepts text (or an edit is
+  active), the canvas sets egui's `IMEOutput`. egui-winit then calls
+  `set_ime_allowed(true)`. The winit fork makes the view the first responder,
+  which shows the software keyboard; iOS hides it when a hardware keyboard is
+  attached. Typed text arrives through `insertText`, and Return is normalized
+  to Enter (§20). Shift state comes from the hardware modifiers.
+- No winit or dependency change was needed.
+
+### Known limits
+
+- The software keyboard has no Shift-Return, so Return always commits there.
+  Multi-line text needs a hardware keyboard.
+- Without an active edit, software-keyboard keys act like desktop keys on the
+  selection. Backspace deletes the selected object (undoable), and Return on
+  a selected topic inserts a sibling.
+- The input rectangle is the whole canvas. There is no keyboard avoidance,
+  so the keyboard can cover the selected object.
+- In a multi-selection of one topic plus board objects, typing edits the
+  topic, as on desktop.
+
+### QA evidence
+
+| Check | Result |
+| --- | --- |
+| kittest `touch_keyboard_follows_a_single_text_capable_selection`: flag off → no request; card, shape → request; empty selection → none | passed |
+| kittest `touch_keyboard_stays_up_while_typing_seeds_and_enter_commits`: seeded shape label, Shift-Enter newline, Enter commit; seeded topic title | passed |
+| rustfmt, `cargo clippy --workspace --all-targets -D warnings`, `cargo test -p thinoda-canvas`, `cargo test -p thinoda-app --lib -- --test-threads=1`, wasm check of `thinoda-web` | all green on Windows |
+| XCTest `testTextInputFollowsSelection` (software keyboard shown on selection, seeded typing, hardware keys, deselect hides the keyboard) | **not run**: the Mac was unreachable over SSH when this was written |
+
+The XCTest and a regression run of the existing UI tests must pass on the
+iPhone and iPad simulators before this is merged. The keyboard now stays up
+after a map is created, because the root topic stays selected, and could
+cover controls that other tests use.
+
+### Owner device checks
+
+1. iPhone: select a topic, then a shape and a card. The software keyboard
+   must appear each time. Type a word and press Return: the object must show
+   the word and the edit must end.
+2. iPad without a keyboard: the same as step 1.
+3. iPad with a Magic Keyboard or other hardware keyboard: no software
+   keyboard. Select an object and type: editing starts with the first key.
+   Shift-Return inserts a new line; Return commits; Escape cancels.
+4. Tap empty canvas: the keyboard goes away.
+5. Cmd-S and other shortcuts still work while an object is selected.

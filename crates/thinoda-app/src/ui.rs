@@ -3715,6 +3715,7 @@ impl ThinodaApp {
         d.view.show_add_controls = self.settings.show_topic_add_buttons;
         d.view.show_alignment_guides = self.settings.show_alignment_guides;
         d.view.host_handles_clipboard = true;
+        d.view.keyboard_follows_selection = cfg!(target_os = "ios");
         let (out, preview, clipboard_requests, clipboard_text, deferred_shortcut) = {
             let fim = d.doc.sheet().fim.is_some();
             let canvas_focused = fim && fim_canvas_owns_keyboard(&ctx, &d.view);

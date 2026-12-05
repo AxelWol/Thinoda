@@ -538,6 +538,44 @@
     [self capture:@"snapshot-restored"];
 }
 
+// §24: a selected text-capable object owns the keyboard; typing seeds an edit and Return commits.
+- (void)testTextInputFollowsSelection {
+    XCUIApplication *app = self.app;
+    [self createMapTitled:@"Select root"];
+    // The committed root stays selected, so the keyboard stays up without another double-tap.
+    XCUIElement *keyboard = app.keyboards.firstMatch;
+    XCTAssertTrue([keyboard waitForExistenceWithTimeout:10], @"%@", app.debugDescription);
+    XCUIElement *editor = [[app descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label == %@", @"Topic title"]].firstMatch;
+    XCTAssertFalse(editor.exists, @"Selection alone must not open the title editor");
+    [self capture:@"text-input-selection-keyboard"];
+
+    [app typeText:@"Seeded\n"];
+    XCUIElement *seeded = [app.switches matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label ENDSWITH %@", @"Seeded"]].firstMatch;
+    XCTAssertTrue([seeded waitForExistenceWithTimeout:30], @"%@", app.debugDescription);
+    XCTAssertTrue(keyboard.exists, @"Commit keeps the selection and its keyboard");
+    [self capture:@"text-input-seeded-commit"];
+
+    // Hardware keys reach the same path through UIKeyInput while the view is first responder.
+    [app typeKey:@"H" modifierFlags:0];
+    [app typeKey:@"w" modifierFlags:0];
+    [app typeKey:XCUIKeyboardKeyReturn modifierFlags:0];
+    XCUIElement *hardware = [app.switches matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label ENDSWITH %@", @"Hw"]].firstMatch;
+    XCTAssertTrue([hardware waitForExistenceWithTimeout:30], @"%@", app.debugDescription);
+
+    // Tapping empty canvas clears the selection and resigns the keyboard.
+    XCUIElement *canvas = [self elementIn:app labels:@[@"Mind map canvas"]];
+    [[canvas coordinateWithNormalizedOffset:CGVectorMake(0.1, 0.15)] tap];
+    NSPredicate *gone = [NSPredicate predicateWithFormat:@"exists == NO"];
+    XCTNSPredicateExpectation *hidden = [[XCTNSPredicateExpectation alloc]
+        initWithPredicate:gone object:keyboard];
+    XCTAssertEqual([XCTWaiter waitForExpectations:@[hidden] timeout:10], XCTWaiterResultCompleted,
+        @"Deselect left the keyboard up: %@", app.debugDescription);
+    [self capture:@"text-input-deselected"];
+}
+
 // Portrait phones open one inspector tab from the right rail and close it again.
 - (void)testCompactInspectorRail {
     XCUIApplication *app = self.app;

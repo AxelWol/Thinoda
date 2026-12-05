@@ -976,6 +976,14 @@ pub(super) fn begin_extra_label(
     begin_label_at(view, doc, id, Some(index))
 }
 
+/// Whether `id` can take an inline label edit (F2 / Enter / type-to-edit).
+pub(super) fn label_editable(sheet: &Sheet, id: CanvasObjectId) -> bool {
+    sheet.canvas.object(id).is_some_and(|object| {
+        board_actions::member_is_movable(sheet, BoardMember::Object(id))
+            && !matches!(object.kind, CanvasObjectKind::Ink(_))
+    })
+}
+
 fn begin_label_at(
     view: &mut MapView,
     doc: &Document,
@@ -986,9 +994,7 @@ fn begin_label_at(
     let Some(object) = sheet.canvas.object(id) else {
         return false;
     };
-    if !board_actions::member_is_movable(sheet, BoardMember::Object(id))
-        || matches!(object.kind, CanvasObjectKind::Ink(_))
-    {
+    if !label_editable(sheet, id) {
         return false;
     }
     if view.editing.is_some() || view.board_input.label.is_some() {
