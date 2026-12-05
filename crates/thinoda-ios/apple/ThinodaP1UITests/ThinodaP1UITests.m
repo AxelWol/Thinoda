@@ -557,13 +557,18 @@
     XCTAssertTrue(keyboard.exists, @"Commit keeps the selection and its keyboard");
     [self capture:@"text-input-seeded-commit"];
 
-    // Hardware keys reach the same path through UIKeyInput while the view is first responder.
+    // Hardware characters reach the same path through UIKeyInput while the view is first
+    // responder; hardware Return arrives as a key press, so Shift-Return breaks the line and
+    // Return commits.
     [app typeKey:@"H" modifierFlags:0];
     [app typeKey:@"w" modifierFlags:0];
+    [app typeKey:XCUIKeyboardKeyReturn modifierFlags:XCUIKeyModifierShift];
+    [app typeKey:@"x" modifierFlags:0];
     [app typeKey:XCUIKeyboardKeyReturn modifierFlags:0];
     XCUIElement *hardware = [app.switches matchingPredicate:
-        [NSPredicate predicateWithFormat:@"label ENDSWITH %@", @"Hw"]].firstMatch;
+        [NSPredicate predicateWithFormat:@"label CONTAINS %@ AND label ENDSWITH %@", @"Hw\nx", @"x"]].firstMatch;
     XCTAssertTrue([hardware waitForExistenceWithTimeout:30], @"%@", app.debugDescription);
+    XCTAssertFalse(editor.exists, @"Hardware Return must commit the edit");
 
     // Tapping empty canvas clears the selection and resigns the keyboard.
     XCUIElement *canvas = [self elementIn:app labels:@[@"Mind map canvas"]];
