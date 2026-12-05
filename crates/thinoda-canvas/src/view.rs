@@ -1417,11 +1417,11 @@ impl MapView {
         }
     }
 
-    /// Whether typed text would start editing the current selection: exactly
-    /// one editable topic, or exactly one labelable board object.
+    /// Whether the selection is exactly one text-capable target: one editable
+    /// topic or one labelable board object, never a mixed selection.
     pub fn selection_accepts_text(&self, sheet: &Sheet) -> bool {
         match (self.selection.as_slice(), self.board_selection.as_slice()) {
-            ([topic], _) => {
+            ([topic], []) => {
                 !sheet.is_anchor(*topic)
                     && sheet.topic(*topic).is_some()
                     && board_input::topic_is_unlocked(sheet, *topic)

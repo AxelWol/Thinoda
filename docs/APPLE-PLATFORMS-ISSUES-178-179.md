@@ -1629,7 +1629,12 @@ Shift-Enter inserts a new line.
 - When exactly one text-capable object is selected, the canvas asks for text
   input. Text-capable means an unlocked topic that is not an anchor, or a
   board object (card, shape, connector) whose label can be edited. Ink and
-  locked objects don't count.
+  locked objects don't count. A mixed selection (a topic plus board objects)
+  or a multi-selection does not raise the software keyboard.
+- With a hardware keyboard, typing on a mixed selection keeps the shared
+  desktop routing: if exactly one topic is selected, the key starts editing
+  that topic even when board objects are also selected. This path was not
+  changed for iOS.
 - The first typed character starts editing that object, seeded with the
   character. This uses the same type-to-edit path as desktop: topics through
   `begin_edit_with`, board objects through the seeded board-label edit. No

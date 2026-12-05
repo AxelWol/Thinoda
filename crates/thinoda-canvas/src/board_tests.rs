@@ -10639,7 +10639,7 @@ fn touch_keyboard_follows_a_single_text_capable_selection() {
         (vec![card], vec![], true),
         (vec![], vec![object], true),
         (vec![], vec![], false),
-        (vec![card], vec![object], true),
+        (vec![card], vec![object], false),
     ] {
         let state = h.state_mut();
         state.view.selection = topics.clone();
