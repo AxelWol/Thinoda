@@ -1,4 +1,4 @@
-_Last updated: 2026-12-03 13:53:37 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-04 12:02:09 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # Local Mac: build and run the iOS P1 spike
 
