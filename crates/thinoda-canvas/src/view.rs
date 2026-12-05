@@ -729,6 +729,10 @@ pub struct MapView {
     /// Ask the host to handle canvas copy/cut/paste rather than writing plain
     /// text directly. Requests are returned in [`CanvasOutput::clipboard_requests`].
     pub host_handles_clipboard: bool,
+    /// Keep platform text input (the iOS software keyboard / UIKit first
+    /// responder) active while one text-capable object is selected, so the
+    /// first typed character reaches type-to-edit. Touch hosts only.
+    pub keyboard_follows_selection: bool,
     /// Topics shown un-dimmed (search/filter); `None` shows everything.
     pub filter: Option<Vec<TopicId>>,
     pub dark: bool,
@@ -790,6 +794,7 @@ impl Default for MapView {
             board_clipboard: None,
             clipboard_out: None,
             host_handles_clipboard: false,
+            keyboard_follows_selection: false,
             filter: None,
             dark: false,
             accent: Color32::from_rgb(0x2E, 0x7C, 0xF6),
@@ -1409,6 +1414,20 @@ impl MapView {
         {
             e.plain_text_history_active |= e.rich_history.is_none() && e.text != text;
             e.text = text.to_string();
+        }
+    }
+
+    /// Whether the selection is exactly one text-capable target: one editable
+    /// topic or one labelable board object, never a mixed selection.
+    pub fn selection_accepts_text(&self, sheet: &Sheet) -> bool {
+        match (self.selection.as_slice(), self.board_selection.as_slice()) {
+            ([topic], []) => {
+                !sheet.is_anchor(*topic)
+                    && sheet.topic(*topic).is_some()
+                    && board_input::topic_is_unlocked(sheet, *topic)
+            }
+            ([], [object]) => board_input::label_editable(sheet, *object),
+            _ => false,
         }
     }
 
@@ -3741,8 +3760,47 @@ impl MapCanvas {
             || before_board_selection != view.board_selection
             || before_object != view.selected_object;
         board_input::end_focus_exit(&ctx, view, next_minimap);
+        if view.keyboard_follows_selection {
+            request_selection_keyboard(
+                &ctx,
+                doc.sheet(),
+                view,
+                rect,
+                response.has_focus() || board_focused,
+            );
+        }
         out
     }
+}
+
+/// Requests platform text input while a text-capable selection or an edit is
+/// active. An editor that already set [`egui::output::IMEOutput`] wins; this
+/// only bridges selection and the edit's first focused frame, so UIKit keeps
+/// the software keyboard up instead of resigning and re-acquiring it.
+fn request_selection_keyboard(
+    ctx: &egui::Context,
+    sheet: &Sheet,
+    view: &MapView,
+    rect: Rect,
+    canvas_focused: bool,
+) {
+    let editing = view.editing.is_some() || view.editing_board_object().is_some();
+    let selected = !editing
+        && view.selection_accepts_text(sheet)
+        && !egui::Popup::is_any_open(ctx)
+        && !crate::format_menu::compact_open(ctx)
+        && (canvas_focused || ctx.memory(|memory| memory.focused()).is_none());
+    if !editing && !selected {
+        return;
+    }
+    ctx.output_mut(|output| {
+        output.ime.get_or_insert(egui::output::IMEOutput {
+            purpose: egui::IMEPurpose::Normal,
+            rect,
+            cursor_rect: Rect::from_center_size(rect.center(), egui::vec2(1.0, 16.0)),
+            should_interrupt_composition: false,
+        });
+    });
 }
 
 fn run(doc: &mut Document, view: &mut MapView, action: Action, out: &mut CanvasOutput) {
