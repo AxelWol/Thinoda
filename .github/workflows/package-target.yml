@@ -177,6 +177,22 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
             -k "$KEYCHAIN_PASSWORD" "$keychain"
           security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+      # cargo-packager 0.11.8 caches AppRun with mode 0764, so the AppDir copy
+      # is 0744; appimagetool (continuous, 2026-11) rejects it. Pre-seed 0755.
+      - name: Seed executable AppRun for AppImage
+        if: runner.os == 'Linux' && contains(inputs.formats, 'appimage')
+        shell: bash
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          arch="${TARGET%%-*}"
+          tools="$HOME/.cache/.cargo-packager/AppImage"
+          mkdir -p "$tools"
+          curl --fail --location --retry 3 --silent --show-error \
+            --output "$tools/AppRun-$arch" \
+            "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$arch"
+          chmod 0755 "$tools/AppRun-$arch"
       - name: Build installers
         if: runner.os != 'macOS'
         env:
