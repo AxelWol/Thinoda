@@ -93,6 +93,24 @@ class PackageTests(unittest.TestCase):
 
     @patch("verify_macos_packages.time.sleep")
     @patch("package_macos.subprocess.run")
+    def test_retries_stapler_when_ticket_host_is_unreachable(self, command, sleep):
+        command.side_effect = [
+            subprocess.CompletedProcess(
+                ["xcrun"], 68,
+                stdout='Error Domain=NSURLErrorDomain Code=-1004 "Could not connect to the '
+                'server." NSErrorFailingURLKey=https://api.apple-cloudkit.com/database/1/'
+                "com.apple.gk.ticket-delivery/production/public/records/lookup\n"
+                "The validate action failed! Error 68.\n",
+            ),
+            subprocess.CompletedProcess(["xcrun"], 0, stdout="The validate action worked!\n"),
+        ]
+        run_with_ticket_retry(["xcrun", "stapler", "validate", "Thinoda.app"], timeout=120)
+
+        self.assertEqual(command.call_count, 2)
+        sleep.assert_called_once_with(15)
+
+    @patch("verify_macos_packages.time.sleep")
+    @patch("package_macos.subprocess.run")
     def test_does_not_retry_non_transient_packager_failure(self, command, sleep):
         for output in (
             "https://notapi.apple-cloudkit.com/lookup: NSURLErrorDomain Code=-1005",
