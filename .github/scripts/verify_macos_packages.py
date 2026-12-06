@@ -20,6 +20,8 @@ ARCHITECTURES = {
 LOCALIZATIONS = ["en", "de", "es", "fr", "da", "nl", "pt-PT", "pt-BR", "it", "pl"]
 TICKET_RETRY_DELAYS = (15, 30, 60, 120)
 DETACH_RETRY_DELAYS = (2, 4, 8, 16)
+# NSURLErrorDomain: timed out, cannot connect to host, connection lost, not connected.
+TRANSIENT_URL_ERROR_CODES = ("-1001", "-1004", "-1005", "-1009")
 
 
 class CommandError(RuntimeError):
@@ -63,7 +65,8 @@ def run_with_ticket_retry(
             for url in re.findall(r"https?://[^\s\"<>]+", result.stdout)
         )
         ticket_failure = cloudkit_url and (
-            "Code=-1005" in result.stdout or "network connection was lost" in result.stdout
+            any(f"Code={code}" in result.stdout for code in TRANSIENT_URL_ERROR_CODES)
+            or "network connection was lost" in result.stdout
         )
         signing_command = Path(command[0]).name
         timestamp_failure = (
