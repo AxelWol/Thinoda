@@ -159,7 +159,7 @@ async function startPowerPointPreflight(page: Page) {
     await page.waitForTimeout(500);
     // The accessible semantics of these egui dialogs are not exposed in the
     // browser; fixed coordinates are scoped to this test's fixed viewport.
-    await clickCanvasButton(page, 882, 876);
+    await clickCanvasButton(page, 882, 916);
     await page.waitForTimeout(300);
     expect(await page.evaluate(() => window.__powerPointPrompts)).toEqual([]);
 }
