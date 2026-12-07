@@ -252,9 +252,10 @@ mod tests {
             .resource
             .clone();
         sheet.topic_mut(root).unwrap().image = Some(reference.clone());
+        assert!(crate::images::validate_visual(&sheet).is_err());
         crate::images::set_image(&mut sheet, root, None).unwrap();
         assert_eq!(sheet.resources.get(&reference).unwrap().bytes(), [1, 2, 3]);
         sheet.validate().unwrap();
-        assert!(crate::images::validate_visual(&sheet).is_err());
+        assert!(crate::images::validate_visual(&sheet).unwrap().is_empty());
     }
 }
