@@ -20,6 +20,56 @@ use thinoda_platform::settings::{Language, Settings};
 
 static UI_LOCK: Mutex<()> = Mutex::new(());
 
+#[test]
+fn cli_full_sheet_visuals_matches_the_library_and_still_requires_loss_consent() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("board.thinoda");
+    let mut book = board();
+    book.active_mut().presentation.slides.clear();
+    let source = export_bytes(&book, Format::Thinoda, &Default::default()).unwrap();
+    std::fs::write(&input, &source).unwrap();
+    let options = ExportOptions {
+        include_sheet_visuals: true,
+        ..Default::default()
+    };
+    for (extension, format) in [
+        ("pptx", Format::PowerPoint),
+        ("docx", Format::Word),
+        ("textbundle", Format::TextBundle),
+    ] {
+        let output = directory.path().join(format!("board.{extension}"));
+        for accepted in [false, true] {
+            std::fs::write(&output, b"existing destination").unwrap();
+            let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_thinoda"));
+            command
+                .arg("--convert")
+                .arg(&input)
+                .arg(&output)
+                .arg("--include-sheet-visuals");
+            if accepted {
+                command.arg("--allow-lossy");
+            }
+            let result = command.output().unwrap();
+            assert_eq!(
+                result.status.success(),
+                accepted,
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let bytes = std::fs::read(&output).unwrap();
+            if accepted {
+                assert_eq!(
+                    bytes,
+                    thinoda_io::export_bytes_with_consent(&book, format, &options, true).unwrap()
+                );
+            } else {
+                assert_eq!(bytes, b"existing destination");
+            }
+        }
+    }
+    assert_eq!(std::fs::read(&input).unwrap(), source);
+}
+
 fn lock_ui() -> std::sync::MutexGuard<'static, ()> {
     UI_LOCK.lock().unwrap_or_else(|error| error.into_inner())
 }
@@ -781,6 +831,54 @@ fn all_catalogs_preserve_preflight_keys_and_placeholders() {
 }
 
 #[test]
+fn illustrated_options_preflight_all_three_formats_without_opening_a_picker() {
+    let _guard = lock_ui();
+    for format in [Format::Word, Format::TextBundle, Format::PowerPoint] {
+        let mut book = board();
+        book.active_mut().presentation.slides.clear();
+        let mut h = harness(app(book.clone(), Language::English));
+        let ctx = h.ctx.clone();
+        h.state_mut().exec(&ctx, Cmd::Export(format));
+        h.run_steps(3);
+        h.get_by_label(t("Include full-sheet visuals")).click();
+        h.run_steps(3);
+        click(&mut h, t("Export"));
+        has_label(&h, t("Board export changes"));
+        has_label(
+            &h,
+            &format!(
+                "1 — {}",
+                t("Full-sheet illustration is not editable diagram data")
+            ),
+        );
+        assert!(lacks_label(&h, &format!("1 — {}", t("Shapes omitted"))));
+        click(&mut h, t("Cancel"));
+        assert_eq!(h.state().doc().unwrap().doc.workbook(), &book);
+    }
+}
+
+#[test]
+fn illustrated_options_are_discarded_after_a_document_revision_change() {
+    let _guard = lock_ui();
+    let mut h = harness(app(board(), Language::English));
+    let ctx = h.ctx.clone();
+    h.state_mut().exec(&ctx, Cmd::Export(Format::Word));
+    h.run_steps(3);
+    has_label(&h, t("Include full-sheet visuals"));
+    h.state_mut()
+        .doc_mut()
+        .unwrap()
+        .doc
+        .edit_sheet("Change source", |sheet| {
+            sheet.title = "New revision".into();
+            Ok(())
+        })
+        .unwrap();
+    h.run_steps(3);
+    assert!(lacks_label(&h, t("Include full-sheet visuals")));
+}
+
+#[test]
 fn export_menu_preflights_every_lossy_format_before_opening_a_picker() {
     let _guard = lock_ui();
     for &format in Format::EXPORTABLE {
@@ -796,7 +894,10 @@ fn export_menu_preflights_every_lossy_format_before_opening_a_picker() {
         let ctx = h.ctx.clone();
         h.state_mut().exec(&ctx, Cmd::Export(format));
         h.run_steps(3);
-        if matches!(format, Format::MindManager | Format::PowerPoint) {
+        if matches!(
+            format,
+            Format::MindManager | Format::PowerPoint | Format::Word | Format::TextBundle
+        ) {
             click(&mut h, t("Export"));
         }
         let title = if format.is_drawio_image() {

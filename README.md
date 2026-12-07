@@ -229,9 +229,10 @@ those system-owned controls. WinGet publishing remains paused.
   Topic deletion can retain unreferenced embedded blobs in the saved archive;
   it is not secure erasure. Retained blobs still count toward limits and export
   restrictions; automatic resource cleanup is not implemented yet.
-  All ten languages and Light/Dark/System share this workflow. Non-native exports
-  (including visual output/print/Pitch) explicitly refuse attachment-bearing
-  documents rather than discard bytes. Direct proportional resize handles and
+  All ten languages and Light/Dark/System share this workflow. Printing and
+  visual exports show attachment topic labels, never their file contents;
+  export preflight discloses that omission. Other non-native exports still refuse
+  attachment bytes. Save as `.thinoda` to retain the files. Direct proportional resize handles and
   safe Outliner image previews are implemented. The current worktree imports and
   exports only the bounded PNG/JPEG topic-image pattern verified against
   `xmind-sdk-js` 2.2.33 at commit
@@ -903,12 +904,25 @@ those system-owned controls. WinGet publishing remains paused.
 - Export: XMind, PNG, JPEG, SVG, PDF, editable vector PowerPoint `.pptx`, Word, Excel,
   CSV, Markdown, OPML, TextBundle, and a bounded native MindManager `.mmap`
   subset. PowerPoint export previews the first saved Pitch slide, reuses all
-  slide visibility/framing and offers 16:9 or 4:3. Image, PDF and PowerPoint
+  slide visibility/framing and offers 16:9 or 4:3. Enable **Include full-sheet
+  visuals** to prepend an overview containing the map, shapes, cards, tables,
+  Smart Objects, stencil objects, connectors, ink and photos, even without saved
+  slides. The overview uses editable native text/shapes/paths where possible;
+  clipped overviews use SVG with a PNG fallback. Saved viewport slides retain
+  their raster clipping behavior. Word and TextBundle offer the same opt-in
+  full-sheet SVG illustration with a bounded PNG fallback alongside the editable
+  outline; the illustration is not editable diagram data. Word keeps equation
+  note prose editable and renders the formulas in the illustration's appendix.
+  Markdown, CSV, Excel and other outline/data exports are unchanged.
+  CLI conversion uses `--include-sheet-visuals`; the existing `--allow-lossy`
+  acknowledgement is still required when the export reports losses.
+  Image, PDF and PowerPoint
   exports follow the resolved light or dark app appearance, including the
   system theme; PowerPoint's preview reflects the exported page theme.
   Text, shapes and connecting paths are separate editable objects; original
   photos remain images.
-  Unsupported resources are refused. Native-object PowerPoint/LibreOffice
+  Retained valid Smart View/stencil definitions no longer block visual output;
+  unknown unsupported resources are still refused. Native-object PowerPoint/LibreOffice
   opening acceptance is separate from schema validation. MindManager conversion uses
   explicit loss/sheet-scope warnings and protects imported source files;
   [supported features and verification limits](docs/MINDMANAGER.md).

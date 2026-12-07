@@ -1758,15 +1758,30 @@ pub(crate) fn freemind_import_with_report(b: &[u8]) -> Result<ImportReport, IoEr
         },
     })
 }
-pub(crate) fn textbundle_export(w: &Workbook, o: &ExportOptions) -> Result<Vec<u8>, IoError> {
-    let md = markdown_export(w, o);
+pub(crate) fn textbundle_export(
+    w: &Workbook,
+    o: &ExportOptions,
+    visual: Option<&crate::render::SheetVisual>,
+) -> Result<Vec<u8>, IoError> {
+    let mut md = markdown_export(w, o);
     let name = "mindmap";
     let info = serde_json::to_vec(
         &serde_json::json!({"version":2,"type":"net.daringfireball.markdown","transient":false,"creatorURL":"https://thinoda.app"}),
     )?;
     let a = format!("{name}.textbundle/info.json");
     let b = format!("{name}.textbundle/text.md");
-    archive(&[(&a, &info), (&b, &md)])
+    if let Some(visual) = visual {
+        let mut illustrated = b"[![Full sheet](assets/sheet.png)](assets/sheet.svg)\n\n".to_vec();
+        illustrated.append(&mut md);
+        archive(&[
+            (&a, &info),
+            (&b, &illustrated),
+            ("mindmap.textbundle/assets/sheet.svg", visual.svg.as_bytes()),
+            ("mindmap.textbundle/assets/sheet.png", &visual.png),
+        ])
+    } else {
+        archive(&[(&a, &info), (&b, &md)])
+    }
 }
 
 pub(crate) fn textbundle_import(bytes: &[u8]) -> Result<ImportReport, IoError> {

@@ -111,10 +111,11 @@ graph TD
 - **Office export acceptance:** PPTX uses slide-master ID
   `2147483648` and slide-layout ID `2147483649`; layout IDs must be in the
   schema's high range and must not reuse master IDs. Rust package regressions
-  guard this invariant. CI's `office` job generates ten original fixtures
+  guard this invariant. CI's `office` job generates fourteen fixtures
   with `cargo run --locked -p thinoda-io --example office_candidates -- <new-directory>`,
   covering plain/rich Word, Excel, light/dark 16:9/4:3 PowerPoint, a flattened
-  board viewport and an editable rotated board.
+  board viewport, editable rotated/stencil boards, and the supplied mixed-object
+  document as illustrated Word and native/SVG-fallback PowerPoint overviews.
   `.github/tools/OpenXmlValidation` is a locked .NET 10 tool using Microsoft
   Open XML SDK 3.5.1, read-only `OpenXmlValidator(Microsoft365)` and a supplemental
   master/layout ID collision check. It reports package/part/path failures and
@@ -262,7 +263,7 @@ graph TD
   fenced literal code blocks with a fence longer than any source backtick run,
   preserving literal Markdown/HTML rather than inferring formatting. This
   intentionally uses monospaced presentation for plain notes. TextBundle writes
-  these same UTF-8 bytes directly to `mindmap.textbundle/text.md`; no resource
+  these same UTF-8 bytes directly to `mindmap.textbundle/text.md` by default; no resource
   fetch or note-format migration occurs. External viewers decide how explicit
   Markdown HTML/links behave. Existing outline import is not a rich-note inverse.
   CSV/OPML export requires `ExportOptions.allow_note_format_loss` when the selected
@@ -294,12 +295,23 @@ graph TD
   locks. SVG embeds each referenced original blob once in data-URI definitions
   and reuses it with aspect-fitted transforms; shared raster/PDF/
   print/Pitch paths inherit image rendering and existing frame/scale limits.
-  Visual output validates all resource types and references, including unsupported
-  orphan blobs; unreferenced valid PNG/JPEG blobs have no visible placement.
+  Visual output validates image and attachment references, rejecting unknown
+  unsupported orphan blobs. Unreferenced valid PNG/JPEG blobs have no visible
+  placement; valid retained Smart View/stencil packages are definitions, not images.
   Legacy paths/URLs still load with a map placeholder but cannot produce silently
-  incomplete visual output. Other non-native exports still refuse resource-bearing
-  documents. Attachment topics also explicitly reject visual output until a
-  supported representation exists (even if their bytes decode as images).
+  incomplete visual output. Attachment topics retain their labels in print and
+  visual output without decoding or embedding attachment bytes; export preflight
+  discloses their omission. A blob also referenced as an image must pass image
+  validation. Outline-only formats still refuse unsupported embedded resources.
+  `ExportOptions.include_sheet_visuals` defaults false. It prepends a native
+  editable full-sheet PowerPoint overview (SVG plus PNG for clipped scenes), or
+  includes SVG/PNG alongside the editable Word/TextBundle outline. The snapshot
+  is built before hidden-root outline projection; approved GUI preflight captures
+  the option independently of later dialog state. Full-sheet presentation bounds
+  reuse the SVG renderer's measured bounds, including thick stencil strokes and
+  equation appendices. Word renders equation-note prose as editable text while
+  the illustration retains the formula. Illustrations are not editable diagram
+  data; other outline/data formats and saved slide sources are unchanged.
   `attachments::insert` adds one child, expands its parent and embeds opaque bytes
   within a Document transaction. A paperclip title and selected-topic inspector
   identify the file; the inspector shows its byte size, uninspected status and

@@ -169,6 +169,15 @@ fn cli_combines_all_consents_and_rejects_unknown_flags() {
             ],
             true,
         ),
+        (
+            vec![
+                "--allow-note-format-loss",
+                "--allow-symbol-color-loss",
+                "--allow-lossy",
+                "--include-sheet-visuals",
+            ],
+            true,
+        ),
         (vec!["--allow-note-format-loss", "--unknown"], false),
     ] {
         std::fs::write(&output, b"existing").unwrap();
@@ -194,5 +203,6 @@ fn cli_combines_all_consents_and_rejects_unknown_flags() {
             .unwrap();
         assert!(help.status.success());
         assert!(String::from_utf8_lossy(&help.stdout).contains("--allow-note-format-loss"));
+        assert!(String::from_utf8_lossy(&help.stdout).contains("--include-sheet-visuals"));
     }
 }

@@ -292,6 +292,8 @@ pub struct Dialogs {
     pub mindmanager_export: bool,
     pub powerpoint_export: bool,
     pub powerpoint_aspect_ratio: thinoda_io::PresentationAspectRatio,
+    pub(crate) illustrated_export: Option<(Format, bool)>,
+    pub(crate) include_sheet_visuals: bool,
     pub(crate) powerpoint_preview: crate::powerpoint_preview::PowerPointPreview,
     pub mindmanager_symbol_color_loss: bool,
     pub mindmanager_save: Option<(String, PathBuf, bool)>,
@@ -3028,6 +3030,13 @@ impl ThinodaApp {
                 .map(|doc| (doc.key.clone(), doc.doc.active_index(), doc.doc.state_id()));
             return;
         }
+        if matches!(format, Format::Word | Format::TextBundle) {
+            self.dialogs.illustrated_export = Some((format, allow_symbol_color_loss));
+            self.dialogs.export_owner = self
+                .doc()
+                .map(|doc| (doc.key.clone(), doc.doc.active_index(), doc.doc.state_id()));
+            return;
+        }
         if format == Format::MindManager {
             self.dialogs.mindmanager_export = true;
             self.dialogs.mindmanager_symbol_color_loss = allow_symbol_color_loss;
@@ -3058,6 +3067,7 @@ impl ThinodaApp {
         allow_symbol_color_loss: bool,
         allow_note_format_loss: bool,
         allow_board_loss: bool,
+        include_sheet_visuals: bool,
         visual: thinoda_io::VisualExportContext,
     ) {
         if let Some(doc) = self.doc()
@@ -3084,13 +3094,14 @@ impl ThinodaApp {
         ) else {
             return;
         };
-        let opts = crate::visual_export::options_for_gui_export(
+        let mut opts = crate::visual_export::options_for_gui_export(
             format,
             d.view.dark,
             self.dialogs.powerpoint_aspect_ratio,
             allow_symbol_color_loss,
             allow_note_format_loss,
         );
+        opts.include_sheet_visuals = include_sheet_visuals;
         let res = thinoda_io::export_bytes_with_consent_and_visual_context(
             d.doc.workbook(),
             format,
@@ -5923,6 +5934,24 @@ mod tests {
             app.dialogs.powerpoint_aspect_ratio,
             thinoda_io::PresentationAspectRatio::Widescreen16x9
         );
+    }
+
+    #[test]
+    fn document_exports_request_optional_visuals_with_a_revision_owner() {
+        for format in [Format::Word, Format::TextBundle] {
+            let mut app = ThinodaApp::headless();
+            let document = app.doc().unwrap();
+            let owner = (
+                document.key.clone(),
+                document.doc.active_index(),
+                document.doc.state_id(),
+            );
+            app.export(format, false);
+            assert_eq!(app.dialogs.illustrated_export, Some((format, false)));
+            assert_eq!(app.dialogs.export_owner, Some(owner));
+            assert!(!app.dialogs.include_sheet_visuals);
+            assert!(app.any_modal_open());
+        }
     }
 
     #[test]

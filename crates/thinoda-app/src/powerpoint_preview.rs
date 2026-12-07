@@ -11,6 +11,7 @@ struct PreviewKey {
     sheet: usize,
     revision: u64,
     ratio: PresentationAspectRatio,
+    include_sheet_visuals: bool,
     dark: bool,
     pixels_per_point: f32,
 }
@@ -33,6 +34,7 @@ impl PowerPointPreview {
         sheet: &Sheet,
         owner: &(String, usize, u64),
         ratio: PresentationAspectRatio,
+        include_sheet_visuals: bool,
         available: egui::Vec2,
     ) {
         let dark = Palette::of_ui(ui).dark;
@@ -41,6 +43,7 @@ impl PowerPointPreview {
             sheet: owner.1,
             revision: owner.2,
             ratio,
+            include_sheet_visuals,
             dark,
             pixels_per_point: ui.ctx().pixels_per_point(),
         };
@@ -51,20 +54,33 @@ impl PowerPointPreview {
         {
             let result = (|| {
                 thinoda_core::images::validate_visual(sheet)?;
-                let slide = sheet
-                    .presentation
-                    .slides
-                    .first()
-                    .ok_or_else(|| t("No slides yet. Generate branch and Zone slides, or add the selected branch.").to_owned())?;
-                let layout = thinoda_core::layout_sheet(
-                    sheet,
-                    &thinoda_canvas::EguiMeasure::new(ui.ctx()),
-                    dark,
-                );
-                let resolved = thinoda_core::resolve_presentation_slide(sheet, slide, &layout)?;
+                let resolved = if include_sheet_visuals {
+                    thinoda_io::presentation::resolve_full_sheet_slide(
+                        sheet,
+                        &thinoda_io::ExportOptions {
+                            dark,
+                            ..Default::default()
+                        },
+                    )
+                    .map_err(|error| error.to_string())?
+                } else {
+                    let slide = sheet.presentation.slides.first()
+                        .ok_or_else(|| t("No slides yet. Generate branch and Zone slides, or add the selected branch.").to_owned())?;
+                    let layout = thinoda_core::layout_sheet(
+                        sheet,
+                        &thinoda_canvas::EguiMeasure::new(ui.ctx()),
+                        dark,
+                    );
+                    thinoda_core::resolve_presentation_slide(sheet, slide, &layout)?
+                };
                 let frame = thinoda_io::presentation::fit_presentation_frame(resolved.frame, ratio)
                     .map_err(|error| error.to_string())?;
                 let mut sheet = sheet.clone();
+                let visible = resolved.scene_canvas_object_ids(&sheet);
+                sheet
+                    .canvas
+                    .objects
+                    .retain(|object| visible.contains(&object.id));
                 sheet.zones = resolved.zones;
                 Ok(VectorPreview {
                     sheet,
@@ -153,6 +169,7 @@ mod tests {
                     &sheet,
                     &("source".into(), 0, 1),
                     PresentationAspectRatio::Widescreen16x9,
+                    false,
                     vec2(400.0, 300.0),
                 );
             });
@@ -205,6 +222,7 @@ mod tests {
                         &sheet,
                         &("source".into(), 0, 1),
                         PresentationAspectRatio::Widescreen16x9,
+                        false,
                         vec2(400.0, 300.0),
                     );
                 });
@@ -231,6 +249,7 @@ mod tests {
                     &sheet,
                     &("source".into(), 0, state.2),
                     state.1,
+                    false,
                     vec2(400.0, 250.0),
                 );
             },
@@ -266,6 +285,7 @@ mod tests {
                     &sheet,
                     &("source".into(), 0, 1),
                     PresentationAspectRatio::default(),
+                    false,
                     vec2(400.0, 250.0),
                 );
             },
@@ -273,5 +293,41 @@ mod tests {
         );
         h.run_steps(2);
         assert!(h.state().rendered.as_ref().unwrap().1.is_err());
+    }
+
+    #[test]
+    fn overview_option_rekeys_an_empty_deck_to_a_complete_sheet_preview() {
+        let mut sheet = Sheet::new("Overview", "Visible map");
+        let object = sheet
+            .add_canvas_object(thinoda_core::CanvasObject::shape(
+                thinoda_core::ShapeKind::Diamond,
+                Rect::from_min_size(
+                    thinoda_core::Vec2::new(900.0, 100.0),
+                    thinoda_core::Vec2::new(100.0, 60.0),
+                ),
+            ))
+            .unwrap();
+        let mut h = egui_kittest::Harness::builder().build_ui_state(
+            move |ui, state: &mut (PowerPointPreview, bool)| {
+                state.0.show(
+                    ui,
+                    &sheet,
+                    &("source".into(), 0, 1),
+                    PresentationAspectRatio::default(),
+                    state.1,
+                    vec2(400.0, 250.0),
+                );
+            },
+            (PowerPointPreview::default(), false),
+        );
+        h.run_steps(2);
+        assert!(h.state().0.rendered.as_ref().unwrap().1.is_err());
+        h.state_mut().1 = true;
+        h.run_steps(2);
+        let (key, result) = h.state().0.rendered.as_ref().unwrap();
+        assert!(key.include_sheet_visuals);
+        let preview = result.as_ref().unwrap();
+        assert!(preview.sheet.canvas.object(object).is_some());
+        assert!(preview.frame.max().x >= 1000.0);
     }
 }

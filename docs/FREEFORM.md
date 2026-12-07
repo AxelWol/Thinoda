@@ -728,11 +728,20 @@ semantics and require native v6.
 | Format | Board content |
 |---|---|
 | Thinoda native | Everything (v6 when needed) |
-| SVG, PNG, JPEG, PDF, print | Visible scene with frame clipping, subject to the limitations below |
-| PPTX | Viewport scenes are rasterized; branch/zone slides remain editable where supported |
+| SVG, PNG, JPEG, WebP, GIF, PDF, print | Visible scene with frame clipping, subject to the limitations below |
+| PPTX | Viewport scenes are rasterized; branch/zone slides remain editable where supported. Optional full-sheet native overview; clipped overviews use SVG/PNG |
 | XMind | Cards as floating topics; shapes/ink/connectors reported as lost, or refused if the user selects strict mode |
-| FreeMind, OPML, Markdown, text, DOCX, XLSX, CSV, MindManager, TextBundle | Outline projection of cards and topics; drawn objects reported as lost |
+| DOCX, TextBundle | Outline projection by default; optionally include a complete-sheet SVG illustration and PNG fallback |
+| FreeMind, OPML, Markdown, text, XLSX, CSV, MindManager | Outline projection of cards and topics; drawn objects reported as lost |
 | FIM | Unchanged; board content reported as lost |
+
+**Include full-sheet visuals** defaults off in PowerPoint, Word and TextBundle.
+It preserves the visible map, shapes, cards, containers/tables, Smart Objects,
+stencils, connectors, ink and photos without changing the source document.
+Word/TextBundle illustrations are not editable diagram data; PowerPoint keeps
+native objects where possible and reports its clipping fallback. Attachment
+topics appear as labels only, with file-content omission disclosed before export.
+Retained valid Smart View/stencil definitions do not block printing.
 
 #### F0-IO status (implemented in `thinoda-io`)
 

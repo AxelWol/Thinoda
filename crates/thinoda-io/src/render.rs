@@ -282,6 +282,65 @@ pub(crate) fn svg(
     svg_with_fonts(w, o, crate::fonts::database(), visual)
 }
 
+pub(crate) struct SheetVisual {
+    pub svg: String,
+    pub png: Vec<u8>,
+    pub size: Vec2,
+}
+
+impl SheetVisual {
+    pub fn new(
+        workbook: &Workbook,
+        options: &ExportOptions,
+        visual: VisualExportContext,
+    ) -> Result<Self, IoError> {
+        let svg = svg(workbook, options, visual)?;
+        if svg.len() > crate::presentation::MAX_PRESENTATION_ARCHIVE_BYTES {
+            return Err(IoError::PresentationLimit("sheet visual source size"));
+        }
+        let mut options = resvg::usvg::Options {
+            fontdb: crate::fonts::database(),
+            ..Default::default()
+        };
+        options.image_href_resolver.resolve_string = Box::new(|_, _| None);
+        let tree = resvg::usvg::Tree::from_str(&svg, &options)
+            .map_err(|error| IoError::Invalid(format!("SVG parse: {error}")))?;
+        let size = Vec2::new(tree.size().width(), tree.size().height());
+        let scale = (2048.0 / size.x.max(size.y)).min(1.0);
+        let mut pixels = resvg::tiny_skia::Pixmap::new(
+            (size.x * scale).ceil().max(1.0) as u32,
+            (size.y * scale).ceil().max(1.0) as u32,
+        )
+        .ok_or_else(|| IoError::Invalid("sheet visual allocation failed".into()))?;
+        resvg::render(
+            &tree,
+            resvg::tiny_skia::Transform::from_scale(scale, scale),
+            &mut pixels.as_mut(),
+        );
+        let png = pixels
+            .encode_png()
+            .map_err(|error| IoError::Invalid(format!("sheet visual PNG: {error}")))?;
+        Ok(Self { svg, png, size })
+    }
+}
+
+pub(crate) fn full_sheet_frame(
+    sheet: &Sheet,
+    layout: &thinoda_core::Layout,
+    options: &ExportOptions,
+) -> Result<Rect, IoError> {
+    svg_layout_with_bounds(
+        sheet,
+        options,
+        crate::fonts::database(),
+        None,
+        layout,
+        &sheet.zones,
+        SvgSceneOptions::new(sheet, false, VisualExportContext::default()),
+    )
+    .map(|(_, bounds)| bounds)
+}
+
 fn svg_with_fonts(
     w: &Workbook,
     o: &ExportOptions,
@@ -643,6 +702,18 @@ fn svg_layout_with_fonts(
     zones: &[thinoda_core::Zone],
     scene_options: SvgSceneOptions,
 ) -> Result<String, IoError> {
+    svg_layout_with_bounds(s, o, fontdb, frame, layout, zones, scene_options).map(|(svg, _)| svg)
+}
+
+fn svg_layout_with_bounds(
+    s: &Sheet,
+    o: &ExportOptions,
+    fontdb: std::sync::Arc<resvg::usvg::fontdb::Database>,
+    frame: Option<Rect>,
+    layout: &thinoda_core::Layout,
+    zones: &[thinoda_core::Zone],
+    scene_options: SvgSceneOptions,
+) -> Result<(String, Rect), IoError> {
     validate_equation_notes(s)?;
     let mut image_dimensions = thinoda_core::images::validate_visual(s).map_err(|error| {
         IoError::Invalid(format!("embedded resources cannot be rendered: {error}"))
@@ -1333,7 +1404,7 @@ fn svg_layout_with_fonts(
         out.push_str("</g>");
     }
     out.push_str("</svg>");
-    Ok(out)
+    Ok((out, b))
 }
 
 const SANKEY_SCALE_LEGEND_SIZE: Vec2 = Vec2::new(180.0, 48.0);

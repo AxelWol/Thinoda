@@ -494,8 +494,20 @@ fn zip(files: &[(&str, String)]) -> Result<Vec<u8>, IoError> {
     z.finish()?;
     Ok(c.into_inner())
 }
-pub(crate) fn docx(w: &Workbook, o: &ExportOptions) -> Result<Vec<u8>, IoError> {
+pub(crate) fn docx(
+    w: &Workbook,
+    o: &ExportOptions,
+    visual: Option<&crate::render::SheetVisual>,
+) -> Result<Vec<u8>, IoError> {
     let mut body = String::new();
+    if let Some(visual) = visual {
+        let scale = (5_486_400.0 / visual.size.x).min(7_315_200.0 / visual.size.y);
+        let cx = (visual.size.x * scale).round() as u64;
+        let cy = (visual.size.y * scale).round() as u64;
+        body.push_str(&format!(
+            r#"<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="{cx}" cy="{cy}"/><wp:docPr id="1" name="Full sheet" descr="Complete sheet visual; not editable diagram data"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="Full sheet"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rIdSheetPng"><a:extLst><a:ext uri="{{96DAC541-7B7A-43D3-8B79-37D633B846F1}}"><asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rIdSheetSvg"/></a:ext></a:extLst></a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#
+        ));
+    }
     let mut notes = crate::office_notes::WordNotes::default();
     for (depth, id, title, note, labels, markers, _) in entries(w, o) {
         let (pstyle, heading) = if depth < 6 {
@@ -511,12 +523,26 @@ pub(crate) fn docx(w: &Workbook, o: &ExportOptions) -> Result<Vec<u8>, IoError> 
             esc(&heading)
         ));
         if let Some(n) = note {
+            // The visual already renders note equations in its appendix; keep
+            // their surrounding prose editable without treating the fence as code.
+            let n = if visual.is_some()
+                && sheet(w, o).topics[&id]
+                    .notes
+                    .as_ref()
+                    .is_some_and(thinoda_core::equations::has_equation)
+            {
+                thinoda_core::equations::split_note(&n)
+                    .map_err(|_| IoError::EquationNotesUnsupported)?
+                    .map_or(n.as_str(), |(prose, _)| prose)
+            } else {
+                &n
+            };
             if sheet(w, o).topics[&id]
                 .notes
                 .as_ref()
                 .is_some_and(|note| note.is_markdown())
             {
-                let document = thinoda_core::notes::formatted_document(&n).map_err(|reason| {
+                let document = thinoda_core::notes::formatted_document(n).map_err(|reason| {
                     IoError::WordNote {
                         topic: sheet(w, o).topics[&id].title.clone(),
                         reason,
@@ -526,7 +552,7 @@ pub(crate) fn docx(w: &Workbook, o: &ExportOptions) -> Result<Vec<u8>, IoError> 
             } else {
                 body.push_str(&format!(
                     "<w:p><w:r><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p>",
-                    esc(&n)
+                    esc(n)
                 ));
             }
         }
@@ -561,11 +587,25 @@ pub(crate) fn docx(w: &Workbook, o: &ExportOptions) -> Result<Vec<u8>, IoError> 
         relationships.push_str("<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/>");
         files.push(("word/numbering.xml", numbering));
     }
+    if visual.is_some() {
+        types.push_str(r#"<Default Extension="svg" ContentType="image/svg+xml"/><Default Extension="png" ContentType="image/png"/>"#);
+        relationships.push_str(r#"<Relationship Id="rIdSheetPng" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/sheet.png"/><Relationship Id="rIdSheetSvg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/sheet.svg"/>"#);
+    }
     types.push_str("</Types>");
     relationships.push_str("</Relationships>");
     files.push(("[Content_Types].xml", types));
     files.push(("word/_rels/document.xml.rels", relationships));
-    zip(&files)
+    if let Some(visual) = visual {
+        let mut entries: Vec<_> = files
+            .iter()
+            .map(|(name, data)| (*name, data.as_bytes()))
+            .collect();
+        entries.push(("word/media/sheet.svg", visual.svg.as_bytes()));
+        entries.push(("word/media/sheet.png", &visual.png));
+        crate::formats::archive(&entries)
+    } else {
+        zip(&files)
+    }
 }
 fn col_name(n: usize) -> String {
     let mut n = n + 1;

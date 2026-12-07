@@ -271,6 +271,10 @@ fn selected_sheet(book: &Workbook, opts: &ExportOptions) -> Option<usize> {
 /// One itemised loss of an export, for an export preflight.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ExportLoss {
+    /// Opaque file bytes are not embedded; the attachment topic label remains visible.
+    AttachmentsAsLabels(usize),
+    /// The complete drawing is preserved as an image, not editable diagram data.
+    SheetVisualNotEditable(usize),
     /// Semantics survive only in Thinoda's versioned draw.io extension.
     SankeyDrawioExtension(usize),
     SankeyInspectorLegend(usize),
@@ -432,17 +436,38 @@ pub fn export_losses_with_visual_context(
                 .count()
         })
         .sum::<usize>();
-    if matches!(
-        format,
-        Format::Svg
-            | Format::Png
-            | Format::Jpeg
-            | Format::WebP
-            | Format::Gif
-            | Format::Pdf
-            | Format::PowerPoint
-            | Format::Word
-    ) {
+    let document_visual =
+        opts.include_sheet_visuals && matches!(format, Format::Word | Format::TextBundle);
+    if document_visual
+        || (opts.include_sheet_visuals
+            && format == Format::PowerPoint
+            && sheets
+                .iter()
+                .any(|(_, sheet)| sheet.zones.iter().any(|zone| zone.clip)))
+    {
+        push(ExportLoss::SheetVisualNotEditable, 1);
+    }
+    if document_visual
+        || matches!(
+            format,
+            Format::Svg
+                | Format::Png
+                | Format::Jpeg
+                | Format::WebP
+                | Format::Gif
+                | Format::Pdf
+                | Format::PowerPoint
+                | Format::Word
+        )
+    {
+        push(
+            ExportLoss::AttachmentsAsLabels,
+            sheets
+                .iter()
+                .flat_map(|(_, sheet)| sheet.topics.values())
+                .filter(|topic| topic.attachment.is_some())
+                .count(),
+        );
         let hover_enabled = sheets
             .iter()
             .flat_map(|(_, sheet)| &sheet.canvas.objects)
@@ -450,7 +475,7 @@ pub fn export_losses_with_visual_context(
             .filter(|smart| smart.elements.get("hoverValues").copied().unwrap_or(true))
             .count();
         push(ExportLoss::SmartObjectInteractivityDropped, hover_enabled);
-        if matches!(format, Format::PowerPoint | Format::Word) {
+        if document_visual || matches!(format, Format::PowerPoint | Format::Word) {
             push(
                 ExportLoss::SmartObjectDataNotEditableInTarget,
                 smart_objects,
@@ -587,16 +612,18 @@ pub fn export_losses_with_visual_context(
             .filter(|(_, sheet)| sheet.has_semantic_model())
             .count(),
     );
-    if matches!(
-        format,
-        Format::Svg
-            | Format::Png
-            | Format::Jpeg
-            | Format::WebP
-            | Format::Gif
-            | Format::Pdf
-            | Format::PowerPoint
-    ) {
+    if document_visual
+        || matches!(
+            format,
+            Format::Svg
+                | Format::Png
+                | Format::Jpeg
+                | Format::WebP
+                | Format::Gif
+                | Format::Pdf
+                | Format::PowerPoint
+        )
+    {
         let oriented_images = sheets
             .iter()
             .map(|(_, sheet)| {
@@ -642,7 +669,7 @@ pub fn export_losses_with_visual_context(
         );
         if format == Format::PowerPoint
             && sheets.iter().any(|(_, sheet)| {
-                sheet.presentation.slides.is_empty()
+                (sheet.presentation.slides.is_empty() && !opts.include_sheet_visuals)
                     || sheet
                         .presentation
                         .slides
