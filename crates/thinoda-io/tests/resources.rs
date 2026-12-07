@@ -1,6 +1,8 @@
 use std::io::{Cursor, Read, Write};
+
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use thinoda_core::{Sheet, Workbook, resources::Resource};
-use thinoda_io::{ExportOptions, Format, export_bytes, import_bytes};
+use thinoda_io::{ExportLoss, ExportOptions, Format, export_bytes, export_losses, import_bytes};
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 fn sample() -> (Workbook, String) {
@@ -31,15 +33,73 @@ fn attachment_native_and_json_roundtrip_preserve_names_and_opaque_bytes() {
     assert_eq!(import_bytes(Format::Thinoda, &json).unwrap(), book);
     let xmind = export_bytes(&book, Format::XMind, &ExportOptions::default()).unwrap();
     assert_eq!(import_bytes(Format::XMind, &xmind).unwrap(), book);
+    let defaults = ExportOptions::default();
     for format in [
         Format::Markdown,
+        Format::Word,
+        Format::TextBundle,
+        Format::PowerPoint,
+    ] {
+        assert!(
+            export_bytes(&book, format, &defaults).is_err(),
+            "{format:?}"
+        );
+    }
+    for format in [
         Format::Svg,
         Format::Png,
         Format::Jpeg,
+        Format::WebP,
+        Format::Gif,
         Format::Pdf,
-        Format::PowerPoint,
     ] {
-        assert!(export_bytes(&book, format, &ExportOptions::default()).is_err());
+        assert!(!export_bytes(&book, format, &defaults).unwrap().is_empty());
+        assert!(
+            export_losses(&book, format, &defaults).contains(&ExportLoss::AttachmentsAsLabels(2)),
+            "{format:?}"
+        );
+    }
+    let encoded = STANDARD.encode(bytes);
+    let svg = String::from_utf8(export_bytes(&book, Format::Svg, &defaults).unwrap()).unwrap();
+    for name in ["evidence.docm", "different.exe"] {
+        assert!(svg.contains(name));
+    }
+    assert!(!svg.contains(&encoded));
+
+    let illustrated = ExportOptions {
+        include_sheet_visuals: true,
+        ..Default::default()
+    };
+    for (format, visual_path) in [
+        (Format::PowerPoint, "ppt/slides/slide1.xml"),
+        (Format::Word, "word/media/sheet.svg"),
+        (Format::TextBundle, "mindmap.textbundle/assets/sheet.svg"),
+    ] {
+        let output = export_bytes(&book, format, &illustrated).unwrap();
+        let files = entries(&output);
+        let visual = &files
+            .iter()
+            .find(|(name, _)| name == visual_path)
+            .unwrap()
+            .1;
+        let visual = std::str::from_utf8(visual).unwrap();
+        for name in ["evidence.docm", "different.exe"] {
+            assert!(visual.contains(name), "{format:?}: missing {name}");
+        }
+        assert!(
+            export_losses(&book, format, &illustrated)
+                .contains(&ExportLoss::AttachmentsAsLabels(2)),
+            "{format:?}"
+        );
+        for (name, data) in files {
+            assert!(
+                !data.windows(bytes.len()).any(|window| window == bytes)
+                    && !data
+                        .windows(encoded.len())
+                        .any(|window| window == encoded.as_bytes()),
+                "{format:?}: attachment payload leaked into {name}"
+            );
+        }
     }
     let mut invalid = book.clone();
     invalid
