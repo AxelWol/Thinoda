@@ -1,3 +1,5 @@
+_Last updated: 2026-12-04 09:40:36 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+
 # SmartArt Diagrams for Thinoda Smart Objects
 
 Status: **implemented** (phases SA1–SA6).

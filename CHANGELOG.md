@@ -1,4 +1,4 @@
-_Last updated: 2026-12-03 19:13:30 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-05 09:16:33 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # Changelog
 
@@ -38,6 +38,20 @@ while the version is `0.x`, breaking changes bump the minor version). See
   notes/changelog and download links (no automatic native installation).
 - Dismissible update notices in all ten languages and light/dark mode,
   bounded networking/backoff, lifecycle tests and updated privacy documentation.
+
+## [0.34.0](https://github.com/AxelWol/Thinoda/compare/v0.33.0...v0.34.0) (2026-12-05)
+
+
+### Features
+
+* **ios:** iCloud Documents storage ([#178](https://github.com/AxelWol/Thinoda/issues/178) [#179](https://github.com/AxelWol/Thinoda/issues/179)) ([8427107](https://github.com/AxelWol/Thinoda/commit/842710710c6c8cb5e6f960d6af4192c80fd5f049))
+* **ios:** P4c iPad multi-window ([#179](https://github.com/AxelWol/Thinoda/issues/179)) ([d5c6ef9](https://github.com/AxelWol/Thinoda/commit/d5c6ef9ad426ad01be5a915d3ea57bee4503d1cb))
+* **ios:** P4c iPad multi-window ([#179](https://github.com/AxelWol/Thinoda/issues/179)) ([3102b01](https://github.com/AxelWol/Thinoda/commit/3102b0181520d4785410618d0b36a7834f61a1ca))
+
+
+### Bug Fixes
+
+* **ci:** restore desktop inspector width and fuzz lockfile ([29aa349](https://github.com/AxelWol/Thinoda/commit/29aa3499383be76ab35e4e121c4869836eda4167))
 
 ## [0.33.0](https://github.com/AxelWol/Thinoda/compare/v0.32.0...v0.33.0) (2026-12-03)
 
