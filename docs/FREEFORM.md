@@ -1,4 +1,4 @@
-_Last updated: 2026-12-01 11:40:36 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-07 11:32:42 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # Freeform boards: research, concept and plan
 

@@ -1,4 +1,4 @@
-_Last updated: 2026-10-18 10:53:14 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-07 11:32:42 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # Native system printing
 
