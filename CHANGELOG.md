@@ -39,6 +39,14 @@ while the version is `0.x`, breaking changes bump the minor version). See
 - Dismissible update notices in all ten languages and light/dark mode,
   bounded networking/backoff, lifecycle tests and updated privacy documentation.
 
+## [0.35.0](https://github.com/AxelWol/Thinoda/compare/v0.34.0...v0.35.0) (2026-12-08)
+
+
+### Features
+
+* **export:** print mixed sheets and add full-sheet visuals ([46c104f](https://github.com/AxelWol/Thinoda/commit/46c104ff30735de2ab4cbd5630cbb58217ed6441))
+* improve mixed-sheet printing and iOS text input ([2d2ed91](https://github.com/AxelWol/Thinoda/commit/2d2ed911e60e76a94c1a91dc5fda29c8380a1cbc))
+
 ## [0.34.0](https://github.com/AxelWol/Thinoda/compare/v0.33.0...v0.34.0) (2026-12-05)
 
 
