@@ -9,6 +9,59 @@ fn shape() -> CanvasObject {
 }
 
 #[test]
+fn illustrated_export_consent_freezes_the_option_and_rejects_later_document_changes() {
+    let mut app = ThinodaApp::headless();
+    app.dialogs.include_sheet_visuals = true;
+    app.request_export_preflight(Format::Word, false, false);
+    let pending = app.dialogs.board_export.take().unwrap();
+    assert!(matches!(
+        pending.action,
+        Action::Export {
+            include_sheet_visuals: true,
+            ..
+        }
+    ));
+    assert!(
+        pending
+            .losses
+            .losses
+            .contains(&ExportLoss::SheetVisualNotEditable(1))
+    );
+    app.dialogs.include_sheet_visuals = false;
+    assert!(app.board_preflight_valid(&pending, true));
+    app.doc_mut()
+        .unwrap()
+        .doc
+        .edit_sheet("Change title", |sheet| {
+            sheet.topic_mut(sheet.root).unwrap().title = "Changed after approval".into();
+            Ok(())
+        })
+        .unwrap();
+    assert!(!app.board_preflight_valid(&pending, true));
+}
+
+#[test]
+fn illustrated_export_controls_and_loss_disclosures_have_all_translations() {
+    for key in [
+        "Include full-sheet visuals",
+        "Include a full-sheet SVG illustration with a PNG fallback. The outline remains editable; diagram data is not embedded.",
+        "The full-sheet overview includes all visible objects before the saved slides. Clipped overviews use SVG with a PNG fallback.",
+        "Attachments shown as labels; file contents are not embedded",
+        "Full-sheet illustration is not editable diagram data",
+    ] {
+        assert!(i18n::has_translations(key), "{key}");
+    }
+    let report = LossReport {
+        losses: vec![
+            ExportLoss::AttachmentsAsLabels(1),
+            ExportLoss::SheetVisualNotEditable(1),
+        ],
+        ..Default::default()
+    };
+    assert_eq!(loss_lines(&report, Format::Word).len(), 2);
+}
+
+#[test]
 fn markup_text_exports_require_source_loss_consent() {
     let mut workbook = Workbook::default();
     let sheet = workbook.active_mut();

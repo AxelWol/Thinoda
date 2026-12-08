@@ -251,6 +251,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Format::PowerPoint,
         &Default::default(),
     )?;
+    let mut mixed = thinoda_io::import_bytes(
+        Format::Thinoda,
+        include_bytes!("../tests/fixtures/mixed-objects.thinoda"),
+    )?;
+    let illustrated = ExportOptions {
+        include_sheet_visuals: true,
+        ..Default::default()
+    };
+    for (name, format) in [
+        ("mixed-objects.docx", Format::Word),
+        ("mixed-objects.pptx", Format::PowerPoint),
+    ] {
+        export_file(&mixed, &output.join(name), format, &illustrated)?;
+    }
+    let sheet = mixed.active_mut();
+    sheet.presentation.slides.clear();
+    let root = sheet.add_floating("Clipped topic", Vec2::new(100.0, 100.0));
+    let zone = sheet.create_zone(
+        "Clip",
+        vec![root],
+        thinoda_core::Rect::from_min_size(Vec2::new(50.0, 50.0), Vec2::new(100.0, 100.0)),
+    )?;
+    sheet
+        .zones
+        .iter_mut()
+        .find(|item| item.id == zone)
+        .unwrap()
+        .clip = true;
+    export_file(
+        &mixed,
+        &output.join("mixed-objects-clipped.pptx"),
+        Format::PowerPoint,
+        &illustrated,
+    )?;
     println!(
         "Generated Office validation fixtures in {}",
         output.display()

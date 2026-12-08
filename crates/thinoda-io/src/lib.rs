@@ -235,6 +235,9 @@ pub struct ExportOptions {
     pub allow_symbol_color_loss: bool,
     /// Explicit acknowledgement that CSV/OPML retain Markdown source, not rich formatting.
     pub allow_note_format_loss: bool,
+    /// Add a complete-sheet overview to PowerPoint, or SVG with PNG fallback to
+    /// Word/TextBundle. Other formats retain their existing behavior.
+    pub include_sheet_visuals: bool,
     pub sheet: Option<usize>,
     pub dark: bool,
     pub scale: f32,
@@ -247,6 +250,7 @@ impl Default for ExportOptions {
         Self {
             allow_symbol_color_loss: false,
             allow_note_format_loss: false,
+            include_sheet_visuals: false,
             sheet: None,
             dark: false,
             scale: 1.0,
@@ -840,7 +844,10 @@ pub fn export_bytes_with_consent_and_visual_context(
     allow_lossy: bool,
     visual: VisualExportContext,
 ) -> Result<Vec<u8>, IoError> {
+    let include_document_visual =
+        opts.include_sheet_visuals && matches!(format, Format::Word | Format::TextBundle);
     if exported_sheets(book, format, opts).any(|sheet| sheet.has_scene_hierarchy())
+        && !include_document_visual
         && !matches!(
             format,
             Format::Thinoda
@@ -939,6 +946,7 @@ pub fn export_bytes_with_consent_and_visual_context(
         return Err(IoError::MindManagerExportNeedsConfirmation);
     }
     // Single-outline formats see Hidden-root sheets through the synthesized-root projection.
+    let visual_source = book;
     let projected = if matches!(
         format,
         Format::FreeMind
@@ -958,19 +966,20 @@ pub fn export_bytes_with_consent_and_visual_context(
     };
     let book: &Workbook = &projected;
     if format != Format::Thinoda {
-        let equation_support = matches!(
-            format,
-            Format::XMind
-                | Format::Opml
-                | Format::Csv
-                | Format::Svg
-                | Format::Png
-                | Format::Jpeg
-                | Format::WebP
-                | Format::Gif
-                | Format::Pdf
-                | Format::PowerPoint
-        );
+        let equation_support = include_document_visual
+            || matches!(
+                format,
+                Format::XMind
+                    | Format::Opml
+                    | Format::Csv
+                    | Format::Svg
+                    | Format::Png
+                    | Format::Jpeg
+                    | Format::WebP
+                    | Format::Gif
+                    | Format::Pdf
+                    | Format::PowerPoint
+            );
         if equation_support {
             let exported_sheets: Box<dyn Iterator<Item = &thinoda_core::Sheet>> =
                 if format == Format::XMind {
@@ -996,18 +1005,19 @@ pub fn export_bytes_with_consent_and_visual_context(
             return Err(IoError::EquationNotesUnsupported);
         }
     }
-    let supports_embedded_resources = matches!(
-        format,
-        Format::Thinoda
-            | Format::XMind
-            | Format::Svg
-            | Format::Png
-            | Format::Jpeg
-            | Format::WebP
-            | Format::Gif
-            | Format::Pdf
-            | Format::PowerPoint
-    );
+    let supports_embedded_resources = include_document_visual
+        || matches!(
+            format,
+            Format::Thinoda
+                | Format::XMind
+                | Format::Svg
+                | Format::Png
+                | Format::Jpeg
+                | Format::WebP
+                | Format::Gif
+                | Format::Pdf
+                | Format::PowerPoint
+        );
     if exported_sheets(book, format, opts).any(|sheet| {
         sheet.resources.entries.iter().any(|(id, resource)| {
             let reference = format!("{}{id}", thinoda_core::resources::RESOURCE_PREFIX);
@@ -1021,16 +1031,7 @@ pub fn export_bytes_with_consent_and_visual_context(
                 });
             !smart_view_definition
                 && !(format.is_drawio() && drawio_keeps_resources(sheet))
-                && (!supports_embedded_resources
-                    || (format == Format::PowerPoint
-                        && (sheet
-                            .topics
-                            .values()
-                            .any(|topic| topic.attachment.is_some())
-                            || !matches!(
-                                resource.media_type.as_str(),
-                                "image/png" | "image/jpeg"
-                            ))))
+                && !supports_embedded_resources
         })
     }) {
         return Err(IoError::Invalid(
@@ -1051,6 +1052,9 @@ pub fn export_bytes_with_consent_and_visual_context(
     if matches!(format, Format::FimXdf2 | Format::FimXdf3) {
         return Err(IoError::FimValidationRequired);
     }
+    let sheet_visual = include_document_visual
+        .then(|| render::SheetVisual::new(visual_source, opts, visual))
+        .transpose()?;
     Ok(match format {
         Format::Thinoda => formats::native_export(book)?,
         Format::XMind => xmind::export(book)?,
@@ -1065,7 +1069,7 @@ pub fn export_bytes_with_consent_and_visual_context(
                 error => IoError::MindManagerExport(error.to_string()),
             })?
         }
-        Format::TextBundle => formats::textbundle_export(book, opts)?,
+        Format::TextBundle => formats::textbundle_export(book, opts, sheet_visual.as_ref())?,
         Format::DrawIo => drawio::export(book)?,
         Format::DrawIoSvg => drawio::embed_svg(
             render::svg(book, opts, visual)?,
@@ -1083,7 +1087,7 @@ pub fn export_bytes_with_consent_and_visual_context(
         Format::WebP => render::raster(book, opts, image::ImageFormat::WebP, visual)?,
         Format::Gif => render::raster(book, opts, image::ImageFormat::Gif, visual)?,
         Format::Pdf => render::pdf(book, opts, visual)?,
-        Format::Word => office::docx(book, opts)?,
+        Format::Word => office::docx(book, opts, sheet_visual.as_ref())?,
         Format::PowerPoint => {
             let sheet = &book.sheets[opts
                 .sheet

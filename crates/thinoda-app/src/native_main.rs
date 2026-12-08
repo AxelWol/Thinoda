@@ -9,7 +9,7 @@ const HELP: &str = "Thinoda - Give your thoughts shape.
 
 USAGE:
     thinoda [FILES...]
-    thinoda --convert <INPUT> <OUTPUT> [--allow-lossy] [--allow-symbol-color-loss] [--allow-note-format-loss]
+    thinoda --convert <INPUT> <OUTPUT> [--allow-lossy] [--allow-symbol-color-loss] [--allow-note-format-loss] [--include-sheet-visuals]
     thinoda --version
     thinoda --help
 ";
@@ -41,25 +41,32 @@ pub fn main() -> anyhow::Result<()> {
         Some("--convert") => {
             let (Some(i), Some(o)) = (args.get(1), args.get(2)) else {
                 anyhow::bail!(
-                    "thinoda --convert <INPUT> <OUTPUT> [--allow-lossy] [--allow-symbol-color-loss] [--allow-note-format-loss]"
+                    "thinoda --convert <INPUT> <OUTPUT> [--allow-lossy] [--allow-symbol-color-loss] [--allow-note-format-loss] [--include-sheet-visuals]"
                 );
             };
-            if args.len() > 6
+            if args.len() > 7
                 || args.iter().skip(3).any(|a| {
                     !matches!(
                         a.as_str(),
-                        "--allow-lossy" | "--allow-symbol-color-loss" | "--allow-note-format-loss"
+                        "--allow-lossy"
+                            | "--allow-symbol-color-loss"
+                            | "--allow-note-format-loss"
+                            | "--include-sheet-visuals"
                     )
                 })
             {
                 anyhow::bail!(
-                    "thinoda --convert <INPUT> <OUTPUT> [--allow-lossy] [--allow-symbol-color-loss] [--allow-note-format-loss]"
+                    "thinoda --convert <INPUT> <OUTPUT> [--allow-lossy] [--allow-symbol-color-loss] [--allow-note-format-loss] [--include-sheet-visuals]"
                 );
             }
             doc::convert_with_consent(
                 &PathBuf::from(i),
                 &PathBuf::from(o),
                 &thinoda_io::ExportOptions {
+                    include_sheet_visuals: args
+                        .iter()
+                        .skip(3)
+                        .any(|a| a == "--include-sheet-visuals"),
                     allow_note_format_loss: args
                         .iter()
                         .skip(3)

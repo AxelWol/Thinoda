@@ -1807,6 +1807,30 @@ const DE: &[(&str, &str)] = &[
     ),
     ("PowerPoint slide size", "PowerPoint-Folienformat"),
     (
+        "Include full-sheet visuals",
+        "Darstellung des gesamten Blatts einschließen",
+    ),
+    (
+        "Include a full-sheet SVG illustration with a PNG fallback. The outline remains editable; diagram data is not embedded.",
+        "Eine SVG-Darstellung des gesamten Blatts mit PNG-Ersatzbild einschließen. Die Gliederung bleibt bearbeitbar; Diagrammdaten werden nicht eingebettet.",
+    ),
+    (
+        "The full-sheet overview includes all visible objects before the saved slides. Clipped overviews use SVG with a PNG fallback.",
+        "Die Gesamtübersicht enthält alle sichtbaren Objekte vor den gespeicherten Folien. Beschnittene Übersichten verwenden SVG mit PNG-Ersatzbild.",
+    ),
+    (
+        "Attachments shown as labels; file contents are not embedded",
+        "Anhänge werden als Beschriftungen dargestellt; Dateiinhalte werden nicht eingebettet",
+    ),
+    (
+        "Full-sheet illustration is not editable diagram data",
+        "Die Darstellung des gesamten Blatts enthält keine bearbeitbaren Diagrammdaten",
+    ),
+    (
+        "Add local files as attachment topics. Printing and visual exports show their labels, not file contents. Save as .thinoda to retain attachments.",
+        "Lokale Dateien als Anhangsthemen hinzufügen. Druck und visuelle Exporte zeigen ihre Beschriftungen, nicht die Dateiinhalte. Als .thinoda speichern, um Anhänge zu behalten.",
+    ),
+    (
         "Slides use editable text, vector shapes and paths. Photos remain images. The frame expands to the selected ratio without cropping or stretching.",
         "Folien enthalten bearbeitbaren Text, Vektorformen und Pfade. Fotos bleiben Bilder. Der Rahmen wird ohne Beschnitt oder Verzerrung auf das gewählte Seitenverhältnis erweitert.",
     ),

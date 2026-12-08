@@ -72,6 +72,7 @@ enum Action {
         format: Format,
         allow_symbol_color_loss: bool,
         allow_note_format_loss: bool,
+        include_sheet_visuals: bool,
         visual: VisualExportContext,
     },
     Save {
@@ -169,6 +170,12 @@ pub(crate) fn loss_lines(report: &LossReport, format: Format) -> Vec<String> {
         .iter()
         .map(|loss| {
             let (count, label) = match loss {
+                ExportLoss::AttachmentsAsLabels(count) => (
+                    *count, "Attachments shown as labels; file contents are not embedded",
+                ),
+                ExportLoss::SheetVisualNotEditable(count) => (
+                    *count, "Full-sheet illustration is not editable diagram data",
+                ),
                 ExportLoss::ShapesDropped(count) => (*count, "Shapes omitted"),
                 ExportLoss::InkDropped(count) => (*count, "Ink strokes omitted"),
                 ExportLoss::ConnectorsDropped(count) => (*count, "Connectors omitted"),
@@ -393,6 +400,11 @@ impl ThinodaApp {
         if self.dialogs.board_export.is_some() {
             return;
         }
+        let include_sheet_visuals = self.dialogs.include_sheet_visuals
+            && matches!(
+                format,
+                Format::PowerPoint | Format::Word | Format::TextBundle
+            );
         let Some(doc) = self.doc_mut() else { return };
         if let Err(error) = doc
             .commit_canvas_drafts()
@@ -407,7 +419,10 @@ impl ThinodaApp {
         let losses = export_loss_report_with_visual_context(
             doc.doc.workbook(),
             format,
-            &ExportOptions::default(),
+            &ExportOptions {
+                include_sheet_visuals,
+                ..Default::default()
+            },
             visual,
         );
         if losses.is_empty() && !format.is_drawio_image() {
@@ -416,6 +431,7 @@ impl ThinodaApp {
                 allow_symbol_color_loss,
                 allow_note_format_loss,
                 false,
+                include_sheet_visuals,
                 visual,
             );
         } else {
@@ -428,6 +444,7 @@ impl ThinodaApp {
                     format,
                     allow_symbol_color_loss,
                     allow_note_format_loss,
+                    include_sheet_visuals,
                     visual,
                 },
             });
@@ -659,7 +676,12 @@ impl ThinodaApp {
                 || self.doc().is_some_and(|active| active.key == owner.key);
         }
         match &pending.action {
-            Action::Export { format, visual, .. } => {
+            Action::Export {
+                format,
+                visual,
+                include_sheet_visuals,
+                ..
+            } => {
                 self.doc().is_some_and(|active| active.key == owner.key)
                     && !doc.view.has_title_changes()
                     && !doc.view.has_board_label_changes()
@@ -668,7 +690,10 @@ impl ThinodaApp {
                     && export_loss_report_with_visual_context(
                         doc.doc.workbook(),
                         *format,
-                        &ExportOptions::default(),
+                        &ExportOptions {
+                            include_sheet_visuals: *include_sheet_visuals,
+                            ..Default::default()
+                        },
                         *visual,
                     ) == pending.losses
             }
@@ -725,12 +750,14 @@ impl ThinodaApp {
                 format,
                 allow_symbol_color_loss,
                 allow_note_format_loss,
+                include_sheet_visuals,
                 visual,
             } => self.perform_preflight_export(
                 format,
                 allow_symbol_color_loss,
                 allow_note_format_loss,
                 true,
+                include_sheet_visuals,
                 visual,
             ),
             Action::Presentation {

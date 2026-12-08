@@ -3227,6 +3227,7 @@ impl ThinodaApp {
         self.dialogs.mindmanager_export
             || self.dialogs.note_export.is_some()
             || self.dialogs.powerpoint_export
+            || self.dialogs.illustrated_export.is_some()
             || self.dialogs.mindmanager_save.is_some()
             || self.dialogs.board_export.is_some()
             || self.dialogs.drawio_link.is_some()
@@ -3263,6 +3264,7 @@ impl ThinodaApp {
             || d.mindmanager_save.is_some()
             || d.mindmanager_export
             || d.powerpoint_export
+            || d.illustrated_export.is_some()
             || !d.imports.is_empty()
             || d.conflict.is_some()
             || d.rename_sheet.is_some()
@@ -3715,6 +3717,7 @@ impl ThinodaApp {
         d.view.show_add_controls = self.settings.show_topic_add_buttons;
         d.view.show_alignment_guides = self.settings.show_alignment_guides;
         d.view.host_handles_clipboard = true;
+        d.view.keyboard_follows_selection = cfg!(target_os = "ios");
         let (out, preview, clipboard_requests, clipboard_text, deferred_shortcut) = {
             let fim = d.doc.sheet().fim.is_some();
             let canvas_focused = fim && fim_canvas_owns_keyboard(&ctx, &d.view);
@@ -9822,6 +9825,7 @@ impl ThinodaApp {
             || self.dialogs.note_export.is_some()
             || self.dialogs.mindmanager_export
             || self.dialogs.powerpoint_export
+            || self.dialogs.illustrated_export.is_some()
         {
             let valid = self.doc().is_some_and(|doc| {
                 self.dialogs.export_owner.as_ref()
@@ -9832,6 +9836,7 @@ impl ThinodaApp {
                 self.dialogs.note_export = None;
                 self.dialogs.mindmanager_export = false;
                 self.dialogs.powerpoint_export = false;
+                self.dialogs.illustrated_export = None;
                 self.dialogs.mindmanager_symbol_color_loss = false;
                 self.dialogs.export_owner = None;
                 self.toasts.warning(t("Not possible here"));
@@ -9955,6 +9960,39 @@ impl ThinodaApp {
             }
             return;
         }
+        if let Some((format, allow_symbol_color_loss)) = self.dialogs.illustrated_export {
+            let mut export = false;
+            let mut cancel = false;
+            let response = Dialog::new(egui::Id::unique("illustrated_export"), t("Export"))
+                .labels(&i18n::dialog_labels())
+                .modal(true)
+                .close_on_backdrop(true)
+                .default_width(540.0)
+                .fit_content_height(true)
+                .show(ctx, |ui| {
+                    ui.checkbox(&mut self.dialogs.include_sheet_visuals, t("Include full-sheet visuals"));
+                    ui.label(t("Include a full-sheet SVG illustration with a PNG fallback. The outline remains editable; diagram data is not embedded."));
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        if thinoda_ui::widgets::primary_button(ui, t("Export")).clicked()
+                            && thinoda_ui::widgets::touch_activation_allowed(ui.ctx()) {
+                            export = true;
+                        }
+                        if thinoda_ui::widgets::secondary_button(ui, t("Cancel")).clicked()
+                            && thinoda_ui::widgets::touch_activation_allowed(ui.ctx()) {
+                            cancel = true;
+                        }
+                    });
+                });
+            if response.close_requested || cancel || export {
+                self.dialogs.illustrated_export = None;
+                self.dialogs.export_owner = None;
+            }
+            if export {
+                self.export_confirmed(format, allow_symbol_color_loss);
+            }
+            return;
+        }
         if self.dialogs.powerpoint_export {
             let owner = self.dialogs.export_owner.clone().expect("validated owner");
             let mut export = false;
@@ -9962,6 +10000,7 @@ impl ThinodaApp {
             let mut can_export = false;
             let ratio = &mut self.dialogs.powerpoint_aspect_ratio;
             let preview = &mut self.dialogs.powerpoint_preview;
+            let include_sheet_visuals = &mut self.dialogs.include_sheet_visuals;
             let response = Dialog::new(
                 egui::Id::unique("powerpoint_export"),
                 t("PowerPoint slide size"),
@@ -9993,6 +10032,11 @@ impl ThinodaApp {
                     );
                 });
                 ui.add_space(8.0);
+                ui.checkbox(include_sheet_visuals, t("Include full-sheet visuals"));
+                if *include_sheet_visuals {
+                    ui.label(t("The full-sheet overview includes all visible objects before the saved slides. Clipped overviews use SVG with a PNG fallback."));
+                }
+                ui.add_space(8.0);
                 let source = self
                     .docs
                     .iter()
@@ -10002,7 +10046,7 @@ impl ThinodaApp {
                     });
                 if let Some(document) = source {
                     let sheet = document.doc.sheet();
-                    if sheet.presentation.slides.is_empty() {
+                    if sheet.presentation.slides.is_empty() && !*include_sheet_visuals {
                         ui.colored_label(
                             ui.visuals().error_fg_color,
                             t("No slides yet. Generate branch and Zone slides, or add the selected branch."),
@@ -10016,6 +10060,7 @@ impl ThinodaApp {
                             sheet,
                             &owner,
                             *ratio,
+                            *include_sheet_visuals,
                             vec2(width, (width * 9.0 / 16.0).clamp(140.0, 315.0)),
                         );
                     }

@@ -33,6 +33,7 @@ class OpenXmlValidationTests(unittest.TestCase):
             "slides-light-16x9.pptx", "slides-dark-16x9.pptx",
             "slides-light-4x3.pptx", "slides-dark-4x3.pptx",
             "viewport-board.pptx", "rotated-editable-board.pptx", "stencil-editable.pptx",
+            "mixed-objects.docx", "mixed-objects.pptx", "mixed-objects-clipped.pptx",
         }
         self.assertEqual(
             {path.name for path in fixtures.iterdir() if not path.name.startswith("~$")},

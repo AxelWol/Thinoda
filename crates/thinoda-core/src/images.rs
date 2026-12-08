@@ -319,11 +319,34 @@ pub fn set_image(
     Ok(())
 }
 
-/// Visual outputs must not silently omit unsupported resource kinds. Unreferenced
-/// PNG/JPEG blobs retained by older edits have no visible placement.
+/// Definitions retained after changing a Smart View or stencil have no image placement.
+fn is_visual_definition(resource: &crate::resources::Resource) -> bool {
+    resource.media_type == "application/json"
+        && (crate::smart_view::SmartViewDefinition::from_json(resource.bytes()).is_ok()
+            || std::str::from_utf8(resource.bytes())
+                .is_ok_and(|text| crate::stencil::StencilPackage::from_json(text).is_ok()))
+}
+
+/// Validate images without confusing definition packages or attachment bytes with pixels.
+/// Attachments are represented by their existing topic labels, never opened or executed.
 pub fn validate_visual(sheet: &Sheet) -> Result<std::collections::BTreeMap<String, Vec2>, String> {
-    if sheet.topics.values().any(|t| t.attachment.is_some()) {
-        return Err("visual output does not support attachment topics yet".into());
+    let image_references: std::collections::BTreeSet<_> = sheet
+        .topics
+        .values()
+        .filter_map(|topic| topic.image.as_deref())
+        .collect();
+    let attachments: std::collections::BTreeSet<_> = sheet
+        .topics
+        .values()
+        .filter_map(|topic| {
+            topic
+                .attachment
+                .as_ref()
+                .map(|attachment| attachment.resource.as_str())
+        })
+        .collect();
+    for reference in image_references.iter().chain(&attachments) {
+        sheet.resources.get(reference)?;
     }
     let stencil_packages: std::collections::BTreeSet<&str> = sheet
         .canvas
@@ -339,12 +362,15 @@ pub fn validate_visual(sheet: &Sheet) -> Result<std::collections::BTreeMap<Strin
         .collect();
     let mut dimensions = std::collections::BTreeMap::new();
     for (id, resource) in &sheet.resources.entries {
+        let reference = format!("{}{id}", crate::resources::RESOURCE_PREFIX);
         // Stencil and Smart View package closures are definitions, not images.
-        if resource.media_type == "application/json" && {
-            let reference = format!("{}{id}", crate::resources::RESOURCE_PREFIX);
-            stencil_packages.contains(reference.as_str())
-                || smart_view_packages.contains(reference.as_str())
-        } {
+        if !image_references.contains(reference.as_str())
+            && (attachments.contains(reference.as_str())
+                || is_visual_definition(resource)
+                || (resource.media_type == "application/json"
+                    && (stencil_packages.contains(reference.as_str())
+                        || smart_view_packages.contains(reference.as_str()))))
+        {
             continue;
         }
         let decoded = decode(resource.bytes())?;
@@ -352,18 +378,11 @@ pub fn validate_visual(sheet: &Sheet) -> Result<std::collections::BTreeMap<Strin
             return Err("image media type does not match its content".into());
         }
         dimensions.insert(
-            format!("{}{id}", crate::resources::RESOURCE_PREFIX),
+            reference,
             Vec2::new(decoded.width as f32, decoded.height as f32),
         );
     }
-    let mut referenced = std::collections::BTreeSet::new();
-    for topic in sheet.topics.values() {
-        if let Some(reference) = &topic.image {
-            sheet.resources.get(reference)?;
-            referenced.insert(reference);
-        }
-    }
-    dimensions.retain(|reference, _| referenced.contains(reference));
+    dimensions.retain(|reference, _| image_references.contains(reference.as_str()));
     Ok(dimensions)
 }
 
@@ -383,6 +402,54 @@ mod tests {
         .write_to(&mut bytes, format)
         .unwrap();
         bytes.into_inner()
+    }
+
+    #[test]
+    fn visual_validation_distinguishes_retained_definitions_from_unknown_resources() {
+        let mut book = Workbook::default();
+        let sheet = book.active_mut();
+        let smart =
+            serde_json::to_vec(&crate::smart_view::builtin_smart_view_definitions()[0]).unwrap();
+        let stencil = crate::stencil::builtin_packages()[0].to_json().into_bytes();
+        for bytes in [smart, stencil] {
+            sheet
+                .resources
+                .insert(Resource::new("definition.json", "application/json", bytes).unwrap())
+                .unwrap();
+        }
+        assert!(validate_visual(sheet).unwrap().is_empty());
+        for (media, bytes) in [
+            ("application/json", b"{\"schema\":\"unknown\"}".to_vec()),
+            ("application/json", b"malformed definition".to_vec()),
+            ("application/octet-stream", b"opaque bytes".to_vec()),
+        ] {
+            let mut candidate = sheet.clone();
+            candidate
+                .resources
+                .insert(Resource::new("unknown", media, bytes).unwrap())
+                .unwrap();
+            assert!(validate_visual(&candidate).is_err(), "{media}");
+        }
+    }
+
+    #[test]
+    fn attachment_bytes_are_not_images_unless_also_used_by_an_image_topic() {
+        let mut book = Workbook::default();
+        let sheet = book.active_mut();
+        let attachment =
+            crate::attachments::insert(sheet, sheet.root, "evidence.bin", b"opaque bytes".to_vec())
+                .unwrap();
+        assert!(validate_visual(sheet).unwrap().is_empty());
+        let reference = sheet.topics[&attachment]
+            .attachment
+            .as_ref()
+            .unwrap()
+            .resource
+            .clone();
+        let root = sheet.topic_mut(sheet.root).unwrap();
+        root.image = Some(reference);
+        root.image_size = Some(Vec2::new(40.0, 20.0));
+        assert!(validate_visual(sheet).is_err());
     }
 
     #[test]

@@ -1,6 +1,39 @@
-_Last updated: 2026-10-18 10:53:14 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-07 11:32:42 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # Native system printing
+
+## Complete-sheet content
+
+Print preview, native submission and **Save print PDF...** use the shared
+complete-sheet SVG renderer, not the current viewport. They include visible
+mind-map topics, all built-in board shapes, connectors, cards (including rotation),
+scene containers/tables, JSON-interpreted stencils, Smart Object charts/diagrams,
+ink and embedded photos. Layer visibility and zone clipping remain effective;
+equation notes appear in the renderer's appendix. Printing still fits one
+paper-sized raster page; ordinary PDF export remains the vector alternative.
+
+Valid Smart View and stencil definition resources retained after switching views
+are metadata, not images. They do not prevent printing. Attachment topics print
+their labels only: their bytes are never decoded as images, opened or embedded
+in visual output. Unsupported unknown resources, corrupt topic images and
+missing referenced resources still produce explicit errors. A resource used as
+both an attachment and an image must pass image validation.
+
+PowerPoint's optional **Include full-sheet visuals** adds an overview before saved
+slides and works without a saved deck. Text/shapes/paths are native editable
+objects; photos remain images. An overview with clipped zones instead embeds SVG
+with a PNG fallback so clipping is preserved. Word and TextBundle can include a
+full-sheet SVG and PNG alongside their editable outline. These illustrations do
+not preserve editable diagram semantics; export preflight discloses that and
+attachment-content omission. The options default off; outline/data formats and
+the in-memory document are unchanged.
+
+`crates/thinoda-io/tests/mixed_object_exports.rs` includes the supplied
+`Mixed-Objects.thinoda` regression and exercises light/dark printing, all built-in
+shape kinds, Smart Objects, tables, stencil objects, cards, ink, photos,
+attachment labels, Office relationships, PNG fallback decoding and clipping.
+Physical printer output and Office/LibreOffice application acceptance remain
+separate from automated rendering/package checks.
 
 ## Windows system preview
 

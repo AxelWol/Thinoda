@@ -148,6 +148,33 @@ pub fn render_presentation_slide_svg(
     )
 }
 
+/// Resolve the complete sheet, independent of saved presentation sources.
+pub fn resolve_full_sheet_slide(
+    sheet: &Sheet,
+    options: &ExportOptions,
+) -> Result<ResolvedPresentationSlide, IoError> {
+    sheet.validate().map_err(IoError::Invalid)?;
+    let layout = render::presentation_layout(sheet, options.dark)?;
+    let frame = render::full_sheet_frame(sheet, &layout, options)?;
+    Ok(ResolvedPresentationSlide {
+        layout,
+        frame,
+        zones: sheet.zones.clone(),
+        permitted_topics: sheet
+            .topics
+            .keys()
+            .copied()
+            .filter(|id| !sheet.is_anchor(*id))
+            .collect(),
+        permitted_objects: sheet
+            .canvas
+            .objects
+            .iter()
+            .map(|object| object.id)
+            .collect(),
+    })
+}
+
 /// Render a slide with an optional caller-provided board appearance.
 pub fn render_presentation_slide_svg_with_visual_context(
     sheet: &Sheet,
@@ -471,6 +498,39 @@ pub fn export_presentation_pptx_with_visual_context(
 ) -> Result<Vec<u8>, IoError> {
     sheet.validate().map_err(IoError::Invalid)?;
     render::validate_equation_notes(sheet)?;
+    let mut overview_sheet;
+    let sheet = if options.include_sheet_visuals {
+        if sheet.presentation.slides.len() >= thinoda_core::MAX_PRESENTATION_SLIDES {
+            return Err(IoError::PresentationLimit("slide count"));
+        }
+        let frame = resolve_full_sheet_slide(sheet, options)?.frame;
+        let id = sheet
+            .presentation
+            .slides
+            .iter()
+            .map(|slide| slide.id.0)
+            .max()
+            .unwrap_or(0)
+            .checked_add(1)
+            .ok_or(IoError::PresentationLimit("slide ID"))?;
+        overview_sheet = sheet.clone();
+        overview_sheet.presentation.slides.insert(
+            0,
+            PresentationSlide {
+                id: SlideId(id),
+                title: sheet.title.clone(),
+                source: PresentationSource::Viewport,
+                frame,
+                scope: PresentationScope::Context,
+                auto_frame: false,
+                hidden_topics: Vec::new(),
+                max_depth: None,
+            },
+        );
+        &overview_sheet
+    } else {
+        sheet
+    };
     validate_slides(sheet)?;
     validate_scale(options.scale)?;
 
@@ -482,13 +542,20 @@ pub fn export_presentation_pptx_with_visual_context(
     let mut native_bytes = 0usize;
 
     for (index, slide) in sheet.presentation.slides.iter().enumerate() {
-        let mut resolved = resolve_slide(sheet, index, options)?;
+        let overview = options.include_sheet_visuals && index == 0;
+        let mut resolved = if overview {
+            resolve_full_sheet_slide(sheet, options)?
+        } else {
+            resolve_slide(sheet, index, options)?
+        };
         let fitted = fit_frame(resolved.frame, target_ratio)?;
         // Keep the existing side, area and aggregate complexity guards even
         // for the editable path, which does not allocate a slide-sized bitmap.
         let scale = ((target_width - 0.1) / fitted.size.x).clamp(0.1, 8.0);
         image_dimensions(fitted, scale, &mut total_pixels)?;
-        let native = if slide.source == PresentationSource::Viewport {
+        let native = if overview && sheet.zones.iter().any(|zone| zone.clip) {
+            full_sheet_svg_slide(sheet, options, visual, index + 1, width_emu, height_emu)?
+        } else if slide.source == PresentationSource::Viewport && !overview {
             viewport_pptx_slide(
                 sheet,
                 slide,
@@ -603,6 +670,55 @@ pub fn export_presentation_pptx_with_visual_context(
     Ok(archive)
 }
 
+fn slide_background(sheet: &Sheet, dark: bool) -> String {
+    let color = Theme::for_settings(&sheet.theme).background(&sheet.theme, dark);
+    format!(
+        r#"<a:solidFill><a:srgbClr val="{:02X}{:02X}{:02X}"><a:alpha val="{}"/></a:srgbClr></a:solidFill>"#,
+        color.r,
+        color.g,
+        color.b,
+        u32::from(color.a) * 100_000 / 255
+    )
+}
+
+fn full_sheet_svg_slide(
+    sheet: &Sheet,
+    options: &ExportOptions,
+    visual: VisualExportContext,
+    number: usize,
+    width: u64,
+    height: u64,
+) -> Result<PresentationPptxSlide, IoError> {
+    let visual = render::SheetVisual::new(
+        &thinoda_core::Workbook::new(sheet.clone()),
+        &ExportOptions {
+            sheet: Some(0),
+            ..options.clone()
+        },
+        visual,
+    )?;
+    let scale =
+        (width as f64 / f64::from(visual.size.x)).min(height as f64 / f64::from(visual.size.y));
+    let cx = (f64::from(visual.size.x) * scale).round() as u64;
+    let cy = (f64::from(visual.size.y) * scale).round() as u64;
+    let x = width.saturating_sub(cx) / 2;
+    let y = height.saturating_sub(cy) / 2;
+    let name = format!("slide{number}-overview");
+    Ok(PresentationPptxSlide {
+        shapes: format!(
+            r#"<p:pic><p:nvPicPr><p:cNvPr id="2" name="Full sheet SVG" descr="Clipped full sheet visual; not editable diagram data"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"><a:extLst><a:ext uri="{{96DAC541-7B7A-43D3-8B79-37D633B846F1}}"><asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId3"/></a:ext></a:extLst></a:blip><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#
+        ),
+        relationships: format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/{name}.png"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/{name}.svg"/></Relationships>"#
+        ),
+        media: vec![
+            (format!("ppt/media/{name}.svg"), visual.svg.into_bytes()),
+            (format!("ppt/media/{name}.png"), visual.png),
+        ],
+        background: slide_background(sheet, options.dark),
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn viewport_pptx_slide(
     sheet: &Sheet,
@@ -654,19 +770,11 @@ fn viewport_pptx_slide(
     let relationships = format!(
         r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/{filename}"/></Relationships>"#
     );
-    let color = Theme::for_settings(&sheet.theme).background(&sheet.theme, options.dark);
-    let background = format!(
-        r#"<a:solidFill><a:srgbClr val="{:02X}{:02X}{:02X}"><a:alpha val="{}"/></a:srgbClr></a:solidFill>"#,
-        color.r,
-        color.g,
-        color.b,
-        u32::from(color.a) * 100_000 / 255
-    );
     Ok(PresentationPptxSlide {
         shapes,
         media: vec![(format!("ppt/media/{filename}"), png)],
         relationships,
-        background,
+        background: slide_background(sheet, options.dark),
     })
 }
 
@@ -715,7 +823,13 @@ fn render_pptx_slide(
     total_pixels: &mut u64,
     visual: VisualExportContext,
 ) -> Result<Vec<u8>, IoError> {
-    let mut resolved = resolve_slide(sheet, slide_index, options)?;
+    let overview = options.include_sheet_visuals && slide_index == 0;
+    let saved_index = slide_index.saturating_sub(usize::from(options.include_sheet_visuals));
+    let mut resolved = if overview {
+        resolve_full_sheet_slide(sheet, options)?
+    } else {
+        resolve_slide(sheet, saved_index, options)?
+    };
     let frame = fit_frame(resolved.frame, target_ratio)?;
     let scale = ((target_width - 0.1) / frame.size.x).clamp(0.1, 8.0);
     image_dimensions(frame, scale, total_pixels)?;
@@ -725,8 +839,11 @@ fn render_pptx_slide(
         transparent: false,
         ..options.clone()
     };
-    let slide = &sheet.presentation.slides[slide_index];
-    let svg = if slide.source == PresentationSource::Viewport {
+    let slide = (!overview).then(|| &sheet.presentation.slides[saved_index]);
+    let svg = if overview {
+        resolved.frame = frame;
+        render::svg_resolved(sheet, sheet, &render_options, &resolved, false, visual)?
+    } else if let Some(slide) = slide.filter(|slide| slide.source == PresentationSource::Viewport) {
         let scene = svg_for_slide(sheet, slide, &render_options, &resolved, visual)?;
         let view = resolved.frame;
         let bg = Theme::for_settings(&sheet.theme).background(&sheet.theme, options.dark);
@@ -754,7 +871,13 @@ fn render_pptx_slide(
         )
     } else {
         resolved.frame = frame;
-        svg_for_slide(sheet, slide, &render_options, &resolved, visual)?
+        svg_for_slide(
+            sheet,
+            &sheet.presentation.slides[saved_index],
+            &render_options,
+            &resolved,
+            visual,
+        )?
     };
     render::raster_svg(&svg, scale, ImageFormat::Png)
 }
@@ -818,6 +941,7 @@ fn content_types(slide_count: usize) -> String {
         r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>"#,
     );
     xml.push_str(r#"<Default Extension="jpg" ContentType="image/jpeg"/>"#);
+    xml.push_str(r#"<Default Extension="svg" ContentType="image/svg+xml"/>"#);
     for index in 1..=slide_count {
         xml.push_str(&format!(
             r#"<Override PartName="/ppt/slides/slide{index}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>"#

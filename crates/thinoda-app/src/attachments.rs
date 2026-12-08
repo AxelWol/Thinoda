@@ -312,7 +312,7 @@ mod tests {
                 "Could not save attachment",
                 "Attachment request expired. Select a topic and try again.",
                 "Files stay embedded. Save only files you trust; nothing is opened automatically.",
-                "Select a topic, then Insert > Attachment to add a local file as a child topic (1 byte to 8 MiB). Style > Attachment offers a separate Save/Download action. Files are opaque: nothing is opened or executed. Save as .thinoda to retain attachments; other exports are not supported yet.",
+                "Add local files as attachment topics. Printing and visual exports show their labels, not file contents. Save as .thinoda to retain attachments.",
             ] {
                 assert!(!crate::i18n::t_in(lang, key).is_empty());
                 if lang != crate::i18n::Lang::En && key != "bytes" {
