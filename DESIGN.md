@@ -81,6 +81,8 @@ components:
     height: "56px"
     padding: "6px 8px"
 ---
+_Last updated: 2026-12-15 14:04:49 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+
 
 # Design System: Thinoda
 

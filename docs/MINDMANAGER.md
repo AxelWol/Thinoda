@@ -1,4 +1,4 @@
-_Last updated: 2026-10-29 11:15:55 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-15 14:32:56 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # MindManager compatibility
 

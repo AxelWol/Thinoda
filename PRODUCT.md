@@ -1,3 +1,5 @@
+_Last updated: 2026-12-15 12:34:43 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+
 # Thinoda
 
 <!-- impeccable:product-schema 1 -->
