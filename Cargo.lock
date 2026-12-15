@@ -5162,6 +5162,7 @@ dependencies = [
  "pulldown-cmark",
  "quick-xml 0.42.0",
  "resvg",
+ "roxmltree 0.21.1",
  "serde",
  "serde_json",
  "sha2",

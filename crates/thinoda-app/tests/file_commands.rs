@@ -19,6 +19,39 @@ fn active_file_commands() -> Vec<Cmd> {
         .collect()
 }
 
+#[test]
+fn powerpoint_open_requires_consent_and_never_retargets_the_deck() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("Strategy.pptx");
+    let mut sheet = thinoda_core::Sheet::new("Talk", "Strategy");
+    sheet.add_child(sheet.root, None, "Next quarter");
+    sheet.presentation = thinoda_io::generate_presentation(&sheet, &Default::default()).unwrap();
+    let bytes = thinoda_io::export_bytes(
+        &thinoda_core::Workbook::new(sheet),
+        thinoda_io::Format::PowerPoint,
+        &Default::default(),
+    )
+    .unwrap();
+    std::fs::write(&source, &bytes).unwrap();
+    let mut app = ThinodaApp::headless();
+    let initial = app.doc().unwrap().key.clone();
+    app.open_path(&source);
+    assert_eq!(app.dialogs.imports.len(), 1);
+    app.resolve_import(false);
+    assert_eq!(app.doc().unwrap().key, initial);
+    app.open_path(&source);
+    app.resolve_import(true);
+    let doc = app.doc_mut().unwrap();
+    assert_eq!(doc.title(), "Strategy");
+    assert!(doc.is_dirty() && doc.path.is_none());
+    assert_eq!(doc.doc.sheet().presentation.slides[0].title, "Next quarter");
+    doc.save_to(&dir.path().join("edited.thinoda"), false)
+        .unwrap();
+    assert!(!doc.is_dirty());
+    assert!(doc.ensure_export_destination(&source).is_err());
+    assert_eq!(std::fs::read(&source).unwrap(), bytes);
+}
+
 fn assert_rejected(app: &mut ThinodaApp, command: Cmd) {
     assert!(!app.command_available(&command));
     let before: Vec<_> = app

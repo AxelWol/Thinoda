@@ -2,6 +2,40 @@ _Last updated: 2026-11-18 17:54:50 UTC (non-binding repository metadata)._ <!-- 
 
 # Vector presentations
 
+## Opening PowerPoint
+
+**Open** or **Import** a standard `.pptx` to review a converted outline.
+Confirm to create an unsaved project with one branch and one live presentation
+slide per non-hidden source slide containing supported text. Cancel leaves
+the old project in place. Save the working project as `.thinoda`. **Export >
+PowerPoint** builds a new deck from the active sheet; it does not edit the
+original package. The CLI requires a separate path and `--allow-lossy`:
+
+```text
+thinoda --convert talk.pptx talk.thinoda --allow-lossy
+thinoda --convert talk.thinoda revised.pptx
+```
+
+The [PresentationML reader](../crates/thinoda-io/src/powerpoint_import.rs)
+follows the [slide ID list and relationships](https://learn.microsoft.com/office/open-xml/presentation/how-to-get-all-the-text-in-all-slides-in-a-presentation),
+not ZIP order or slide filenames. A title placeholder, otherwise the first
+nonempty paragraph, names the branch. Shape and group text, paragraph levels
+within a text box and table cell text become topics in document order. Long
+slide names are shortened at a Unicode boundary; the topic keeps the text.
+This is **not** a layout importer. Text that is off the slide or covered by
+another object can still be present. Hidden slides, hidden shapes and slides
+without supported text are skipped; an entirely unreadable deck is refused.
+Notes, masters, layout inheritance, styling, pictures, links, animations,
+embedded objects and charts are not reconstructed.
+
+The reader accepts UTF-8 XML in ordinary `.pptx` packages with local slide
+parts under `ppt/slides`. Binary, encrypted and macro-enabled formats are not
+supported. Limits include the 64 MiB archive guard, 8 MiB and 250,000 nodes
+per parsed XML part, 512 referenced slides, 32 group levels, 10,000 nonempty
+paragraphs, 16 KiB per paragraph and 2 MiB total extracted text. The bounded
+XML tree reader uses the same `roxmltree` version already shipped through
+`usvg`. Export has its own rendering budgets.
+
 ## Outcome and implementation contract
 
 Replace screenshot-based branch and Zone slide authoring and PowerPoint handoff

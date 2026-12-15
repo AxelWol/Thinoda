@@ -359,7 +359,12 @@ impl OpenDoc {
     }
 
     pub fn title(&self) -> String {
-        match &self.path {
+        let path = self.path.as_ref().or_else(|| {
+            self.import_source
+                .as_ref()
+                .filter(|path| Format::from_path(path) == Some(Format::PowerPoint))
+        });
+        match path {
             Some(p) => p
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
@@ -1037,6 +1042,9 @@ pub fn convert_with_consent(
     }
     let report = import_report(input).map_err(|error| format!("{}: {error}", input.display()))?;
     if !report.warnings.is_empty() {
+        for warning in &report.warnings {
+            log::warn!("{}", t(crate::i18n::import_warning_label(*warning)));
+        }
         if !allow_lossy {
             return Err(t("Import requires confirmation. Use --allow-lossy only if you accept omitted content.").into());
         }

@@ -20,6 +20,7 @@ pub(crate) const BOARD_DUPLICATION_GUIDE: &str = "On boards, Alt-drag or Alt+arr
 pub(crate) const BOARD_MATRIX_GUIDE: &str = "Edit > Arrange > Distribute as Matrix places two or more selected floating topics, cards, shapes or groups in a grid. Rows First keeps vertical order, Columns First keeps horizontal order and Auto makes a near-square grid. Move an item and distribute again to reassign it; locked items stay in place.";
 pub(crate) const BOARD_TOOLBAR_FALLBACK_GUIDE: &str =
     "If the selected-topic toolbar cannot fit, use the main menu or the topic's context menu.";
+pub(crate) const POWERPOINT_IMPORT: &str = "PowerPoint (.pptx) slide text becomes editable branches. Layout, images, notes, links and animations are not imported.";
 
 const PAGES: &[Page] = &[
     Page {
@@ -121,6 +122,8 @@ const PAGES: &[Page] = &[
     Page {
         title: "Import and Export",
         paragraphs: &[
+            POWERPOINT_IMPORT,
+            "Hidden slides and slides without supported text are skipped.",
             "The Open and Export menus list supported formats. Native and unchanged Thinoda-exported XMind files preserve Thinoda-specific data. Other applications may not understand those extensions.",
             "Save boards as .thinoda to preserve cards, shapes, connectors, frames and board settings. Other formats may change or omit board content; review the export warnings.",
             "Frame clipping is visual, not secure redaction. Content outside a frame can remain in saved files or exports, and some exports may not apply clipping.",

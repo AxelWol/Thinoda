@@ -61,6 +61,25 @@ fn package_and_xml_import_preserve_every_root_and_order() {
 }
 
 #[test]
+fn strict_writes_do_not_discard_schedules_or_live_branch_slides() {
+    let mut sheet = Sheet::new("Delivery", "Plan");
+    let child = sheet.add_child(sheet.root, None, "Design");
+    let mut scheduled = sheet.clone();
+    scheduled.scheduling.tasks.insert(child, Default::default());
+    sheet.presentation = thinoda_io::generate_presentation(&sheet, &Default::default()).unwrap();
+    for sheet in [scheduled, sheet] {
+        let book = Workbook::new(sheet);
+        let options = ExportOptions::default();
+        assert!(matches!(
+            export_bytes(&book, Format::MindManager, &options),
+            Err(IoError::MindManagerExportNeedsConfirmation)
+        ));
+        let copy = export_bytes_with_consent(&book, Format::MindManager, &options, true).unwrap();
+        assert!(document(&copy).contains("Design"));
+    }
+}
+
+#[test]
 fn original_writer_has_schema_required_font_order_and_view_index() {
     let mut sheet = Sheet::new("Sheet", "Root");
     let child = sheet.add_child(sheet.root, None, "Child");

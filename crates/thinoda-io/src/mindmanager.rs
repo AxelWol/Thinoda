@@ -598,6 +598,13 @@ pub(crate) fn export(
         || !sheet.relationships.is_empty()
         || !sheet.boundaries.is_empty()
         || !sheet.summaries.is_empty()
+        || !sheet.zones.is_empty()
+        || !sheet.presentation.slides.is_empty()
+        || sheet.scheduling != Default::default()
+        || sheet.has_sankey()
+        || sheet.has_semantic_model()
+        || sheet.fim.is_some()
+        || !sheet.data_tables.is_empty()
         || sheet.structure != thinoda_core::Structure::default()
         || sheet.theme != thinoda_core::theme::ThemeSettings::default();
     for topic in sheet.topics.values() {
@@ -608,6 +615,9 @@ pub(crate) fn export(
             || topic.structure.is_some()
             || topic.branch_side.is_some()
             || topic.todo.is_some()
+            || topic.child_numbering.is_some()
+            || !topic.inline_text.is_empty()
+            || topic.notes.as_ref().is_some_and(|note| note.is_markdown())
             || topic
                 .hyperlink
                 .as_ref()
@@ -635,7 +645,8 @@ pub(crate) fn export(
             || style.line_color.is_some()
             || style.line_shape.is_some()
             || style.line_width.is_some()
-            || style.width.is_some();
+            || style.width.is_some()
+            || style.padding.is_some();
     }
     if lossy && !allow_lossy {
         return Err(IoError::MindManagerExportNeedsConfirmation);

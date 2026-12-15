@@ -20,6 +20,7 @@ mod mindmanager;
 mod native_resources;
 mod office;
 mod office_notes;
+mod powerpoint_import;
 pub mod presentation;
 pub mod print;
 mod render;
@@ -85,6 +86,7 @@ impl Format {
         Self::DrawIoPng,
         Self::DrawIoHtml,
         Self::Word,
+        Self::PowerPoint,
     ];
     pub const EXPORTABLE: &'static [Format] = &[
         Self::FimXdf2,
@@ -448,6 +450,10 @@ pub use print::PrintDocument;
 /// Categories of source content not fully represented by the converted workbook.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ImportWarning {
+    /// Only supported slide text becomes a new, branch-based presentation.
+    PowerPointOutline,
+    /// Non-presented slides and slides without usable text were skipped.
+    PowerPointSkippedSlides,
     Formatting,
     Notes,
     Resources,
@@ -547,6 +553,11 @@ pub fn detect_format(path: &Path, bytes: &[u8]) -> Option<Format> {
             return Some(Format::Word);
         }
         if z.file_names()
+            .any(|entry| entry.is_ok_and(|value| value == "ppt/presentation.xml"))
+        {
+            return Some(Format::PowerPoint);
+        }
+        if z.file_names()
             .any(|entry| entry.is_ok_and(|value| value.ends_with(".textbundle/info.json")))
         {
             return Some(Format::TextBundle);
@@ -610,6 +621,7 @@ pub fn import_bytes_with_report(format: Format, bytes: &[u8]) -> Result<ImportRe
             .map_err(|error| IoError::MindManager(error.to_string()))?,
         Format::TextBundle => formats::textbundle_import(bytes)?,
         Format::Word => office::docx_import(bytes)?,
+        Format::PowerPoint => powerpoint_import::import(bytes)?,
         Format::FreeMind => formats::freemind_import_with_report(bytes)?,
         Format::DrawIo | Format::DrawIoSvg | Format::DrawIoPng => drawio::import(bytes)?,
         Format::DrawIoHtml => drawio::import_html(bytes)?,
@@ -706,6 +718,7 @@ fn import_read_policy(name: &Path) -> Option<ImportReadPolicy> {
         | Some(
             Format::TextBundle
             | Format::Word
+            | Format::PowerPoint
             | Format::DrawIo
             | Format::DrawIoSvg
             | Format::DrawIoPng

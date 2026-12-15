@@ -169,6 +169,10 @@ pub(crate) fn import_warning_label(warning: thinoda_io::ImportWarning) -> &'stat
     use thinoda_io::ImportWarning;
 
     match warning {
+        ImportWarning::PowerPointOutline => crate::help::POWERPOINT_IMPORT,
+        ImportWarning::PowerPointSkippedSlides => {
+            "Hidden slides and slides without supported text are skipped."
+        }
         ImportWarning::Formatting => "Formatting and styles",
         ImportWarning::Notes => "Rich notes",
         ImportWarning::Resources => "Images and attachments",
@@ -450,6 +454,14 @@ fn german() -> &'static HashMap<&'static str, &'static str> {
 
 /// English → German.
 const DE: &[(&str, &str)] = &[
+    (
+        crate::help::POWERPOINT_IMPORT,
+        "Folientext aus PowerPoint (.pptx) wird zu bearbeitbaren Zweigen. Layout, Bilder, Notizen, Links und Animationen werden nicht importiert.",
+    ),
+    (
+        "Hidden slides and slides without supported text are skipped.",
+        "Ausgeblendete Folien und Folien ohne unterstützten Text werden übersprungen.",
+    ),
     // Pending freehand input and recovery.
     (
         "A recovery copy could not be removed. It may reappear after restart.",

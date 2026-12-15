@@ -1,4 +1,6 @@
 # Regional wording overrides.
+PowerPoint (.pptx) slide text becomes editable branches. Layout, images, notes, links and animations are not imported.|O texto dos slides do PowerPoint (.pptx) é convertido em ramificações editáveis. Layout, imagens, anotações, links e animações não são importados.
+Hidden slides and slides without supported text are skipped.|Slides ocultos e slides sem texto compatível são ignorados.
 Invalid font size|Tamanho de fonte inválido
 On-call (human)|Plantão (pessoa)
 Monitor (software)|Monitoramento (software)

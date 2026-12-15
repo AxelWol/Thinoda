@@ -186,6 +186,18 @@ completion claims. A failed gate keeps the old route available.
 | 5 · 3, parallel with 4 | Adaptive editor, focus model, true accessible hierarchy, inspector sheets, browser workers, cancel/progress and bounded caches. | Complete the platform matrix. Measure first interactive frame, 95th percentile input and memory on named hardware and compare with the same baseline, including 10k topics and a 100-slide fixture. |
 | 6 · 4A–C, 5 | Full cutover after opt-in trial. Migrate preferences, old files and recovery; keep a rollback release. | All quality gates below green per advertised family and platform. Do not retire the classic path or change file associations on evidence from one desktop. |
 
+### Delivery record and critique
+
+**Phase 1 — slide text and strict writes.** Implemented an ordered, local
+`.pptx` text projection with group and table text, branch slides, review and
+source protection. The original four-slide `slides-light-16x9.pptx` now converts
+via `.thinoda` to a new deck with four slides in order, including Unicode
+text. A strict MindManager regression reproduced a silently omitted schedule;
+unsupported schedules, slide definitions and other unencoded properties now
+block strict writes. These fixes do not reconstruct slide layout. Shape order
+is not always reading order, and decorative glyphs encoded as text may become
+topics. See [the reader limits](PRESENTATIONS.md#opening-powerpoint).
+
 ### Release gates
 
 - Maintain original or permission-cleared fixtures by producer, version, feature

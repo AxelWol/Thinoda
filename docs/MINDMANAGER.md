@@ -36,6 +36,12 @@ only the first; this is an import accommodation, not a claimed native feature.
 Saving a multi-sheet workbook as `.mmap` is refused. Export explicitly selects
 one sheet; `.thinoda` retains the complete workbook.
 
+Strict `.mmap` writes also refuse a schedule, saved slides (including branch
+slides), Zones, semantic models, data tables, numbering, inline formatting,
+Markdown notes and custom topic padding. Where permitted, **Export** can
+create a reduced copy with explicit consent. It cannot bypass independent
+resource, equation or model-validation errors.
+
 ## Supported-feature matrix
 
 | Feature | Read | Write |

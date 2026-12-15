@@ -773,7 +773,10 @@ those system-owned controls. WinGet publishing remains paused.
   In short windows, Outline actions scroll separately from topics and the selected
   summary is shortened visually with full text on hover, keeping the list reachable.
 - Import: XMind, FreeMind/Freeplane, OPML, Markdown, text, TextBundle, Word
-  (`.docx`), MindManager `.mmap`, standalone `.xmmap`, and FIM XDF2/XDF3 XML
+  (`.docx`), MindManager `.mmap`, standalone `.xmmap`, PowerPoint `.pptx`,
+  draw.io and FIM XDF2/XDF3 XML. [PowerPoint import](docs/PRESENTATIONS.md#opening-powerpoint)
+  turns supported slide text into branches and live slides **in a new copy**.
+  It does not preserve PowerPoint layout, media, speaker notes or animations.
 - FIM documents open in the right-facing tree layout. The fourth **FIM** tab
   exposes identities, occurrence cardinalities, shared definitions, rules,
   code lists and ordered source metadata. Structure shows F/G/C/R badges and

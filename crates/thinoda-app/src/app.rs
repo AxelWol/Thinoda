@@ -54,6 +54,14 @@ const MAP_FILTERS: &[files::Filter<'static>] = &[
 const DRAWIO_OPEN_FILTER: files::Filter<'static> =
     ("draw.io", &["drawio", "dio", "svg", "png", "html", "htm"]);
 
+fn document_extensions() -> Vec<&'static str> {
+    Format::IMPORTABLE
+        .iter()
+        .flat_map(|f| f.extensions().iter().copied())
+        .chain(std::iter::once("xml"))
+        .collect()
+}
+
 const MAX_PENDING_RECOVERY_CLEANUPS: usize = 256;
 pub(crate) const RECOVERY_CLEANUP_WARNING: &str =
     "A recovery copy could not be removed. It may reappear after restart.";
@@ -1197,15 +1205,10 @@ impl ThinodaApp {
                 self.active = self.docs.len();
             }
             Cmd::Open => {
-                let exts: Vec<&str> = Format::IMPORTABLE
-                    .iter()
-                    .flat_map(|f| f.extensions().iter().copied())
-                    .chain(std::iter::once("xml"))
-                    .collect();
                 if let Some(files) = files::pick_files(
                     files::Purpose::Open,
                     None,
-                    &[(t("Mind maps"), &exts), DRAWIO_OPEN_FILTER],
+                    &[(t("Files"), &document_extensions()), DRAWIO_OPEN_FILTER],
                     self.settings.last_open_dir.as_deref(),
                     true,
                 ) {
@@ -1261,15 +1264,10 @@ impl ThinodaApp {
                 }
             }
             Cmd::Import => {
-                let exts: Vec<&str> = Format::IMPORTABLE
-                    .iter()
-                    .flat_map(|f| f.extensions().iter().copied())
-                    .chain(std::iter::once("xml"))
-                    .collect();
                 for f in files::pick_files(
                     files::Purpose::Import,
                     None,
-                    &[(t("Import"), &exts), DRAWIO_OPEN_FILTER],
+                    &[(t("Import"), &document_extensions()), DRAWIO_OPEN_FILTER],
                     None,
                     false,
                 )

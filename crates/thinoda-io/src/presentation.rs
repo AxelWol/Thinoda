@@ -1259,7 +1259,7 @@ mod tests {
             crate::Format::from_path(std::path::Path::new("presentation.PPTX")).unwrap();
         assert_eq!(pptx_format, crate::Format::PowerPoint);
         assert!(pptx_format.can_export());
-        assert!(!pptx_format.can_import());
+        assert!(pptx_format.can_import());
 
         let mut sheet = sample_sheet();
         sheet.presentation.slides[0].title = r#"Roadmap & <"delivery">"#.into();
