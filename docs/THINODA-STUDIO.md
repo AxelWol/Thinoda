@@ -1,3 +1,5 @@
+_Last updated: 2026-12-15 14:32:56 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+
 # Thinoda Studio: one project, four exchanges
 
 **Decision:** rebuild the application experience around the author's project,
