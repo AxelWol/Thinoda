@@ -12,6 +12,8 @@ use thinoda_app::{
 };
 use thinoda_platform::settings::{Language, Settings, ThemeMode};
 
+static LOCALE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn active_file_commands() -> Vec<Cmd> {
     [Cmd::Save, Cmd::SaveAs]
         .into_iter()
@@ -21,6 +23,7 @@ fn active_file_commands() -> Vec<Cmd> {
 
 #[test]
 fn powerpoint_open_requires_consent_and_never_retargets_the_deck() {
+    let _locale = LOCALE.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("Strategy.pptx");
     let mut sheet = thinoda_core::Sheet::new("Talk", "Strategy");
@@ -50,6 +53,21 @@ fn powerpoint_open_requires_consent_and_never_retargets_the_deck() {
     assert!(!doc.is_dirty());
     assert!(doc.ensure_export_destination(&source).is_err());
     assert_eq!(std::fs::read(&source).unwrap(), bytes);
+}
+
+#[test]
+fn sniffed_projects_without_a_writable_extension_open_as_protected_copies() {
+    let dir = tempfile::tempdir().unwrap();
+    for format in [thinoda_io::Format::Thinoda, thinoda_io::Format::XMind] {
+        let path = dir.path().join("received");
+        let book = thinoda_core::Workbook::default();
+        let bytes = thinoda_io::export_bytes(&book, format, &Default::default()).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        let doc = OpenDoc::open(&path).unwrap();
+        assert_eq!(doc.doc.workbook(), &book);
+        assert!(doc.path.is_none() && doc.is_dirty());
+        assert!(doc.ensure_export_destination(&path).is_err());
+    }
 }
 
 fn assert_rejected(app: &mut ThinodaApp, command: Cmd) {
@@ -121,6 +139,7 @@ fn assert_palette(h: &mut Harness<'_, ThinodaApp>, command: Cmd, expected: bool)
 
 #[test]
 fn file_commands_require_active_documents_and_save_all_preserves_home() {
+    let _locale = LOCALE.lock().unwrap_or_else(|e| e.into_inner());
     let ctx = egui::Context::default();
     let mut app = ThinodaApp::headless();
     app.docs.clear();

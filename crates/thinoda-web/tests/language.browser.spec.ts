@@ -68,6 +68,7 @@ test.describe("changing a saved language preference", () => {
         const root = page.locator("html");
         const alert = page.locator("#thinoda-recovery-availability");
         await expect(root).toHaveAttribute("lang", "en");
+        await expect(page.getByRole("textbox", { name: "Thinoda · Text" })).toHaveCount(1);
         await expect(alert).toHaveAttribute("lang", "en");
         await expect(alert).toHaveText(english);
 
@@ -80,6 +81,7 @@ test.describe("changing a saved language preference", () => {
         await page.waitForTimeout(500);
         await page.mouse.click(795, 640);
         await expect(root).toHaveAttribute("lang", "de");
+        await expect(page.locator("#thinoda_canvas")).toHaveAttribute("aria-label", "Thinoda · Editor");
         await expect(alert).toHaveAttribute("lang", "en");
         await expect(alert).toHaveText(english);
 

@@ -4,7 +4,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use eframe::wasm_bindgen::{JsCast, closure::Closure};
 use egui::{Context, PointerButton, Pos2, TouchDeviceId, TouchId, TouchPhase};
-use thinoda_app::ThinodaApp;
+use thinoda_app::{ThinodaApp, i18n};
 use thinoda_canvas::pen_input::{
     self, MAX_POINTER_RECORDS, PenInputMatcher, PenSample, PointerPhase, PointerRecord,
 };
@@ -17,6 +17,8 @@ use crate::web_safe_area;
 
 pub(crate) struct WebApp {
     app: ThinodaApp,
+    canvas: HtmlCanvasElement,
+    last_labels: Option<(i18n::Lang, &'static str)>,
     pen: Option<PenBridge>,
     touch: Option<TouchForceBridge>,
 }
@@ -37,7 +39,59 @@ impl WebApp {
                 None
             }
         };
-        Self { app, pen, touch }
+        Self {
+            app,
+            canvas: canvas.clone(),
+            last_labels: None,
+            pen,
+            touch,
+        }
+    }
+
+    fn sync_editor_labels(&mut self) {
+        let label = if self.app.palette.open {
+            "Command Palette…"
+        } else if self.app.search.open {
+            "Search"
+        } else if self
+            .app
+            .doc()
+            .is_some_and(|doc| doc.view.editing_topic().is_some())
+        {
+            "Topic title"
+        } else if self
+            .app
+            .doc()
+            .is_some_and(|doc| doc.view.editing_board_object().is_some())
+        {
+            "Board object label"
+        } else {
+            "Text"
+        };
+        let key = (i18n::lang(), label);
+        if self.last_labels == Some(key) {
+            return;
+        }
+        self.last_labels = Some(key);
+        if let Err(error) = self
+            .canvas
+            .set_attribute("aria-label", &format!("Thinoda · {}", i18n::t("Editor")))
+        {
+            log::warn!("Could not name the editor canvas: {error:?}");
+        }
+        // eframe inserts its text/IME proxy directly after this canvas. Do
+        // not relabel unrelated form controls in an embedding page.
+        let Some(agent) = self.canvas.next_element_sibling().filter(|node| {
+            node.tag_name() == "INPUT" && node.get_attribute("type").as_deref() == Some("text")
+        }) else {
+            log::warn!("The editor text input is unavailable");
+            return;
+        };
+        if let Err(error) =
+            agent.set_attribute("aria-label", &format!("Thinoda · {}", i18n::t(label)))
+        {
+            log::warn!("Could not name the editor text input: {error:?}");
+        }
     }
 }
 
@@ -57,6 +111,7 @@ impl eframe::App for WebApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         web_safe_area::show_safe_content(ui, |ui| self.app.ui(ui, frame));
+        self.sync_editor_labels();
     }
 
     fn on_exit(&mut self) {

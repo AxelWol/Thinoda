@@ -29,6 +29,20 @@ pub struct Palette {
 /// Default Thinoda accent (a friendly blue, close to XMind's selection color).
 pub const DEFAULT_ACCENT: Color32 = Color32::from_rgb(0x2E, 0x7C, 0xF6);
 
+pub(crate) fn luminance(color: Color32) -> f32 {
+    let linear = egui::Rgba::from(color);
+    0.2126 * linear.r() + 0.7152 * linear.g() + 0.0722 * linear.b()
+}
+
+fn accent_ink(accent: Color32) -> Color32 {
+    let light = luminance(accent) + 0.05;
+    if light / 0.05 > 1.05 / light {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
+    }
+}
+
 impl Palette {
     pub fn light(accent: Color32) -> Self {
         Self {
@@ -38,9 +52,9 @@ impl Palette {
             surface_alt: Color32::from_rgb(0xEE, 0xF0, 0xF3),
             border: Color32::from_rgb(0xE1, 0xE4, 0xE8),
             text: Color32::from_rgb(0x1F, 0x23, 0x28),
-            text_muted: Color32::from_rgb(0x6B, 0x72, 0x7C),
+            text_muted: Color32::from_rgb(0x48, 0x5D, 0x6B),
             accent,
-            accent_text: Color32::WHITE,
+            accent_text: accent_ink(accent),
             accent_soft: accent.gamma_multiply(0.14),
             danger: Color32::from_rgb(0xE5, 0x48, 0x4D),
             success: Color32::from_rgb(0x2D, 0xA4, 0x4E),
@@ -58,9 +72,9 @@ impl Palette {
             surface_alt: Color32::from_rgb(0x2E, 0x2E, 0x33),
             border: Color32::from_rgb(0x3A, 0x3A, 0x40),
             text: Color32::from_rgb(0xEC, 0xEC, 0xEF),
-            text_muted: Color32::from_rgb(0x9A, 0x9A, 0xA3),
+            text_muted: Color32::from_rgb(0xB2, 0xC3, 0xCE),
             accent,
-            accent_text: Color32::WHITE,
+            accent_text: accent_ink(accent),
             accent_soft: accent.gamma_multiply(0.25),
             danger: Color32::from_rgb(0xFF, 0x6B, 0x6E),
             success: Color32::from_rgb(0x4C, 0xC3, 0x6B),
@@ -119,18 +133,26 @@ mod tests {
 
     #[test]
     fn palettes_have_contrast() {
-        for p in [
-            Palette::light(DEFAULT_ACCENT),
-            Palette::dark(DEFAULT_ACCENT),
+        fn check(text: Color32, background: Color32) {
+            let a = luminance(text);
+            let b = luminance(background);
+            let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+            assert!(ratio >= 4.5, "{text:?} on {background:?}: {ratio}");
+        }
+        for accent in [
+            DEFAULT_ACCENT,
+            Color32::BLACK,
+            Color32::WHITE,
+            Color32::YELLOW,
+            Color32::from_gray(117),
         ] {
-            let lum = |c: Color32| {
-                (c.r() as f32 * 0.299 + c.g() as f32 * 0.587 + c.b() as f32 * 0.114) / 255.0
-            };
-            assert!(
-                (lum(p.text) - lum(p.bg)).abs() > 0.6,
-                "text/bg contrast too low"
-            );
-            assert!((lum(p.text_muted) - lum(p.bg)).abs() > 0.3);
+            for p in [Palette::light(accent), Palette::dark(accent)] {
+                check(p.accent_text, p.accent);
+                for surface in [p.bg, p.surface, p.surface_alt] {
+                    check(p.text, surface);
+                    check(p.text_muted, surface);
+                }
+            }
         }
     }
 }

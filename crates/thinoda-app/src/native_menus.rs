@@ -178,9 +178,9 @@ impl ThinodaApp {
                         let checked = match command {
                             Cmd::ToggleOutliner => app.mode == CenterMode::Outliner,
                             Cmd::ToggleZen => app.zen,
-                            Cmd::ToggleFormatPanel => app.settings.show_format_panel,
+                            Cmd::ToggleFormatPanel => app.inspector_visible(ctx),
                             Cmd::ToggleSymbolsPanel => {
-                                app.settings.show_format_panel
+                                app.inspector_visible(ctx)
                                     && app.sidebar_family == crate::app::SidebarFamily::Symbols
                             }
                             Cmd::ToggleStatusBar => app.settings.show_status_bar,

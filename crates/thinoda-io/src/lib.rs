@@ -535,8 +535,16 @@ pub fn detect_format(path: &Path, bytes: &[u8]) -> Option<Format> {
         return Some(f);
     }
     if bytes.starts_with(b"PK\x03\x04")
-        && let Ok(z) = zip::ZipArchive::new(std::io::Cursor::new(bytes))
+        && let Ok(mut z) = zip::ZipArchive::new(std::io::Cursor::new(bytes))
     {
+        // Both modern XMind and Thinoda use content.json and manifest.json.
+        // Only the latter declares our native format in its manifest.
+        if let Ok(manifest) = zip_entry_with_limit(&mut z, "manifest.json", 1024 * 1024)
+            && let Ok(manifest) = serde_json::from_slice::<serde_json::Value>(&manifest)
+            && manifest.get("format").and_then(|v| v.as_str()) == Some("thinoda")
+        {
+            return Some(Format::Thinoda);
+        }
         for name in ["content.json", "content.xml", "Document.xml"] {
             if z.file_names()
                 .any(|entry| entry.is_ok_and(|value| value == name))

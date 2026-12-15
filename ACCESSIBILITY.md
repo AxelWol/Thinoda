@@ -211,10 +211,12 @@ something that is not on this list, please
 - **Screen reader testing is incomplete.** Thinoda has not yet been checked
   systematically with NVDA, VoiceOver or Orca, so some panels or dialogs may be
   announced incompletely or in an unexpected order.
-- **The web app does not work with screen readers.** It draws its interface as
-  one picture, so screen readers, browser zoom and browser high-contrast or
-  reading extensions have little or no effect. *Workaround:* use the desktop
-  app.
+- **The web editor does not yet provide a screen-reader workflow.** The
+  canvas and the browser's text input have localized names, and recovery
+  alerts have live regions. Individual controls and topics drawn inside the
+  canvas are not exposed as a complete browser accessibility tree. A clean
+  DOM scan does not test those controls. *Workaround:* use the desktop app
+  and its Outliner.
 - **System high-contrast themes are not applied.** For example, Windows
   Contrast themes do not change Thinoda's own interface. *Workaround:* use Dark
   or Light appearance, increase UI Scale, and choose a high-contrast map theme.

@@ -16,7 +16,7 @@ pub enum MenuEntry {
     ClearRecent,
 }
 
-fn item(label: &'static str, command: Cmd) -> MenuEntry {
+pub(crate) fn item(label: &'static str, command: Cmd) -> MenuEntry {
     MenuEntry::Command {
         label: t(label).into(),
         command,
@@ -144,6 +144,7 @@ impl ThinodaApp {
         recent.extend([MenuEntry::Separator, MenuEntry::ClearRecent]);
         let mut file = vec![
             item("New", Cmd::New),
+            item("New presentation", Cmd::NewPresentation),
             submenu("New from Template…", templates),
             item("Open…", Cmd::Open),
             submenu("Open Recent", recent),

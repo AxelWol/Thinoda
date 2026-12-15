@@ -26,6 +26,8 @@ const PAGES: &[Page] = &[
     Page {
         title: "Quick Start",
         paragraphs: &[
+            "Studio starts with Projects. Open a file, choose a starter or search templates. Switch back to the classic layout in Settings > Editor > Studio workspace.",
+            "New presentation creates three editable branches. Edit their topics on the map, arrange them in Slides and export a PowerPoint copy.",
             "Create a blank map with Ctrl+N, or open Home, select a template and choose Create. Cancel returns without creating a document.",
             "The Boards category starts canvas maps without a visible central topic: a blank canvas, several independent mind maps, sticky-note walls, retrospectives, Kanban, the Business Model Canvas, flowcharts and SWOT. Board text uses the interface language.",
             "Affinity Diagram and Eisenhower Matrix provide visual frames. Moving a note into a frame does not automatically group it or schedule a task.",

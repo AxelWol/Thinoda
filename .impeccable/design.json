@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-15T13:56:59Z",
+  "title": "Design System: Thinoda",
+  "extensions": {
+    "colorMeta": {
+      "ink": { "role": "primary", "displayName": "Deep ink" },
+      "mint": { "role": "primary", "displayName": "Mint · Mind Map" },
+      "sky": { "role": "secondary", "displayName": "Sky · Flowchart" },
+      "gold": { "role": "tertiary", "displayName": "Gold · New presentation" },
+      "paper": { "role": "neutral", "displayName": "Paper on ink" },
+      "default-accent": { "role": "accent", "displayName": "User accent (default)" }
+    },
+    "typographyMeta": {
+      "projects": { "displayName": "Projects", "purpose": "Strong heading above the starter strip." },
+      "heading": { "displayName": "Section heading", "purpose": "Installed egui Heading, three points above FONT_HEADING." },
+      "body": { "displayName": "Body and buttons", "purpose": "Shared egui Body and Button text." }
+    },
+    "breakpoints": [
+      { "name": "Projects heading · content width", "value": "500px" },
+      { "name": "Right inspector · viewport width", "value": "600px" },
+      { "name": "Wide margins · available width", "value": "620px" },
+      { "name": "Horizontal starters · content width", "value": "620px" },
+      { "name": "Side-by-side lists · content width", "value": "700px" }
+    ],
+    "shadows": [
+      { "name": "popup-light", "value": "0 4px 16px #00000028", "purpose": "Light popup" },
+      { "name": "popup-dark", "value": "0 4px 16px #00000078", "purpose": "Dark popup" },
+      { "name": "window-light", "value": "0 6px 24px #00000028", "purpose": "Light window" },
+      { "name": "window-dark", "value": "0 6px 24px #00000078", "purpose": "Dark window" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Open File… · light",
+      "kind": "button",
+      "refersTo": "open-light",
+      "description": "Illustrative light-theme action. Rust egui draws the actual control.",
+      "html": "<button class='ds-open-light'>Open File…</button>",
+      "css": ".ds-open-light{min-width:144px;min-height:46px;background:#122D3F;color:#ECF8FB;font:16px sans-serif;border:0;border-radius:8px}.ds-open-light:hover{cursor:pointer}.ds-open-light:focus-visible{outline:2px solid #2E7CF6;outline-offset:2px}"
+    },
+    {
+      "name": "Open File… · dark",
+      "kind": "button",
+      "refersTo": "open-dark",
+      "description": "Illustrative dark-theme action.",
+      "html": "<button class='ds-open-dark'>Open File…</button>",
+      "css": ".ds-open-dark{min-width:144px;min-height:46px;background:#6CEBC6;color:#122D3F;font:16px sans-serif;border:0;border-radius:8px}.ds-open-dark:hover{cursor:pointer}.ds-open-dark:focus-visible{outline:2px solid #2E7CF6;outline-offset:2px}"
+    },
+    {
+      "name": "Starter focus",
+      "kind": "custom",
+      "refersTo": "starter-strip",
+      "description": "One Mind Map sign illustrates the shared strip’s hover and keyboard focus.",
+      "html": "<div class='ds-ink'><button class='ds-start'>Mind Map</button></div>",
+      "css": ".ds-ink{background:#122D3F;padding:5px;border-radius:14px}.ds-start{color:#ECF8FB;background:transparent;border:0;border-radius:10px;padding:16px;width:100%;text-align:left;font:16px sans-serif}.ds-start::after{content:'+';color:#6CEBC6;float:right}.ds-start:is(:hover,:focus-visible){background:#1D4053}.ds-start:is(:hover,:focus-visible)::after{content:'→'}.ds-start:focus-visible{outline:2px solid #6CEBC6;outline-offset:-2px}"
+    },
+    {
+      "name": "Quiet action",
+      "kind": "button",
+      "refersTo": "quiet-action",
+      "description": "Illustrative secondary action on a light surface.",
+      "html": "<button class='ds-quiet'>Browse templates</button>",
+      "css": ".ds-quiet{font:14px sans-serif;color:#1F2328;background:#F5F6F8;min-height:44px;border:0;border-radius:8px;padding:4px 8px}.ds-quiet:hover{background:#E1E4E8}.ds-quiet:focus-visible{outline:2px solid #2E7CF6}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Project route book",
+    "overview": "Start with one project. XMind, MindManager, draw.io and PowerPoint are ways to exchange work, not four separate launchers.\n\nStudio puts navigation around the document. Moving between a map, an outline and slides keeps the same workbook and edit history.",
+    "keyCharacteristics": [
+      "Open File… and three illustrated starters are direct actions.",
+      "Recent files and format guidance use quiet, ruled lists.",
+      "On narrow screens the canvas stays full width above the optional inspector."
+    ],
+    "rules": [
+      { "name": "The Document Rule", "body": "Changing the interface theme must not restyle the artwork.", "section": "colors" }
+    ],
+    "dos": [
+      "Do check translated labels, scaling and keyboard focus in both themes.",
+      "Do keep the Outliner reachable and honor cancelled touches."
+    ],
+    "donts": [
+      "Don't squeeze the narrow canvas beside a permanent inspector.",
+      "Don't promise editable exchange just because a file opens or a picture exports."
+    ]
+  }
+}

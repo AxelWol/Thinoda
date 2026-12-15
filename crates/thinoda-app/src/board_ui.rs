@@ -1288,6 +1288,9 @@ impl ThinodaApp {
         let tool = doc.view.board_tool;
         let show_minimap = doc.view.show_minimap;
         let show_layers = doc.show_layers;
+        let compact_tools = self.studio_enabled()
+            && (crate::ui::compact_inspector_layout(canvas.width())
+                || !doc.doc.sheet().presentation.slides.is_empty());
         let collapsed_id = egui::Id::unique(("board_toolbar_collapsed", &doc.key));
         let mut collapsed = ctx
             .data(|data| data.get_temp::<bool>(collapsed_id))
@@ -1344,6 +1347,9 @@ impl ThinodaApp {
                     .1
                     {
                         collapsed = !collapsed;
+                    }
+                    if compact_tools && collapsed && tool == BoardTool::Select {
+                        return;
                     }
                     let available_height =
                         (inner_height - (ui.cursor().min.y - inner_top)).max(0.0);
@@ -1513,6 +1519,14 @@ impl ThinodaApp {
                     });
                 });
             });
+        if compact_tools
+            && (command.is_some()
+                || insert_shape.is_some()
+                || insert_table.is_some()
+                || insert_smart_view.is_some())
+        {
+            collapsed = true;
+        }
         ctx.data_mut(|data| data.insert_temp(collapsed_id, collapsed));
         if let Some(command) = command {
             self.exec(ctx, command);
@@ -1555,8 +1569,8 @@ impl ThinodaApp {
         {
             Self::close_connector_popups(ctx, viewport);
         }
-        let format_panel_open = self.settings.show_format_panel
-            && self.sidebar_family == crate::app::SidebarFamily::Format;
+        let format_panel_open =
+            self.inspector_visible(ctx) && self.sidebar_family == crate::app::SidebarFamily::Format;
         let doc = self.doc_mut()?;
         let owner = format_menu::owner(&doc.doc, &doc.view);
         format_menu::prepare(ctx, owner);

@@ -443,6 +443,8 @@ pub struct Settings {
     pub enable_software_board_features: bool,
     pub ui_scale: f32,
     pub show_status_bar: bool,
+    /// Interactive launches default to Studio; embedded editors keep their host's classic layout.
+    pub studio_workspace: Option<bool>,
     pub ribbon_collapsed: bool,
     /// Compact ribbon sizing (default). Persisted under a new key so earlier
     /// saved `compact_ribbon = false` values start compact once; Large is opt-in.
@@ -508,6 +510,7 @@ impl Default for Settings {
             enable_software_board_features: false,
             ui_scale: 1.0,
             show_status_bar: true,
+            studio_workspace: None,
             ribbon_collapsed: false,
             compact_ribbon: true,
             quick_access: QuickAccessSettings::default(),

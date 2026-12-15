@@ -16,6 +16,13 @@ thinoda --convert talk.pptx talk.thinoda --allow-lossy
 thinoda --convert talk.thinoda revised.pptx
 ```
 
+**New presentation** starts an editable map with three live slides.
+**Slides** opens the presentation editor. In the PowerPoint export dialog,
+Previous Slide and Next Slide step through the actual output order without
+changing the map. Enabling the optional overview restarts the preview at that
+overview. It is off at the start of every export. Without slides, choose
+**Edit Presentation** to build a deck, or opt into a full-sheet overview.
+
 The [PresentationML reader](../crates/thinoda-io/src/powerpoint_import.rs)
 follows the [slide ID list and relationships](https://learn.microsoft.com/office/open-xml/presentation/how-to-get-all-the-text-in-all-slides-in-a-presentation),
 not ZIP order or slide filenames. A title placeholder, otherwise the first

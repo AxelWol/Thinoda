@@ -85,7 +85,7 @@ impl ThinodaApp {
         self.fim.selection = Some(owner);
         self.format_tab = crate::app::FormatTab::Fim;
         self.sidebar_family = crate::app::SidebarFamily::Format;
-        self.settings.show_format_panel = true;
+        self.set_inspector_visible(ctx, true);
     }
 
     fn fim_owner(&self) -> Option<Owner> {
@@ -387,7 +387,7 @@ impl ThinodaApp {
         if !assessment.supported {
             self.fim.error = Some(assessment.reasons.join("\n"));
             self.format_tab = crate::app::FormatTab::Fim;
-            self.settings.show_format_panel = true;
+            self.reveal_inspector();
             return;
         }
         let bytes = match thinoda_io::fim::export_document(doc.doc.sheet()) {

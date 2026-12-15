@@ -457,6 +457,10 @@ impl CloudProgram {
             .is_some_and(|conflict| conflict.save.key == key)
     }
 
+    pub(crate) fn has_source(&self, key: &str) -> bool {
+        self.sources.contains_key(key)
+    }
+
     /// Call after successful local Save As and on tab close. Never changes
     /// document contents or dirty state. Shared save guards prohibit concurrent
     /// local/cloud writes; completion additionally checks the local path.

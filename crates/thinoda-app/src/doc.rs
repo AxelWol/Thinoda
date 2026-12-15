@@ -28,6 +28,12 @@ pub fn is_save_target(format: Format) -> bool {
     is_native(format) || matches!(format, Format::MindManager | Format::DrawIo)
 }
 
+fn can_save_in_place(path: &Path, report: &thinoda_io::ImportReport) -> bool {
+    is_native(report.format)
+        && Format::from_path(path) == Some(report.format)
+        && report.warnings.is_empty()
+}
+
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) fn oversized_import_error(path: &Path) -> Option<thinoda_io::IoError> {
     let limit = import_read_limit(path)?;
@@ -211,6 +217,8 @@ pub struct OpenDoc {
     pub(crate) ink_feedback: crate::ink_ui::InkFeedback,
     /// Whether the board Layers panel is open for this document.
     pub(crate) show_layers: bool,
+    /// A phone sheet is transient and must not overwrite the desktop dock preference.
+    pub(crate) compact_inspector: bool,
     snapshot_inspector_edit: Option<InspectorEdit>,
     last_seen_inspector_edit: Option<InspectorEdit>,
     /// After a failed autosave, the next automatic attempt waits until then.
@@ -255,6 +263,7 @@ impl OpenDoc {
             fim_edit: None,
             ink_feedback: crate::ink_ui::InkFeedback::default(),
             show_layers: false,
+            compact_inspector: false,
             snapshot_inspector_edit: None,
             last_seen_inspector_edit: None,
             autosave_retry_at: None,
@@ -301,10 +310,11 @@ impl OpenDoc {
         report: thinoda_io::ImportReport,
     ) -> Result<(Self, Vec<thinoda_io::ImportWarning>), String> {
         let format = report.format;
+        let in_place = can_save_in_place(path, &report);
         let mut d = Self::new(report.workbook);
         // A lossy import must never keep a writable path: saving would overwrite
         // source content that Thinoda could not represent.
-        if is_native(format) && report.warnings.is_empty() {
+        if in_place {
             d.path = Some(path.to_path_buf());
             d.format = format;
             let observed = (|| {
@@ -340,8 +350,9 @@ impl OpenDoc {
         loaded: LoadedWorkbook,
     ) -> Result<(Self, Vec<thinoda_io::ImportWarning>), String> {
         let format = loaded.report.format;
+        let in_place = can_save_in_place(path, &loaded.report);
         let mut doc = Self::new(loaded.report.workbook);
-        if is_native(format) && loaded.report.warnings.is_empty() {
+        if in_place {
             doc.path = Some(path.to_path_buf());
             doc.format = format;
             doc.fingerprint = loaded.fingerprint;

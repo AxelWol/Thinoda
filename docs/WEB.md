@@ -10,6 +10,13 @@ There is no server-side code; your maps never leave the browser unless you
 download them, use an explicitly configured AI server, or explicitly connect
 and upload to a cloud storage provider.
 
+Studio uses the same Projects screen, format choices and slide previews as
+the desktop app. The `.pptx` reader runs locally and creates a converted
+outline, not a writable link to a deck. Phone-sized windows use stacked
+starters and a bottom inspector. The canvas and its adjacent eframe text
+input have localized names, but the browser does not expose every canvas
+control to assistive technology. See [Accessibility](../ACCESSIBILITY.md).
+
 The shared Notes inspector includes the bounded offline equation-preview editor
 (fractions, groups, superscripts/subscripts), without browser MathML, downloaded
 fonts or a TeX engine. Applied source stays in native v4 Markdown notes for

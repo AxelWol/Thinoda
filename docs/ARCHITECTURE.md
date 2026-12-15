@@ -2,6 +2,23 @@ _Last updated: 2026-12-07 11:32:42 UTC (non-binding repository metadata)._ <!-- 
 
 # Architecture
 
+## Studio and classic hosts
+
+The [Studio rebuild](THINODA-STUDIO.md) replaces the start and navigation
+surfaces, not the workbook. `ThinodaApp::launch` defaults a missing
+`studio_workspace` preference to true for desktop, WASM and iOS. Direct
+`ThinodaApp::new` construction without that preference keeps the classic
+embedded UI. An explicit preference wins in both cases.
+
+`ui/studio` draws Projects, the adaptive header, document switcher and export
+choices. Creation, transfers and presentation editing still go through `Cmd`
+and the shared draft, undo and preflight handlers. The template search reuses
+the gallery's preview cache. Below 600 logical points, the inspector is a
+per-document bottom panel, not the persisted desktop dock. The classic
+compact inspector keeps its right rail. Presentation preview state is
+transient, keyed by document, sheet, revision, slide, overview, aspect ratio,
+theme and pixel density. A new export does not inherit overview consent.
+
 ## Document open and save progress
 
 	hinoda-app::file_ops keeps the UI painting while documents are imported or
@@ -71,7 +88,7 @@ graph TD
 | Crate | Responsibility | Depends on egui? |
 |---|---|---|
 | `thinoda-core` | Workbook/sheet/topic model, transactional edits + undo, layout engine for all structures, themes, templates, search, outline conversion | no |
-| `thinoda-io` | `.thinoda`, XMind, FreeMind, OPML, Markdown, text, TextBundle Markdown, bounded DOCX text/hierarchy import; bounded MindManager `.mmap` read/write and `.xmmap` import with conversion reports; SVG/PNG/JPEG/PDF/Word/Excel/CSV export; format detection | no |
+| `thinoda-io` | `.thinoda`, XMind, draw.io, FreeMind, OPML, Markdown, text, TextBundle Markdown, bounded DOCX and PPTX text import; bounded MindManager `.mmap` read/write and `.xmmap` import with conversion reports; visual, PowerPoint, Word, Excel and CSV exports; format detection | no |
 | `thinoda-platform` | Paths, settings (TOML), atomic file writes, crash recovery journal + panic hook, cloud folder detection, single instance, system theme; on wasm a `localStorage` virtual file system, downloads and browser printing | no |
 | `thinoda-ai` | Blocking HTTP client (async `fetch` client on wasm) for models/completions/embeddings, bounded SSE, prompts, outline parser, polling `AiJob`/`AiStreamJob`/`AiEmbeddingJob`, local mock server | no |
 | `thinoda-ui` | Design tokens, light/dark visuals, widgets, palette, toasts, dialogs, icons, fonts — **the reusable library for companion apps** | yes |

@@ -204,6 +204,41 @@ its scale and dimensions through native v60 and a private XMind round trip;
 new sheets retain existing defaults. This is passthrough, not page layout
 editing or a native print-preview implementation.
 
+**Phase 1 — ambiguous archives.** An extensionless native project previously
+failed with `XMind manifest is missing file-entries`: both families carry
+`content.json`. Detection now checks a bounded manifest for Thinoda's explicit
+format marker. A sniffed project without a matching writable extension opens
+as a protected copy, avoiding a Save command with no valid destination.
+
+**Phase 2 — interactive Studio.** Implemented a common start screen, template
+search, map/diagram/deck starters, compact command header, copy destinations,
+slide-by-slide preview and the classic preference. Save status now distinguishes
+a pristine template from a file. The project still uses the established map,
+outline, planning and slide editors. This is a new application shell, **not**
+a replacement for every tool, dialog or platform service. See [the design
+system](../DESIGN.md) and [host policy](ARCHITECTURE.md#studio-and-classic-hosts).
+
+**Visual critique and resolution.** Captures used the real WebAssembly build
+at 1280 × 900 (English, light), 820 × 940 (French, light) and 390 × 844
+(German, dark). These are responsive observations, not OS certifications.
+
+| Finding | Verdict after correction |
+|---|---|
+| The phone inspector left only 128 points for the canvas at 390 wide. The compact palette then covered two topics. | Resolved in the reviewed states. Format opens below the full-width canvas, and the redundant palette no longer covers the unedited map. |
+| A single sheet name was reduced to `Ma…` by two disabled arrows. | Resolved. `Map 1` is visible; multi-sheet navigation retains the arrows. |
+| The Agenda branch used white text on coral. | Resolved for the starter. Ink on mint is used on the map and in the slide preview. Existing user artwork is unchanged. |
+| Default white text on blue measured 3.94:1; muted text on the light background measured 4.49:1. | Replaced weighted RGB differences with relative luminance checks. The default blue now uses black text (5.33:1). Muted labels use theme-specific ink. This is not a WCAG certification. |
+| Browser input proxy had no name. | Resolved for the DOM input. The canvas still does not expose its visual control tree; the clean axe scan covers the shell only. |
+
+**Evidence boundaries.** The draw.io corpus exercised 87 files with no
+reported failures. An independent `python-pptx` deck with two text slides
+reopened through native storage in order, with Unicode and editable text but
+without speaker notes. This does not establish installed PowerPoint acceptance.
+Windows x64 and WASM builds were exercised locally. Core and I/O cross-checks
+compiled for Windows ARM64 and Apple device/simulator targets. Full ARM64 app
+checks stopped in `ring` without Clang; the Apple host also requires Xcode.
+macOS, Linux and native mobile interaction remain host acceptance work.
+
 ### Release gates
 
 - Maintain original or permission-cleared fixtures by producer, version, feature

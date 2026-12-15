@@ -17,6 +17,7 @@ impl Cmd {
     pub fn shortcut_id(&self) -> Option<&'static str> {
         Some(match self {
             Self::New => "file.new",
+            Self::NewPresentation => "file.new-presentation",
             Self::Home => "file.home",
             Self::Open => "file.open",
             Self::Save => "file.save",

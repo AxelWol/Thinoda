@@ -300,7 +300,7 @@ impl ThinodaApp {
                         })
                         .map_err(|e| e.to_string())?;
                     self.zen = false;
-                    self.settings.show_format_panel = true;
+                    self.reveal_inspector();
                     self.sidebar_family = crate::app::SidebarFamily::Format;
                     self.format_tab = crate::app::FormatTab::Data;
                 }

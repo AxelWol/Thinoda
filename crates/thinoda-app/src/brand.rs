@@ -2,6 +2,11 @@
 
 use crate::i18n::t;
 
+pub(crate) const INK: egui::Color32 = egui::Color32::from_rgb(18, 45, 63);
+pub(crate) const MINT: egui::Color32 = egui::Color32::from_rgb(108, 235, 198);
+pub(crate) const SKY: egui::Color32 = egui::Color32::from_rgb(131, 196, 255);
+pub(crate) const GOLD: egui::Color32 = egui::Color32::from_rgb(255, 207, 116);
+
 /// Short product tagline shown next to the logo.
 pub const TAGLINE: &str = "Give your thoughts shape.";
 /// Public contact address shown in the About dialog.
