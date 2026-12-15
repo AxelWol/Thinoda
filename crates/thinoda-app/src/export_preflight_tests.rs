@@ -1,5 +1,5 @@
 use super::*;
-use thinoda_core::{CanvasObject, Rect, ShapeKind, Vec2};
+use thinoda_core::{CanvasObject, PresentationSource, Rect, ShapeKind, Vec2};
 
 fn shape() -> CanvasObject {
     CanvasObject::shape(
@@ -23,7 +23,6 @@ fn illustrated_export_consent_freezes_the_option_and_rejects_later_document_chan
     ));
     assert!(
         pending
-            .losses
             .losses
             .contains(&ExportLoss::SheetVisualNotEditable(1))
     );
@@ -51,13 +50,10 @@ fn illustrated_export_controls_and_loss_disclosures_have_all_translations() {
     ] {
         assert!(i18n::has_translations(key), "{key}");
     }
-    let report = LossReport {
-        losses: vec![
-            ExportLoss::AttachmentsAsLabels(1),
-            ExportLoss::SheetVisualNotEditable(1),
-        ],
-        ..Default::default()
-    };
+    let report = [
+        ExportLoss::AttachmentsAsLabels(1),
+        ExportLoss::SheetVisualNotEditable(1),
+    ];
     assert_eq!(loss_lines(&report, Format::Word).len(), 2);
 }
 
@@ -86,7 +82,7 @@ fn jpeg_transparency_loss_is_disclosed() {
         transparent: true,
         ..Default::default()
     };
-    let report = export_loss_report(&Workbook::default(), Format::Jpeg, &options);
+    let report = export_losses(&Workbook::default(), Format::Jpeg, &options);
     assert_eq!(
         loss_lines(&report, Format::Jpeg),
         vec![t(message).to_owned()]
@@ -95,10 +91,7 @@ fn jpeg_transparency_loss_is_disclosed() {
 
 #[test]
 fn powerpoint_rich_card_warning_describes_flattening() {
-    let report = LossReport {
-        losses: vec![ExportLoss::InlineTextDropped(1)],
-        ..Default::default()
-    };
+    let report = [ExportLoss::InlineTextDropped(1)];
     assert_eq!(
         loss_lines(&report, Format::PowerPoint),
         vec![format!(
@@ -153,11 +146,7 @@ fn loss_rows_cover_every_variant_and_do_not_expand_title_placeholders() {
         },
         ExportLoss::SocioTechnicalSemanticsDropped(1),
     ];
-    let report = LossReport {
-        losses: losses.clone(),
-        ..Default::default()
-    };
-    let lines = loss_lines(&report, Format::Markdown);
+    let lines = loss_lines(&losses, Format::Markdown);
     assert_eq!(lines.len(), losses.len());
     for (line, count) in lines.iter().take(14).zip(2..=15) {
         assert!(line.starts_with(&format!("{count} — ")), "{line}");
@@ -201,7 +190,7 @@ fn loss_rows_cover_every_variant_and_do_not_expand_title_placeholders() {
         .unwrap();
     assert!(root.contains("3"));
     assert!(root.contains("title {sheet}\\nnext"), "{root}");
-    let fim = loss_lines(&report, Format::FimXdf3);
+    let fim = loss_lines(&losses, Format::FimXdf3);
     assert!(fim[3].contains(t("Card presentation omitted")));
     let fim_root = fim
         .iter()
@@ -669,9 +658,8 @@ fn powerpoint_reports_flattened_viewport_slides_even_without_other_losses() {
         .add_presentation_slide("View 2", PresentationSource::Viewport, frame)
         .unwrap();
     let workbook = Workbook::new(sheet);
-    let report = export_loss_report(&workbook, Format::PowerPoint, &ExportOptions::default());
-    assert!(report.losses.is_empty());
-    assert_eq!(report.flattened_viewport_slides, 2);
+    let report = export_losses(&workbook, Format::PowerPoint, &ExportOptions::default());
+    assert_eq!(report, [ExportLoss::ViewportSlidesFlattened(2)]);
     assert_eq!(
         loss_lines(&report, Format::PowerPoint),
         vec![format!(
@@ -680,7 +668,7 @@ fn powerpoint_reports_flattened_viewport_slides_even_without_other_losses() {
         )]
     );
     assert!(
-        export_loss_report(&workbook, Format::Pdf, &ExportOptions::default()).is_empty(),
+        export_losses(&workbook, Format::Pdf, &ExportOptions::default()).is_empty(),
         "PDF has no editable-slide promise"
     );
 }
@@ -704,12 +692,12 @@ fn clipping_warns_for_powerpoint_but_not_other_visual_formats() {
 
     for format in [Format::Svg, Format::Png, Format::Jpeg, Format::Pdf] {
         assert!(
-            export_loss_report(&workbook, format, &ExportOptions::default()).is_empty(),
+            export_losses(&workbook, format, &ExportOptions::default()).is_empty(),
             "clipping is preserved in {format:?}"
         );
     }
-    let report = export_loss_report(&workbook, Format::PowerPoint, &ExportOptions::default());
-    assert_eq!(report.losses, vec![ExportLoss::ZoneClipDropped(1)]);
+    let report = export_losses(&workbook, Format::PowerPoint, &ExportOptions::default());
+    assert_eq!(report, [ExportLoss::ZoneClipDropped(1)]);
     assert_eq!(
         loss_lines(&report, Format::PowerPoint),
         vec![format!("1 — {}", t("Zone clipping not fully applied"))]
@@ -720,9 +708,12 @@ fn clipping_warns_for_powerpoint_but_not_other_visual_formats() {
         .active_mut()
         .add_presentation_slide("View", PresentationSource::Viewport, frame)
         .unwrap();
-    let report = export_loss_report(&workbook, Format::PowerPoint, &ExportOptions::default());
-    assert!(report.losses.is_empty(), "viewport clipping is preserved");
-    assert_eq!(report.flattened_viewport_slides, 1);
+    let report = export_losses(&workbook, Format::PowerPoint, &ExportOptions::default());
+    assert_eq!(
+        report,
+        [ExportLoss::ViewportSlidesFlattened(1)],
+        "viewport clipping is preserved"
+    );
 
     let root = workbook.active().root;
     let branch = workbook.active_mut().add_child(root, None, "Branch");
@@ -730,9 +721,14 @@ fn clipping_warns_for_powerpoint_but_not_other_visual_formats() {
         .active_mut()
         .add_presentation_slide("Branch", PresentationSource::Branch(branch), frame)
         .unwrap();
-    let report = export_loss_report(&workbook, Format::PowerPoint, &ExportOptions::default());
-    assert_eq!(report.losses, vec![ExportLoss::ZoneClipDropped(1)]);
-    assert_eq!(report.flattened_viewport_slides, 1);
+    let report = export_losses(&workbook, Format::PowerPoint, &ExportOptions::default());
+    assert_eq!(
+        report,
+        [
+            ExportLoss::ZoneClipDropped(1),
+            ExportLoss::ViewportSlidesFlattened(1)
+        ]
+    );
 }
 
 #[test]
@@ -741,16 +737,12 @@ fn floating_loss_counts_root_trees_not_their_descendants() {
     let floating = sheet.add_floating("Floating root", Vec2::new(10.0, 20.0));
     let child = sheet.add_child(floating, None, "Child");
     sheet.add_child(child, None, "Grandchild");
-    let report = export_loss_report(
+    let report = export_losses(
         &Workbook::new(sheet),
         Format::Markdown,
         &ExportOptions::default(),
     );
-    assert!(
-        report
-            .losses
-            .contains(&ExportLoss::FloatingTopicsDropped(1))
-    );
+    assert!(report.contains(&ExportLoss::FloatingTopicsDropped(1)));
     assert!(
         loss_lines(&report, Format::Markdown)
             .contains(&format!("1 — {}", t("Floating root trees omitted")))
@@ -784,10 +776,7 @@ fn presentation_preflight_analyzes_the_draft_and_rejects_stale_owner() {
         );
         let pending = app.dialogs.board_export.as_ref().unwrap();
         assert_eq!(pending.format, format);
-        assert_eq!(
-            pending.losses.losses,
-            vec![ExportLoss::BoardSettingsDropped]
-        );
+        assert_eq!(pending.losses, vec![ExportLoss::BoardSettingsDropped]);
         assert!(matches!(pending.action, Action::Presentation { .. }));
         app.doc_mut()
             .unwrap()
@@ -871,10 +860,7 @@ fn print_preflight_uses_the_rendered_snapshot_and_cancel_starts_no_output() {
     });
     app.request_print_output(&ctx, &snapshot, 0, document, "Board".into(), true);
     let pending = app.dialogs.board_export.take().unwrap();
-    assert_eq!(
-        pending.losses.losses,
-        vec![ExportLoss::BoardSettingsDropped]
-    );
+    assert_eq!(pending.losses, vec![ExportLoss::BoardSettingsDropped]);
     assert!(matches!(pending.action, Action::Print { .. }));
     app.finish_board_preflight(&ctx, pending, false);
     assert!(!app.printing.active());

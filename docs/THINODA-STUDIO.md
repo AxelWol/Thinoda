@@ -7,6 +7,12 @@ individually only where a side-by-side test proves the replacement is better.
 Deleting the existing engine first would also delete the best available
 reference for opening users' work.
 
+**Delivery status:** the new shared shell, guarded file conversions and first
+shared loss-report changes are implemented. Full vendor parity and native
+device sign-off are **not** complete. [Start with the findings](#findings-in-order-of-risk),
+[compare the four formats](#interchange-contract), or [review the remaining
+phases](#delivery-phases-and-exit-criteria).
+
 ## What the review covers
 
 Baseline `23da4767`. This is a system and workflow review, not a claim that
@@ -222,6 +228,12 @@ system](../DESIGN.md) and [host policy](ARCHITECTURE.md#studio-and-classic-hosts
 at 1280 × 900 (English, light), 820 × 940 (French, light) and 390 × 844
 (German, dark). These are responsive observations, not OS certifications.
 
+<p>
+  <img src="screenshots/studio-projects.png" width="40%" alt="Projects screen with Open File, three starters and the format guide">
+  <img src="screenshots/studio-presentation.png" width="40%" alt="Live agenda, decision and action branches on the map">
+  <img src="screenshots/studio-phone.png" width="13%" alt="German dark-mode phone layout with the inspector below the canvas">
+</p>
+
 | Finding | Verdict after correction |
 |---|---|
 | The phone inspector left only 128 points for the canvas at 390 wide. The compact palette then covered two topics. | Resolved in the reviewed states. Format opens below the full-width canvas, and the redundant palette no longer covers the unedited map. |
@@ -230,10 +242,48 @@ at 1280 × 900 (English, light), 820 × 940 (French, light) and 390 × 844
 | Default white text on blue measured 3.94:1; muted text on the light background measured 4.49:1. | Replaced weighted RGB differences with relative luminance checks. The default blue now uses black text (5.33:1). Muted labels use theme-specific ink. This is not a WCAG certification. |
 | Browser input proxy had no name. | Resolved for the DOM input. The canvas still does not expose its visual control tree; the clean axe scan covers the shell only. |
 
-**Evidence boundaries.** The draw.io corpus exercised 87 files with no
-reported failures. An independent `python-pptx` deck with two text slides
-reopened through native storage in order, with Unicode and editable text but
-without speaker notes. This does not establish installed PowerPoint acceptance.
+**Phase 3 — first shared policy changes.** Preflight now uses the same
+`thinoda_io::export_losses` data in the CLI and UI instead of computing
+viewport flattening only in the app. It distinguishes editable slide content
+from pictures, reports omitted presentation definitions in map exchange and
+identifies sheets losing scheduling data. This is not a complete per-object
+fidelity ledger. The library still requires callers to inspect its report.
+
+A synthetic 40-slide text deck previously failed with `total pixel count`
+although none of its slides required a bitmap. Native slide export now reuses
+a single measured layout, bounds scene work and reserves the cumulative pixel
+budget for raster paths and sheets with resources. The independent reader
+reopened all 40 titles as editable text in order. A 35-slide 1280 × 720
+viewport deck still trips the raster cap. Resource-heavy cases remain a
+separate performance target.
+
+### Measured evidence and limits
+
+| Local exercise | Observed outcome | What it does not prove |
+|---|---|---|
+| `thinoda-io` draw.io corpus | 87 files, no reported corpus failures | Pixel equivalence, complete shape support or in-place save safety |
+| Three `.xmind` application fixtures, 86, 86 and 8 topics | XMind → native → XMind → native produced equal decoded workbook JSON for all three | An external editor retaining private fields |
+| Two-slide `python-pptx` fixture with nested bullets, Unicode and speaker notes | Five test strings in all four public outputs and in the three reimported map/diagram workbooks. Speaker-only text absent. Checked `content.json`, `Document.xml`, HTML-decoded diagram labels and native text shapes separately. | Layout, notes, animation, project automation or other rich semantics |
+| CLI without loss consent and same-path deck conversion | Four pre-existing destinations and the original deck remained byte-for-byte unchanged | All filesystem aliases or remote conflicts |
+| Chromium file picker → review → save a separate project | A synthetic `.pptx` opened as a live branch slide with editable Unicode text | Safari, Firefox or physical devices |
+
+`layout_benchmark` release run on Windows x64, 10,000 topics, 30 samples per
+shape, light mode with `ApproxMeasure`. Times in milliseconds:
+
+| Shape | Layout median | Layout p95 | Rename p95 | Undo p95 |
+|---|---:|---:|---:|---:|
+| Balanced, six children | 31.88 | 41.79 | 10.28 | 0.45 |
+| Wide | 37.62 | 40.13 | 8.73 | 0.47 |
+
+A whole-sheet relayout alone can cost more than two 60 Hz frames here.
+Keep selection, tool hover and camera motion off that path. Profile incremental
+invalidations before changing history storage; undo itself was under 0.5 ms
+at p95. This is CPU-only, **not** observed frame latency or a before/after
+speedup. Reproduce with `cargo run --release -p thinoda-core --example
+layout_benchmark -- --topics 10000 --samples 30`.
+
+**Evidence boundaries.** Neither self-round-trips nor a second library
+establish installed vendor application acceptance for this revision.
 Windows x64 and WASM builds were exercised locally. Core and I/O cross-checks
 compiled for Windows ARM64 and Apple device/simulator targets. Full ARM64 app
 checks stopped in `ring` without Clang; the Apple host also requires Xcode.

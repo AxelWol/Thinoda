@@ -473,6 +473,10 @@ const DE: &[(&str, &str)] = &[
     ("Multi-page diagrams", "Mehrseitige Diagramme"),
     ("Slide text to branches", "Folientext als Zweige"),
     (
+        "Sheets losing task schedules or calendars",
+        "Blätter ohne übernommene Aufgabenzeitpläne oder Kalender",
+    ),
+    (
         "Studio starts with Projects. Open a file, choose a starter or search templates. Switch back to the classic layout in Settings > Editor > Studio workspace.",
         "Studio startet mit „Projekte“. Eine Datei öffnen, direkt beginnen oder Vorlagen suchen. Unter Einstellungen > Editor > Studio-Arbeitsbereich zum klassischen Layout wechseln.",
     ),

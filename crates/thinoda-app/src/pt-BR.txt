@@ -1,4 +1,5 @@
 # Regional wording overrides.
+Sheets losing task schedules or calendars|Planilhas que perdem cronogramas de tarefas ou calendários
 Not saved yet|Ainda não salvo
 Save as .thinoda to keep the complete project.|Salve como .thinoda para manter o projeto completo.
 Slide text to branches|Texto dos slides em ramificações

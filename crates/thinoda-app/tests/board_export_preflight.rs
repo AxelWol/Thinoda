@@ -1693,8 +1693,9 @@ fn powerpoint_viewport_flattening_alone_requires_consent() {
         )
         .unwrap();
     let book = Workbook::new(sheet);
-    assert!(
-        thinoda_io::export_losses(&book, Format::PowerPoint, &ExportOptions::default()).is_empty()
+    assert_eq!(
+        thinoda_io::export_losses(&book, Format::PowerPoint, &ExportOptions::default()),
+        [thinoda_io::ExportLoss::ViewportSlidesFlattened(1)]
     );
     let mut h = harness(app(book.clone(), Language::English));
     let ctx = h.ctx.clone();

@@ -17,7 +17,7 @@ This notes-preview slice does not implement a MindManager equation schema.
 |---|---|
 | Open / Import `.mmap` | Read the ZIP's exact `Document.xml`. Unsupported content is listed by category before a converted copy is opened. Cancel leaves the current document unchanged. |
 | Open / Import `.xmmap` | Read standalone UTF-8 MindManager XML. Generic `.xml`/extensionless files are recognized only by the namespaced `Map` root, not by extension alone. |
-| Save / Save As `.mmap` | Write a real ZIP containing Application/2003 `Document.xml`, never renamed JSON/Markdown. Only a single-sheet workbook whose fields are supported can be saved this way, with a scope confirmation. Unsupported workbook fields cause an error; use `.thinoda` or explicit Export conversion instead. Subsequent Save uses the same guarded path. |
+| Save / Save As `.mmap` | Write a real ZIP containing Application/2003 `Document.xml`, never renamed JSON/Markdown. Only a single-sheet workbook can be saved this way. The app asks for scope confirmation and, when applicable, a separate itemized loss review. Accepted conversion can omit unsupported fields. Subsequent Save uses the same guarded path. |
 | Export `.mmap` | Export the current sheet (or an explicitly selected sheet through the library), with a warning that unsupported content and theme appearance can be omitted. The open workbook is not retargeted or marked saved. |
 | Save / Export `.xmmap`, legacy `.mmp` | Not implemented. `.xmmap` is import-only; there is no claim of generic XML, all historical versions, encrypted maps, or template/theme compatibility. |
 
@@ -36,7 +36,7 @@ only the first; this is an import accommodation, not a claimed native feature.
 Saving a multi-sheet workbook as `.mmap` is refused. Export explicitly selects
 one sheet; `.thinoda` retains the complete workbook.
 
-Strict `.mmap` writes also refuse a schedule, saved slides (including branch
+Strict, non-consenting `.mmap` writes also refuse a schedule, saved slides (including branch
 slides), Zones, semantic models, data tables, numbering, inline formatting,
 Markdown notes and custom topic padding. Where permitted, **Export** can
 create a reduced copy with explicit consent. It cannot bypass independent

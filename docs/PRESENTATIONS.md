@@ -41,7 +41,10 @@ supported. Limits include the 64 MiB archive guard, 8 MiB and 250,000 nodes
 per parsed XML part, 512 referenced slides, 32 group levels, 10,000 nonempty
 paragraphs, 16 KiB per paragraph and 2 MiB total extracted text. The bounded
 XML tree reader uses the same `roxmltree` version already shipped through
-`usvg`. Export has its own rendering budgets.
+`usvg`. Export has its own [rendering budgets](ARCHITECTURE.md). Native
+text and shape slides on a resource-free sheet share the measured layout
+and no longer count as full-slide bitmaps. Viewport slides still do. Check
+the loss report even if the deck opens: a flattened slide remains a picture.
 
 ## Outcome and implementation contract
 

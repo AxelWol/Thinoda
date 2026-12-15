@@ -19,6 +19,13 @@ compact inspector keeps its right rail. Presentation preview state is
 transient, keyed by document, sheet, revision, slide, overview, aspect ratio,
 theme and pixel density. A new export does not inherit overview consent.
 
+`thinoda_io::export_losses` and its visual-context variant own the itemized
+report for both the CLI and GUI. The GUI localizes rows and rechecks the
+owner before writing; it does not count viewport conversions separately.
+When targeting a foreign editor, evaluate the public projection, not just
+what a Thinoda-private snapshot can restore. A raw byte encoder is not a
+substitute for preflight.
+
 ## Document open and save progress
 
 	hinoda-app::file_ops keeps the UI painting while documents are imported or
@@ -938,7 +945,13 @@ graph TD
   original photos remain pictures. See [the presentation contract](PRESENTATIONS.md).
   Output scale is finite in 0.1-8; raster
   bounds are 16,384 pixels per side, 16 million pixels per slide and 32 million
-  total pixels per archive. PDF/ZIP output is capped at 128 MiB.
+  total pixels per archive. PPTX reuses the full layout across saved slides;
+  native text/shape slides retain the single-frame guards but do not consume
+  aggregate pixel allowance on resource-free sheets. Viewports, clipped
+  overview pictures and resource-bearing sheets retain the cumulative limit.
+  A separate 2,000,000 scene-visit ceiling bounds repeated resolution
+  (full-sheet topics, objects, zones, boundaries, relationships and summaries
+  times output slide count). PDF/ZIP output is capped at 128 MiB.
 - **Zone/Pitch app ownership**: Zone and presentation editors capture document
   key, sheet root/index, revision and viewport, with explicit Apply/Cancel.
   Canvas Zone move/resize is staged until safe pointer release. Presentation

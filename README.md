@@ -31,13 +31,18 @@ Editor > Studio workspace** switches back to the classic toolbar and, where
 available, the ribbon. Switching layouts does not convert the project.
 See [the four-format review and roadmap](docs/THINODA-STUDIO.md).
 
+<p align="center">
+  <img src="docs/screenshots/studio-projects.png" alt="Studio Projects with Open File and the map, flowchart and presentation starters" width="49%">
+  <img src="docs/screenshots/studio-presentation.png" alt="A live presentation with three editable branches in Studio" width="49%">
+</p>
+
 ## Mindmapping and drawing
 
 <p align="center">
   <img src="docs/screenshots/mindmapping.png" alt="Thinoda mind map with a central topic and connected branches" width="49%">
   <img src="docs/screenshots/drawing.png" alt="Thinoda swimlane drawing with roles, steps and connected actions" width="49%">
 </p>
-<p align="center"><em>Mindmapping</em> · <em>Drawing</em></p>
+<p align="center"><em>Classic workspace: mindmapping and drawing</em></p>
 
 ## Privacy
 

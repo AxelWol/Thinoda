@@ -1,4 +1,5 @@
 # Studio workspace.
+Sheets losing task schedules or calendars|Hojas que pierden programaciones de tareas o calendarios|Feuilles dont les plannings de tâches ou les calendriers seront perdus|Ark, der mister opgaveplaner eller kalendere|Bladen die taakplanningen of agenda’s verliezen|Folhas que perdem agendamentos de tarefas ou calendários|Fogli che perdono pianificazioni delle attività o calendari|Arkusze, które utracą harmonogramy zadań lub kalendarze
 Studio workspace|Espacio de trabajo Studio|Espace de travail Studio|Studio-arbejdsområde|Studio-werkruimte|Espaço de trabalho Studio|Area di lavoro Studio|Obszar roboczy Studio
 New presentation|Nueva presentación|Nouvelle présentation|Ny præsentation|Nieuwe presentatie|Nova apresentação|Nuova presentazione|Nowa prezentacja
 What are we deciding?|¿Qué vamos a decidir?|Quelle décision devons-nous prendre ?|Hvad skal vi beslutte?|Wat gaan we beslissen?|O que vamos decidir?|Che cosa dobbiamo decidere?|Co mamy ustalić?

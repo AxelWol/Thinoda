@@ -1089,7 +1089,7 @@ pub fn convert_with_consent(
         }
         log::warn!("{}", t(crate::notes::EXPORT_SOURCE_WARNING));
     }
-    let board_losses = crate::export_preflight::export_loss_report(&report.workbook, format, opts);
+    let board_losses = thinoda_io::export_losses(&report.workbook, format, opts);
     if !board_losses.is_empty() {
         let message = crate::export_preflight::loss_message(&board_losses, format);
         if !allow_lossy {
@@ -1101,7 +1101,7 @@ pub fn convert_with_consent(
         // A synthesized root can contain a user-provided sheet title. Keep it
         // in the interactive refusal, but do not put document content in logs.
         let mut logged_losses = board_losses.clone();
-        for loss in &mut logged_losses.losses {
+        for loss in &mut logged_losses {
             if let thinoda_io::ExportLoss::SynthesizedRoot { title, .. } = loss {
                 *title = "…".into();
             }
@@ -1420,18 +1420,11 @@ pub(crate) fn export_error(error: thinoda_io::IoError) -> String {
         }
         thinoda_io::IoError::MindManagerExportNeedsConfirmation => t("MindManager export cannot preserve all content. Use Export with confirmation, or save as .thinoda.").into(),
         thinoda_io::IoError::DrawioConnectorAttachmentsNeedConfirmation(count) => {
-            let report = crate::export_preflight::LossReport {
-                losses: vec![thinoda_io::ExportLoss::ConnectorAttachmentsDetached(count)],
-                ..Default::default()
-            };
-            crate::export_preflight::loss_message(&report, Format::DrawIo)
+            crate::export_preflight::loss_message(
+                &[thinoda_io::ExportLoss::ConnectorAttachmentsDetached(count)], Format::DrawIo)
         }
         thinoda_io::IoError::DrawioFixedConnectorAttachmentsNeedConfirmation(losses) => {
-            let report = crate::export_preflight::LossReport {
-                losses,
-                ..Default::default()
-            };
-            crate::export_preflight::loss_message(&report, Format::DrawIo)
+            crate::export_preflight::loss_message(&losses, Format::DrawIo)
         }
         thinoda_io::IoError::MindManagerExport(detail) => {
             log::warn!("MindManager export failed: {detail}");

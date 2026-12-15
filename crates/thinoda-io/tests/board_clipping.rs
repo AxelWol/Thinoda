@@ -834,7 +834,7 @@ fn powerpoint_loss_distinguishes_flattened_viewports_from_editable_slides() {
     let viewport_only = Workbook::new(sheet.clone());
     assert_eq!(
         export_losses(&viewport_only, Format::PowerPoint, &options),
-        vec![]
+        vec![ExportLoss::ViewportSlidesFlattened(1)]
     );
     let pptx = export_presentation_pptx(&sheet, &options).unwrap();
     let image = image::load_from_memory(&entry(&pptx, "ppt/media/slide1-viewport.png"))
@@ -849,7 +849,7 @@ fn powerpoint_loss_distinguishes_flattened_viewports_from_editable_slides() {
         .unwrap();
     assert_eq!(
         export_losses(&Workbook::new(sheet.clone()), Format::PowerPoint, &options),
-        vec![]
+        vec![ExportLoss::ViewportSlidesFlattened(2)]
     );
     for source in [
         PresentationSource::Branch(partial),
@@ -861,7 +861,10 @@ fn powerpoint_loss_distinguishes_flattened_viewports_from_editable_slides() {
             .unwrap();
         assert_eq!(
             export_losses(&Workbook::new(mixed.clone()), Format::PowerPoint, &options),
-            vec![ExportLoss::ZoneClipDropped(1)]
+            vec![
+                ExportLoss::ZoneClipDropped(1),
+                ExportLoss::ViewportSlidesFlattened(2)
+            ]
         );
         mixed
             .presentation
