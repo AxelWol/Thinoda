@@ -54,6 +54,14 @@ const MAP_FILTERS: &[files::Filter<'static>] = &[
 const DRAWIO_OPEN_FILTER: files::Filter<'static> =
     ("draw.io", &["drawio", "dio", "svg", "png", "html", "htm"]);
 
+fn document_extensions() -> Vec<&'static str> {
+    Format::IMPORTABLE
+        .iter()
+        .flat_map(|f| f.extensions().iter().copied())
+        .chain(std::iter::once("xml"))
+        .collect()
+}
+
 const MAX_PENDING_RECOVERY_CLEANUPS: usize = 256;
 pub(crate) const RECOVERY_CLEANUP_WARNING: &str =
     "A recovery copy could not be removed. It may reappear after restart.";
@@ -95,6 +103,7 @@ pub enum Cmd {
     /// Selects the visible board objects carrying exactly this tag.
     SelectTag(String),
     New,
+    NewPresentation,
     NewFromTemplate(&'static str),
     Home,
     Open,
@@ -343,6 +352,7 @@ pub struct ThinodaApp {
     pub sidebar_family: SidebarFamily,
     pub template_choice: Option<&'static str>,
     pub template_category: Option<templates::TemplateCategory>,
+    pub(crate) studio_home: crate::ui::StudioHome,
     pub home_return_to: Option<String>,
     /// Explicit topic-style overrides, shared by documents for this app session.
     pub style_clipboard: Option<thinoda_core::TopicStyle>,
@@ -471,6 +481,7 @@ impl ThinodaApp {
             zen: false,
             template_choice: None,
             template_category: None,
+            studio_home: Default::default(),
             home_return_to: None,
             style_clipboard: None,
             clipboard_bridge: Default::default(),
@@ -799,10 +810,20 @@ impl ThinodaApp {
         ctx.request_repaint();
     }
 
-    pub fn new_doc(&mut self, wb: Workbook) {
-        let mut d = OpenDoc::new(wb);
+    fn prepare_initial_view(&self, d: &mut OpenDoc) {
         d.view.titles = new_topic_titles();
         d.view.set_initial_zoom(self.settings.initial_canvas_zoom);
+        if self.studio_enabled()
+            && self.settings.initial_canvas_zoom == 1.0
+            && !d.doc.sheet().presentation.slides.is_empty()
+        {
+            d.view.request_fit();
+        }
+    }
+
+    pub fn new_doc(&mut self, wb: Workbook) {
+        let mut d = OpenDoc::new(wb);
+        self.prepare_initial_view(&mut d);
         let key = d.key.clone();
         self.docs.push(d);
         self.active = self.docs.len() - 1;
@@ -909,13 +930,16 @@ impl ThinodaApp {
 
     pub(crate) fn install_opened_doc(&mut self, path: Option<&Path>, mut d: OpenDoc) {
         let native = is_native(d.format) && d.import_source.is_none();
+        if d.doc.sheet().uses_board_semantics() {
+            self.mode = CenterMode::Map;
+        }
         if d.doc.sheet().fim.is_some() {
             self.format_tab = FormatTab::Fim;
             self.sidebar_family = SidebarFamily::Format;
             self.settings.show_format_panel = true;
+            d.compact_inspector = true;
         }
-        d.view.titles = new_topic_titles();
-        d.view.set_initial_zoom(self.settings.initial_canvas_zoom);
+        self.prepare_initial_view(&mut d);
         // Replace a pristine, untouched "Untitled" tab like most editors do.
         if self.docs.len() == 1
             && self.docs[0].path.is_none()
@@ -978,6 +1002,7 @@ impl ThinodaApp {
                 | Cmd::BoardMinimap
                 | Cmd::BoardLayers
                 | Cmd::New
+                | Cmd::NewPresentation
                 | Cmd::NewFromTemplate(_)
                 | Cmd::Home
                 | Cmd::Open
@@ -1012,6 +1037,7 @@ impl ThinodaApp {
         if matches!(
             &cmd,
             Cmd::New
+                | Cmd::NewPresentation
                 | Cmd::NewFromTemplate(_)
                 | Cmd::Home
                 | Cmd::Open
@@ -1155,6 +1181,7 @@ impl ThinodaApp {
                 }
                 self.new_doc(workbook);
             }
+            Cmd::NewPresentation => self.new_presentation(),
             Cmd::NewFromTemplate(id) => {
                 let Some(template) = templates::TEMPLATES
                     .iter()
@@ -1176,6 +1203,7 @@ impl ThinodaApp {
                 self.template_choice = None;
             }
             Cmd::Home => {
+                self.studio_home = Default::default();
                 if self.doc().is_some() {
                     self.home_return_to = self.doc().map(|doc| doc.key.clone());
                 }
@@ -1197,15 +1225,10 @@ impl ThinodaApp {
                 self.active = self.docs.len();
             }
             Cmd::Open => {
-                let exts: Vec<&str> = Format::IMPORTABLE
-                    .iter()
-                    .flat_map(|f| f.extensions().iter().copied())
-                    .chain(std::iter::once("xml"))
-                    .collect();
                 if let Some(files) = files::pick_files(
                     files::Purpose::Open,
                     None,
-                    &[(t("Mind maps"), &exts), DRAWIO_OPEN_FILTER],
+                    &[(t("Files"), &document_extensions()), DRAWIO_OPEN_FILTER],
                     self.settings.last_open_dir.as_deref(),
                     true,
                 ) {
@@ -1261,15 +1284,10 @@ impl ThinodaApp {
                 }
             }
             Cmd::Import => {
-                let exts: Vec<&str> = Format::IMPORTABLE
-                    .iter()
-                    .flat_map(|f| f.extensions().iter().copied())
-                    .chain(std::iter::once("xml"))
-                    .collect();
                 for f in files::pick_files(
                     files::Purpose::Import,
                     None,
-                    &[(t("Import"), &exts), DRAWIO_OPEN_FILTER],
+                    &[(t("Import"), &document_extensions()), DRAWIO_OPEN_FILTER],
                     None,
                     false,
                 )
@@ -1428,8 +1446,9 @@ impl ThinodaApp {
                     self.toasts
                         .info(t("Open or select a map to show the Format Panel"));
                 } else {
-                    self.settings.show_format_panel = !self.settings.show_format_panel
+                    let show = !self.inspector_visible(ctx)
                         || self.sidebar_family != SidebarFamily::Format;
+                    self.set_inspector_visible(ctx, show);
                     self.sidebar_family = SidebarFamily::Format;
                     self.save_settings();
                 }
@@ -1438,8 +1457,9 @@ impl ThinodaApp {
                 if self.doc().is_none() {
                     self.toasts.info(t("Open or select a map to show Symbols"));
                 } else {
-                    self.settings.show_format_panel = !self.settings.show_format_panel
+                    let show = !self.inspector_visible(ctx)
                         || self.sidebar_family != SidebarFamily::Symbols;
+                    self.set_inspector_visible(ctx, show);
                     self.sidebar_family = SidebarFamily::Symbols;
                     self.save_settings();
                 }
@@ -1668,7 +1688,7 @@ impl ThinodaApp {
                 d.view.commit_edit(&mut d.doc);
                 self.mode = CenterMode::Map;
                 self.zen = false;
-                self.settings.show_format_panel = true;
+                self.set_inspector_visible(ctx, true);
                 self.sidebar_family = SidebarFamily::Format;
                 self.format_tab = FormatTab::Data;
                 self.focus_field = Some(f);
@@ -1677,7 +1697,7 @@ impl ThinodaApp {
             Cmd::TopicStyle => {
                 if self.doc().is_some_and(|d| !d.view.selection.is_empty()) {
                     self.zen = false;
-                    self.settings.show_format_panel = true;
+                    self.set_inspector_visible(ctx, true);
                     self.sidebar_family = SidebarFamily::Format;
                     self.format_tab = FormatTab::Style;
                     self.save_settings();
@@ -3023,6 +3043,8 @@ impl ThinodaApp {
                 .map(|doc| (doc.key.clone(), doc.doc.active_index(), doc.doc.state_id()));
             return;
         }
+        // Scope consent belongs to this export, never to a previous document or format.
+        self.dialogs.include_sheet_visuals = false;
         if format == Format::PowerPoint {
             self.dialogs.powerpoint_export = true;
             self.dialogs.export_owner = self
@@ -4362,6 +4384,7 @@ impl ThinodaApp {
         use thinoda_ui::Command as C;
         let mut v: Vec<(Cmd, &str, &str, &str)> = vec![
             (Cmd::New, "New", "", "File"),
+            (Cmd::NewPresentation, "New presentation", "", "File"),
             (Cmd::Open, "Open…", "", "File"),
             (Cmd::Quit, "Quit", "", "File"),
             (Cmd::Save, "Save", "", "File"),
@@ -5940,6 +5963,7 @@ mod tests {
     fn document_exports_request_optional_visuals_with_a_revision_owner() {
         for format in [Format::Word, Format::TextBundle] {
             let mut app = ThinodaApp::headless();
+            app.dialogs.include_sheet_visuals = true;
             let document = app.doc().unwrap();
             let owner = (
                 document.key.clone(),

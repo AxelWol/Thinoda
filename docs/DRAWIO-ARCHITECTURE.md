@@ -184,6 +184,15 @@ topic source IDs, v56 for group source IDs, board clipboard v30): objects carry
 bounded safe unknown `<mxfile>` attributes in `DrawioDocumentPassthrough`. Other
 workbook-level XML, opaque objects for unmappable cells and cut-once provenance remain
 deferred to D10, so every clipboard copy clears `source_id`.
+
+Native v60 also retains non-default draw.io `page`, `pageScale`, `pageWidth`
+and `pageHeight` in the existing per-sheet model attributes. Page flags must
+be `0`/`1` or `false`/`true`; dimensions and scale must be positive finite
+numbers. Original spelling is retained, invalid settings are disclosed and
+omitted, and generated defaults do not upgrade unrelated workbooks. These
+attributes describe draw.io paper, not Thinoda's canvas or print settings.
+Earlier native readers reserved these names, so a v60 envelope is required.
+
 Editable draw.io SVG/PNG exports embed only the selected sheet but include these
 workbook-level attributes; use a masked copy when source metadata must be removed.
 Document attributes use the `THINODA-XMIND-DRAWIO-DOCUMENT-1` snapshot and

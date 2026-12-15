@@ -3181,10 +3181,13 @@ fn export_losses_itemise_board_content_per_format() {
         Format::Jpeg,
         Format::WebP,
         Format::Pdf,
-        Format::PowerPoint,
     ] {
         assert!(export_losses(&wb, format, &o).is_empty(), "{format:?}");
     }
+    assert_eq!(
+        export_losses(&wb, Format::PowerPoint, &o),
+        [ExportLoss::ViewportSlidesFlattened(1)]
+    );
     assert_eq!(
         export_losses(&wb, Format::Gif, &o),
         vec![ExportLoss::GifPaletteAndTransparency]
@@ -3375,7 +3378,10 @@ fn translucent_connector_compositing_loss_matches_export_scope() {
         .unwrap();
     assert_eq!(
         export_losses(&book, Format::PowerPoint, &options),
-        vec![ExportLoss::ConnectorLabelCompositingApproximated(2)]
+        vec![
+            ExportLoss::ConnectorLabelCompositingApproximated(2),
+            ExportLoss::ViewportSlidesFlattened(1)
+        ]
     );
     let second_sheet = ExportOptions {
         sheet: Some(1),

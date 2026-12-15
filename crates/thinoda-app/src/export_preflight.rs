@@ -9,8 +9,11 @@ use std::{
 };
 
 use egui::Context;
-use thinoda_core::{PresentationSource, Sheet, Workbook};
-use thinoda_io::{ExportLoss, ExportOptions, Format, VisualExportContext, print::PrintDocument};
+use thinoda_core::{Sheet, Workbook};
+use thinoda_io::{
+    ExportLoss, ExportOptions, Format, VisualExportContext, export_losses,
+    export_losses_with_visual_context, print::PrintDocument,
+};
 use thinoda_ui::{Dialog, widgets};
 
 use crate::{
@@ -99,74 +102,14 @@ pub(crate) struct BoardPreflight {
     owner: Option<Owner>,
     viewport: egui::ViewportId,
     format: Format,
-    losses: LossReport,
+    losses: Vec<ExportLoss>,
     action: Action,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct LossReport {
-    pub losses: Vec<ExportLoss>,
-    pub flattened_viewport_slides: usize,
-}
-
-impl LossReport {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.losses.is_empty() && self.flattened_viewport_slides == 0
-    }
-}
-
-/// PowerPoint currently rasterizes viewport slides, unlike branch/zone slides.
-/// Keep this app-side supplement until IO exposes it as an `ExportLoss`.
-pub(crate) fn export_loss_report(
-    workbook: &Workbook,
-    format: Format,
-    options: &ExportOptions,
-) -> LossReport {
-    export_loss_report_with_visual_context(
-        workbook,
-        format,
-        options,
-        VisualExportContext::default(),
-    )
-}
-
-pub(crate) fn export_loss_report_with_visual_context(
-    workbook: &Workbook,
-    format: Format,
-    options: &ExportOptions,
-    visual: VisualExportContext,
-) -> LossReport {
-    let flattened_viewport_slides = if format == Format::PowerPoint {
-        workbook
-            .sheets
-            .get(
-                options
-                    .sheet
-                    .unwrap_or(workbook.active_sheet)
-                    .min(workbook.sheets.len().saturating_sub(1)),
-            )
-            .map_or(0, |sheet| {
-                sheet
-                    .presentation
-                    .slides
-                    .iter()
-                    .filter(|slide| matches!(slide.source, PresentationSource::Viewport))
-                    .count()
-            })
-    } else {
-        0
-    };
-    LossReport {
-        losses: thinoda_io::export_losses_with_visual_context(workbook, format, options, visual),
-        flattened_viewport_slides,
-    }
-}
-
 /// Localized, separately readable rows, including counts and synthesized titles.
-pub(crate) fn loss_lines(report: &LossReport, format: Format) -> Vec<String> {
+pub(crate) fn loss_lines(report: &[ExportLoss], format: Format) -> Vec<String> {
     let fim = matches!(format, Format::FimXdf2 | Format::FimXdf3);
     let mut lines: Vec<_> = report
-        .losses
         .iter()
         .map(|loss| {
             let (count, label) = match loss {
@@ -188,6 +131,8 @@ pub(crate) fn loss_lines(report: &LossReport, format: Format) -> Vec<String> {
                 ExportLoss::CardsDropped(count) => (*count, "Cards omitted"),
                 ExportLoss::RotationDropped(count) => (*count, "Card rotations omitted"),
                 ExportLoss::ViewportSlidesDropped(count) => (*count, "Viewport slides omitted"),
+                ExportLoss::ViewportSlidesFlattened(count) => (*count, "Viewport slides flattened to non-editable images"),
+                ExportLoss::SchedulesDropped(count) => (*count, "Sheets losing task schedules or calendars"),
                 ExportLoss::ZonesDropped(count) => (*count, "Zones omitted"),
                 ExportLoss::ZoneClipDropped(count) => (*count, "Zone clipping not fully applied"),
                 ExportLoss::FloatingTopicsDropped(count) => (*count, "Floating root trees omitted"),
@@ -319,20 +264,13 @@ pub(crate) fn loss_lines(report: &LossReport, format: Format) -> Vec<String> {
             format!("{count} — {}", t(label))
         })
         .collect();
-    if report.flattened_viewport_slides > 0 {
-        lines.push(format!(
-            "{} — {}",
-            report.flattened_viewport_slides,
-            t("Viewport slides flattened to non-editable images")
-        ));
-    }
-    if format == Format::XMind && !report.losses.is_empty() {
+    if format == Format::XMind && !report.is_empty() {
         lines.push(t(XMIND_METADATA).to_owned());
     }
     lines
 }
 
-pub(crate) fn loss_message(report: &LossReport, format: Format) -> String {
+pub(crate) fn loss_message(report: &[ExportLoss], format: Format) -> String {
     format!("{}\n{}", t(INTRO), loss_lines(report, format).join("\n"))
 }
 
@@ -343,7 +281,7 @@ pub(crate) fn require_board_consent(
     options: &ExportOptions,
     allowed: bool,
 ) -> Result<(), String> {
-    let losses = export_loss_report(workbook, format, options);
+    let losses = export_losses(workbook, format, options);
     if losses.is_empty() || allowed {
         Ok(())
     } else {
@@ -355,7 +293,7 @@ pub(crate) fn save_losses(
     doc: &OpenDoc,
     sheet_only: bool,
     format: Format,
-) -> Result<LossReport, String> {
+) -> Result<Vec<ExportLoss>, String> {
     doc.ensure_no_pending_ink()?;
     // Cloning a Document also clones its undo history. Most saves have no
     // outstanding drafts, so analyze the live workbook directly in that case.
@@ -376,17 +314,9 @@ pub(crate) fn save_losses(
             metadata: source.metadata.clone(),
             ..Workbook::new(source.active().clone())
         };
-        Ok(export_loss_report(
-            &sheet,
-            format,
-            &ExportOptions::default(),
-        ))
+        Ok(export_losses(&sheet, format, &ExportOptions::default()))
     } else {
-        Ok(export_loss_report(
-            source,
-            format,
-            &ExportOptions::default(),
-        ))
+        Ok(export_losses(source, format, &ExportOptions::default()))
     }
 }
 
@@ -416,7 +346,7 @@ impl ThinodaApp {
         }
         let owner = Owner::of(doc);
         let visual = crate::visual_export::for_view(doc.view.accent, doc.view.dark);
-        let losses = export_loss_report_with_visual_context(
+        let losses = export_losses_with_visual_context(
             doc.doc.workbook(),
             format,
             &ExportOptions {
@@ -562,7 +492,7 @@ impl ThinodaApp {
         let workbook = Workbook::new(sheet.clone());
         let mut analysis_options = options.clone();
         analysis_options.sheet = None;
-        let losses = export_loss_report(&workbook, format, &analysis_options);
+        let losses = export_losses(&workbook, format, &analysis_options);
         if losses.is_empty() {
             self.begin_pitch_export(ctx, sheet, options, images, visual);
         } else {
@@ -600,7 +530,7 @@ impl ThinodaApp {
             sheet: Some(sheet),
             ..Default::default()
         };
-        let losses = export_loss_report(workbook, Format::Pdf, &options);
+        let losses = export_losses(workbook, Format::Pdf, &options);
         if losses.is_empty() {
             self.begin_print_output(ctx, document, title, save);
         } else {
@@ -687,7 +617,7 @@ impl ThinodaApp {
                     && !doc.view.has_board_label_changes()
                     && doc.inspector_edit.is_none()
                     && doc.fim_edit.is_none()
-                    && export_loss_report_with_visual_context(
+                    && export_losses_with_visual_context(
                         doc.doc.workbook(),
                         *format,
                         &ExportOptions {

@@ -164,6 +164,50 @@ async function startPowerPointPreflight(page: Page) {
     expect(await page.evaluate(() => window.__powerPointPrompts)).toEqual([]);
 }
 
+test("Open accepts a PowerPoint deck and saves reviewed slide text as a separate live project", async ({ page }) => {
+    const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const pkg = "http://schemas.openxmlformats.org/package/2006/relationships";
+    const ppt = "http://schemas.openxmlformats.org/presentationml/2006/main";
+    const draw = "http://schemas.openxmlformats.org/drawingml/2006/main";
+    const files = {
+        "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+            <Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>
+            <Override PartName="/ppt/slides/slide9.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>
+        </Types>`,
+        "_rels/.rels": `<Relationships xmlns="${pkg}"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="ppt/presentation.xml"/></Relationships>`,
+        "ppt/presentation.xml": `<p:presentation xmlns:p="${ppt}" xmlns:r="${rel}">
+            <p:sldIdLst><p:sldId id="256" r:id="rId3"/></p:sldIdLst></p:presentation>`,
+        "ppt/_rels/presentation.xml.rels": `<Relationships xmlns="${pkg}"><Relationship Id="rId3" Type="${rel}/slide" Target="slides/slide9.xml"/></Relationships>`,
+        "ppt/slides/slide9.xml": `<p:sld xmlns:p="${ppt}" xmlns:a="${draw}"><p:cSld><p:spTree><p:sp><p:txBody>
+            <a:p><a:r><a:t>Decision &amp; delivery</a:t></a:r></a:p>
+            <a:p><a:r><a:t>Milestone α</a:t></a:r></a:p>
+        </p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
+    };
+    const buffer = storedZip(Object.entries(files).map(([name, xml]) => ({ name, data: Buffer.from(xml) })));
+    await page.goto(process.env.THINODA_WEB_URL ?? "http://127.0.0.1:8080/");
+    await expect(page.locator("#loading")).toBeHidden({ timeout: 120_000 });
+    await page.evaluate(() => {
+        Object.defineProperty(window, "showOpenFilePicker", { configurable: true, value: undefined });
+    });
+    const chooser = page.waitForEvent("filechooser");
+    await command(page, "Open");
+    const picker = await chooser;
+    expect(await picker.element().getAttribute("accept")).toContain(".pptx");
+    await picker.setFiles({ name: "review.pptx", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation", buffer });
+
+    // Only the primary consent button uses the undimmed accent in the modal.
+    const primary = async () => (await colorBounds(page, await page.screenshot(), [[46, 124, 246]], 2))[0];
+    await expect.poll(async () => (await primary()).count, { timeout: 30_000 }).toBeGreaterThan(1500);
+    const button = await primary();
+    await clickCanvasButton(page, (button.minX + button.maxX) / 2, (button.minY + button.maxY) / 2);
+    const sheet = sheetFrom(await saveAs(page, "reviewed.thinoda"));
+    expect(sheet.presentation.slides).toHaveLength(1);
+    const slide = sheet.presentation.slides[0];
+    expect(slide.title).toBe("Decision & delivery");
+    expect(slide.source).toMatchObject({ branch: expect.any(Number) });
+    expect(Object.values(sheet.topics).map(topic => topic.title)).toContain("Milestone α");
+});
+
 test("captured rootless board PowerPoint export requires consent and preserves its viewport", async ({ page }) => {
     await page.goto(process.env.THINODA_WEB_URL ?? "http://127.0.0.1:8080/");
     await expect(page.locator("#loading")).toBeHidden({ timeout: 120_000 });

@@ -169,6 +169,10 @@ pub(crate) fn import_warning_label(warning: thinoda_io::ImportWarning) -> &'stat
     use thinoda_io::ImportWarning;
 
     match warning {
+        ImportWarning::PowerPointOutline => crate::help::POWERPOINT_IMPORT,
+        ImportWarning::PowerPointSkippedSlides => {
+            "Hidden slides and slides without supported text are skipped."
+        }
         ImportWarning::Formatting => "Formatting and styles",
         ImportWarning::Notes => "Rich notes",
         ImportWarning::Resources => "Images and attachments",
@@ -450,6 +454,44 @@ fn german() -> &'static HashMap<&'static str, &'static str> {
 
 /// English → German.
 const DE: &[(&str, &str)] = &[
+    ("Studio workspace", "Studio-Arbeitsbereich"),
+    ("New presentation", "Neue Präsentation"),
+    ("What are we deciding?", "Worüber entscheiden wir?"),
+    ("What do we recommend?", "Was empfehlen wir?"),
+    ("Who does what next?", "Wer übernimmt was als Nächstes?"),
+    ("Search templates", "Vorlagen suchen"),
+    ("Not saved yet", "Noch nicht gespeichert"),
+    ("Converted copy", "Konvertierte Kopie"),
+    (
+        "Save as .thinoda to keep the complete project.",
+        "Als .thinoda speichern, um das gesamte Projekt zu behalten.",
+    ),
+    ("Export a copy", "Kopie exportieren"),
+    ("More formats", "Weitere Formate"),
+    ("Maps and sheets", "Mindmaps und Blätter"),
+    ("One map at a time", "Jeweils eine Mindmap"),
+    ("Multi-page diagrams", "Mehrseitige Diagramme"),
+    ("Slide text to branches", "Folientext als Zweige"),
+    (
+        "Sheets losing task schedules or calendars",
+        "Blätter ohne übernommene Aufgabenzeitpläne oder Kalender",
+    ),
+    (
+        "Studio starts with Projects. Open a file, choose a starter or search templates. Switch back to the classic layout in Settings > Editor > Studio workspace.",
+        "Studio startet mit „Projekte“. Eine Datei öffnen, direkt beginnen oder Vorlagen suchen. Unter Einstellungen > Editor > Studio-Arbeitsbereich zum klassischen Layout wechseln.",
+    ),
+    (
+        "New presentation creates three editable branches. Edit their topics on the map, arrange them in Slides and export a PowerPoint copy.",
+        "„Neue Präsentation“ erstellt drei bearbeitbare Zweige. Die Themen in der Mindmap bearbeiten, unter „Folien“ anordnen und eine PowerPoint-Kopie exportieren.",
+    ),
+    (
+        crate::help::POWERPOINT_IMPORT,
+        "Folientext aus PowerPoint (.pptx) wird zu bearbeitbaren Zweigen. Layout, Bilder, Notizen, Links und Animationen werden nicht importiert.",
+    ),
+    (
+        "Hidden slides and slides without supported text are skipped.",
+        "Ausgeblendete Folien und Folien ohne unterstützten Text werden übersprungen.",
+    ),
     // Pending freehand input and recovery.
     (
         "A recovery copy could not be removed. It may reappear after restart.",
@@ -1831,8 +1873,8 @@ const DE: &[(&str, &str)] = &[
         "Lokale Dateien als Anhangsthemen hinzufügen. Druck und visuelle Exporte zeigen ihre Beschriftungen, nicht die Dateiinhalte. Als .thinoda speichern, um Anhänge zu behalten.",
     ),
     (
-        "Slides use editable text, vector shapes and paths. Photos remain images. The frame expands to the selected ratio without cropping or stretching.",
-        "Folien enthalten bearbeitbaren Text, Vektorformen und Pfade. Fotos bleiben Bilder. Der Rahmen wird ohne Beschnitt oder Verzerrung auf das gewählte Seitenverhältnis erweitert.",
+        "Branch and zone slides use editable objects. Viewport slides and photos are images. The frame expands to fit the selected ratio.",
+        "Zweig- und Zonenfolien enthalten bearbeitbare Objekte. Ausschnittfolien und Fotos sind Bilder. Der Rahmen wird auf das gewählte Seitenverhältnis erweitert.",
     ),
     ("Widescreen (16:9)", "Breitbild (16:9)"),
     ("Standard (4:3)", "Standard (4:3)"),
@@ -7050,6 +7092,8 @@ mod tests {
         for source in [
             include_str!("updates.rs"),
             include_str!("ui.rs"),
+            include_str!("ui/studio.rs"),
+            include_str!("ui/studio/start.rs"),
             include_str!("app.rs"),
             include_str!("board_ui.rs"),
             include_str!("board_smart_data.rs"),

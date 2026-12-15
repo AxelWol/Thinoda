@@ -1,4 +1,12 @@
 # Regional wording overrides.
+Sheets losing task schedules or calendars|Planilhas que perdem cronogramas de tarefas ou calendários
+Not saved yet|Ainda não salvo
+Save as .thinoda to keep the complete project.|Salve como .thinoda para manter o projeto completo.
+Slide text to branches|Texto dos slides em ramificações
+Studio starts with Projects. Open a file, choose a starter or search templates. Switch back to the classic layout in Settings > Editor > Studio workspace.|O Studio abre em Projetos. Abra um arquivo, escolha um ponto de partida ou procure modelos. Volte ao layout clássico em Configurações > Editor > Espaço de trabalho Studio.
+New presentation creates three editable branches. Edit their topics on the map, arrange them in Slides and export a PowerPoint copy.|Nova apresentação cria três ramificações editáveis. Edite os tópicos no mapa, organize-os em Slides e exporte uma cópia do PowerPoint.
+PowerPoint (.pptx) slide text becomes editable branches. Layout, images, notes, links and animations are not imported.|O texto dos slides do PowerPoint (.pptx) é convertido em ramificações editáveis. Layout, imagens, anotações, links e animações não são importados.
+Hidden slides and slides without supported text are skipped.|Slides ocultos e slides sem texto compatível são ignorados.
 Invalid font size|Tamanho de fonte inválido
 On-call (human)|Plantão (pessoa)
 Monitor (software)|Monitoramento (software)
@@ -252,7 +260,7 @@ Preview does not open links or load images.|A prévia não abre links nem carreg
 Note preview limit reached. The full source is preserved and editable.|Limite da prévia atingido. O texto completo é preservado e pode ser editado.
 Generation provider|Provedor de geração
 PowerPoint slide size|Tamanho do slide do PowerPoint
-Slides use editable text, vector shapes and paths. Photos remain images. The frame expands to the selected ratio without cropping or stretching.|Os slides usam texto editável, formas vetoriais e caminhos. As fotos continuam sendo imagens. O enquadramento se expande para a proporção escolhida sem cortes ou deformações.
+Branch and zone slides use editable objects. Viewport slides and photos are images. The frame expands to fit the selected ratio.|Os slides de ramificações e zonas usam objetos editáveis. Os slides de exibição e as fotos são imagens. O quadro se expande para a proporção escolhida.
 Widescreen (16:9)|Tela ampla (16:9)
 Standard (4:3)|Padrão (4:3)
 CLI default|Padrão da CLI

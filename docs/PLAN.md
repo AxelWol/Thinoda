@@ -2,8 +2,10 @@ _Last updated: 2026-11-19 16:11:51 UTC (non-binding repository metadata)._ <!-- 
 
 # Thinoda — phased plan
 
-Goal: a fast, native, cross-platform XMind clone written in Rust, with a reusable UI library for
-future companion apps. Sources for the feature set: [XMIND-RESEARCH.md](XMIND-RESEARCH.md)
+Current product direction: [Thinoda Studio: review, concept and delivery plan](THINODA-STUDIO.md).
+One editor for XMind, MindManager, draw.io and PowerPoint projects, with explicit
+fidelity and file-safety gates. The older milestones below are historical; they
+are not a claim of vendor parity. XMind research: [XMIND-RESEARCH.md](XMIND-RESEARCH.md)
 (website, local Xmind 26 install, role/solution pages) and [XMIND-USER-GUIDE.md](XMIND-USER-GUIDE.md)
 (official user guide, used as the verification checklist).
 

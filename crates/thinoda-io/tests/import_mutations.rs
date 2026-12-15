@@ -5,7 +5,7 @@ use std::{
     io::{Cursor, Write},
 };
 use thinoda_core::Workbook;
-use thinoda_io::{ExportOptions, Format, export_bytes, import_bytes};
+use thinoda_io::{ExportOptions, Format, export_bytes, import_bytes, import_bytes_with_report};
 
 fn archive(name: &str, bytes: &[u8]) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -40,11 +40,18 @@ fn seeds() -> Vec<(Format, Vec<u8>)> {
     seeds.push((Format::Thinoda, serde_json::to_vec(&workbook).unwrap()));
     seeds.push((Format::MindManager, archive("Document.xml",
         br#"<ap:Map xmlns:ap="http://schemas.mindjet.com/MindManager/Application/2003"><ap:OneTopic><ap:Topic><ap:Text PlainText="Root"/><ap:SubTopics><ap:Topic><ap:Text PlainText="Child"/></ap:Topic></ap:SubTopics></ap:Topic></ap:OneTopic></ap:Map>"#)));
+    let slides = thinoda_io::generate_presentation(workbook.active(), &Default::default()).unwrap();
+    workbook.active_mut().presentation = slides;
+    seeds.push((
+        Format::PowerPoint,
+        export_bytes(&workbook, Format::PowerPoint, &Default::default()).unwrap(),
+    ));
     seeds
 }
 
 fn check(format: Format, bytes: &[u8]) {
-    if let Ok(workbook) = import_bytes(format, bytes) {
+    if let Ok(report) = import_bytes_with_report(format, bytes) {
+        let workbook = report.workbook;
         workbook.validate().unwrap();
         let native = export_bytes(&workbook, Format::Thinoda, &ExportOptions::default()).unwrap();
         assert_eq!(
@@ -58,7 +65,7 @@ fn check(format: Format, bytes: &[u8]) {
 #[test]
 fn every_importer_handles_systematic_truncation_of_valid_documents() {
     for (format, seed) in seeds() {
-        import_bytes(format, &seed).unwrap();
+        import_bytes_with_report(format, &seed).unwrap();
         let mut lengths: BTreeSet<_> = (0..seed.len().min(32)).collect();
         lengths.extend((0..=64).map(|index| seed.len() * index / 64));
         lengths.extend(seed.len().saturating_sub(32)..=seed.len());

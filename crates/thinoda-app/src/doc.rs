@@ -28,6 +28,12 @@ pub fn is_save_target(format: Format) -> bool {
     is_native(format) || matches!(format, Format::MindManager | Format::DrawIo)
 }
 
+fn can_save_in_place(path: &Path, report: &thinoda_io::ImportReport) -> bool {
+    is_native(report.format)
+        && Format::from_path(path) == Some(report.format)
+        && report.warnings.is_empty()
+}
+
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) fn oversized_import_error(path: &Path) -> Option<thinoda_io::IoError> {
     let limit = import_read_limit(path)?;
@@ -211,6 +217,8 @@ pub struct OpenDoc {
     pub(crate) ink_feedback: crate::ink_ui::InkFeedback,
     /// Whether the board Layers panel is open for this document.
     pub(crate) show_layers: bool,
+    /// A phone sheet is transient and must not overwrite the desktop dock preference.
+    pub(crate) compact_inspector: bool,
     snapshot_inspector_edit: Option<InspectorEdit>,
     last_seen_inspector_edit: Option<InspectorEdit>,
     /// After a failed autosave, the next automatic attempt waits until then.
@@ -255,6 +263,7 @@ impl OpenDoc {
             fim_edit: None,
             ink_feedback: crate::ink_ui::InkFeedback::default(),
             show_layers: false,
+            compact_inspector: false,
             snapshot_inspector_edit: None,
             last_seen_inspector_edit: None,
             autosave_retry_at: None,
@@ -301,10 +310,11 @@ impl OpenDoc {
         report: thinoda_io::ImportReport,
     ) -> Result<(Self, Vec<thinoda_io::ImportWarning>), String> {
         let format = report.format;
+        let in_place = can_save_in_place(path, &report);
         let mut d = Self::new(report.workbook);
         // A lossy import must never keep a writable path: saving would overwrite
         // source content that Thinoda could not represent.
-        if is_native(format) && report.warnings.is_empty() {
+        if in_place {
             d.path = Some(path.to_path_buf());
             d.format = format;
             let observed = (|| {
@@ -340,8 +350,9 @@ impl OpenDoc {
         loaded: LoadedWorkbook,
     ) -> Result<(Self, Vec<thinoda_io::ImportWarning>), String> {
         let format = loaded.report.format;
+        let in_place = can_save_in_place(path, &loaded.report);
         let mut doc = Self::new(loaded.report.workbook);
-        if is_native(format) && loaded.report.warnings.is_empty() {
+        if in_place {
             doc.path = Some(path.to_path_buf());
             doc.format = format;
             doc.fingerprint = loaded.fingerprint;
@@ -359,7 +370,12 @@ impl OpenDoc {
     }
 
     pub fn title(&self) -> String {
-        match &self.path {
+        let path = self.path.as_ref().or_else(|| {
+            self.import_source
+                .as_ref()
+                .filter(|path| Format::from_path(path) == Some(Format::PowerPoint))
+        });
+        match path {
             Some(p) => p
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
@@ -1037,6 +1053,9 @@ pub fn convert_with_consent(
     }
     let report = import_report(input).map_err(|error| format!("{}: {error}", input.display()))?;
     if !report.warnings.is_empty() {
+        for warning in &report.warnings {
+            log::warn!("{}", t(crate::i18n::import_warning_label(*warning)));
+        }
         if !allow_lossy {
             return Err(t("Import requires confirmation. Use --allow-lossy only if you accept omitted content.").into());
         }
@@ -1070,7 +1089,7 @@ pub fn convert_with_consent(
         }
         log::warn!("{}", t(crate::notes::EXPORT_SOURCE_WARNING));
     }
-    let board_losses = crate::export_preflight::export_loss_report(&report.workbook, format, opts);
+    let board_losses = thinoda_io::export_losses(&report.workbook, format, opts);
     if !board_losses.is_empty() {
         let message = crate::export_preflight::loss_message(&board_losses, format);
         if !allow_lossy {
@@ -1082,7 +1101,7 @@ pub fn convert_with_consent(
         // A synthesized root can contain a user-provided sheet title. Keep it
         // in the interactive refusal, but do not put document content in logs.
         let mut logged_losses = board_losses.clone();
-        for loss in &mut logged_losses.losses {
+        for loss in &mut logged_losses {
             if let thinoda_io::ExportLoss::SynthesizedRoot { title, .. } = loss {
                 *title = "…".into();
             }
@@ -1401,18 +1420,11 @@ pub(crate) fn export_error(error: thinoda_io::IoError) -> String {
         }
         thinoda_io::IoError::MindManagerExportNeedsConfirmation => t("MindManager export cannot preserve all content. Use Export with confirmation, or save as .thinoda.").into(),
         thinoda_io::IoError::DrawioConnectorAttachmentsNeedConfirmation(count) => {
-            let report = crate::export_preflight::LossReport {
-                losses: vec![thinoda_io::ExportLoss::ConnectorAttachmentsDetached(count)],
-                ..Default::default()
-            };
-            crate::export_preflight::loss_message(&report, Format::DrawIo)
+            crate::export_preflight::loss_message(
+                &[thinoda_io::ExportLoss::ConnectorAttachmentsDetached(count)], Format::DrawIo)
         }
         thinoda_io::IoError::DrawioFixedConnectorAttachmentsNeedConfirmation(losses) => {
-            let report = crate::export_preflight::LossReport {
-                losses,
-                ..Default::default()
-            };
-            crate::export_preflight::loss_message(&report, Format::DrawIo)
+            crate::export_preflight::loss_message(&losses, Format::DrawIo)
         }
         thinoda_io::IoError::MindManagerExport(detail) => {
             log::warn!("MindManager export failed: {detail}");

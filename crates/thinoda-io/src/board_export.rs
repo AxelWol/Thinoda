@@ -12,7 +12,7 @@ use thinoda_core::{
 };
 
 /// Native `.thinoda` format version written by this build.
-pub const NATIVE_FORMAT_VERSION: u64 = 59;
+pub const NATIVE_FORMAT_VERSION: u64 = 60;
 
 /// Lowest native format version able to represent `book`.
 ///
@@ -42,10 +42,12 @@ pub const NATIVE_FORMAT_VERSION: u64 = 59;
 /// 54 draw.io zone source IDs, 55 draw.io topic source IDs, and
 /// 56 draw.io group source IDs, 57 Smart Objects with sheet-owned typed tables,
 /// and 58 source-owned markup syntax metadata (including the remembered draw.io
-/// page math flag). A 58 file may also carry Smart Objects.
+/// page math flag), 59 SmartArt diagrams, 60 retained draw.io page settings.
 /// Workbooks without newer content keep their previous format version.
 pub fn required_native_version(book: &Workbook) -> u64 {
-    if book.has_v2_smart_views() {
+    if book.has_drawio_page_setup() {
+        60
+    } else if book.has_v2_smart_views() {
         59
     } else if book.has_text_markup() || book.has_drawio_page_math() {
         58
@@ -298,6 +300,10 @@ pub enum ExportLoss {
     },
     /// Presentation slides showing a free viewport are not written.
     ViewportSlidesDropped(usize),
+    /// PowerPoint represents each viewport with a non-editable picture.
+    ViewportSlidesFlattened(usize),
+    /// Sheets whose task schedules or calendars have no public representation.
+    SchedulesDropped(usize),
     /// Card rotation is not written.
     RotationDropped(usize),
     /// Zones (frames, colors, clipping) are not written.
@@ -697,6 +703,21 @@ pub fn export_losses_with_visual_context(
         }
         push(ExportLoss::RotationDropped, c.rotated_cards);
         push(ExportLoss::ViewportSlidesDropped, c.viewport_slides);
+        if matches!(format, Format::XMind | Format::MindManager) {
+            // XMind's private snapshot is not part of the recipient's editable map.
+            let slides: usize = sheets
+                .iter()
+                .map(|(_, sheet)| sheet.presentation.slides.len())
+                .sum();
+            push(ExportLoss::SlidesDropped, slides - c.viewport_slides);
+            push(
+                ExportLoss::SchedulesDropped,
+                sheets
+                    .iter()
+                    .filter(|(_, sheet)| sheet.scheduling != Default::default())
+                    .count(),
+            );
+        }
         push(ExportLoss::ZonesDropped, c.zones);
         if format != Format::XMind {
             push(ExportLoss::FloatingTopicsDropped, c.central_floating);
@@ -795,6 +816,9 @@ pub fn export_losses_with_visual_context(
         && let Some(as_of) = visual.as_of()
     {
         out.push(ExportLoss::SmartObjectTodayMarkerCaptured(as_of.local.date));
+    }
+    if format == Format::PowerPoint && c.viewport_slides > 0 {
+        out.push(ExportLoss::ViewportSlidesFlattened(c.viewport_slides));
     }
     out
 }
@@ -897,6 +921,7 @@ fn drawio_losses<'a>(sheets: impl IntoIterator<Item = &'a Sheet>) -> Vec<ExportL
     let mut flattened = 0;
     let mut details = 0;
     let mut slides = 0;
+    let mut schedules = 0;
     let mut connector_attachments = 0;
     let mut fixed_connector_attachments = 0;
     let mut fixed_connector_positions = 0;
@@ -936,6 +961,7 @@ fn drawio_losses<'a>(sheets: impl IntoIterator<Item = &'a Sheet>) -> Vec<ExportL
         }
         flattened += sheet.relationships.len() + sheet.boundaries.len() + sheet.summaries.len();
         slides += sheet.presentation.slides.len();
+        schedules += usize::from(sheet.scheduling != Default::default());
         connector_attachments += connector_attachment_counts(sheet).values().sum::<usize>();
         if sheet.canvas.has_fixed_connector_ports() {
             let objects: HashMap<_, _> = sheet
@@ -1145,6 +1171,7 @@ fn drawio_losses<'a>(sheets: impl IntoIterator<Item = &'a Sheet>) -> Vec<ExportL
         ),
         (ExportLoss::TopicDetailsDropped, details),
         (ExportLoss::SlidesDropped, slides),
+        (ExportLoss::SchedulesDropped, schedules),
         (ExportLoss::DrawioMathLiteral, math_literal),
         (
             ExportLoss::SmartObjectsFlattenedForOtherEditors,

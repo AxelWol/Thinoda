@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use thinoda_core::drawio_passthrough::{
     DrawioCellPassthrough as Passthrough, DrawioDocumentPassthrough, DrawioPagePassthrough,
-    RESERVED_DOCUMENT_ATTRIBUTES, RESERVED_MODEL_ATTRIBUTES,
+    PAGE_DEFAULTS, RESERVED_DOCUMENT_ATTRIBUTES, RESERVED_MODEL_ATTRIBUTES, valid_model_attribute,
 };
 use thinoda_core::object_data::ObjectData;
 use thinoda_core::{
@@ -6178,14 +6178,12 @@ fn page_passthrough(
     let mut dropped = page.dropped_id;
     let mut bytes = drawio.byte_len();
     for (name, value) in &page.model.attrs {
-        if RESERVED_MODEL_ATTRIBUTES.contains(&name.as_str()) {
+        if RESERVED_MODEL_ATTRIBUTES.contains(&name.as_str())
+            || PAGE_DEFAULTS.contains(&(name.as_str(), value.as_str()))
+        {
             continue;
         }
-        let valid = thinoda_core::drawio_passthrough::valid_attribute_name(name)
-            && !value
-                .chars()
-                .any(|c| c.is_control() && !matches!(c, '\n' | '\t' | '\r'))
-            && seen.insert(name.as_str());
+        let valid = valid_model_attribute(name, value) && seen.insert(name.as_str());
         let next = bytes.saturating_add(name.len()).saturating_add(value.len());
         if !valid || next > budget {
             dropped = true;
@@ -9431,12 +9429,26 @@ fn export_sheets<'a>(
             .iter()
             .filter(|object| object.smart.is_some())
             .count();
-        let mut model_attributes: String = sheet
+        let retained = sheet
             .drawio
+            .as_ref()
+            .map_or(&[][..], |page| page.model_attributes.as_slice());
+        let page_setup: String = PAGE_DEFAULTS
             .iter()
-            .flat_map(|page| &page.model_attributes)
+            .map(|(name, default)| {
+                let value = retained
+                    .iter()
+                    .find(|(key, _)| key == name)
+                    .map_or(*default, |(_, value)| value.as_str());
+                format!(" {name}=\"{}\"", esc(value))
+            })
+            .collect();
+        let mut model_attributes: String = retained
+            .iter()
             .filter(|(name, _)| {
-                name != SMART_EXTENSION_VERSION_ATTRIBUTE && name != SMART_EXTENSION_COUNT_ATTRIBUTE
+                name != SMART_EXTENSION_VERSION_ATTRIBUTE
+                    && name != SMART_EXTENSION_COUNT_ATTRIBUTE
+                    && !PAGE_DEFAULTS.iter().any(|(key, _)| name == key)
             })
             .map(|(name, value)| format!(" {name}=\"{}\"", esc(value)))
             .collect();
@@ -9478,7 +9490,7 @@ fn export_sheets<'a>(
             })
             .unwrap_or_default();
         out.push_str(&format!(
-            "<diagram id=\"{}\" name=\"{}\">\n<mxGraphModel dx=\"0\" dy=\"0\" grid=\"{grid}\" gridSize=\"{}\" thinodaGrid=\"{thinoda_grid}\" thinodaSnap=\"{thinoda_snap}\"{background}{sankey} guides=\"1\" tooltips=\"1\" connect=\"1\" arrows=\"1\" fold=\"1\" page=\"0\" pageScale=\"1\" pageWidth=\"850\" pageHeight=\"1100\" math=\"{}\" shadow=\"0\"{model_attributes}>\n<root>\n<mxCell id=\"0\"/>\n<mxCell id=\"1\" parent=\"0\"/>\n",
+            "<diagram id=\"{}\" name=\"{}\">\n<mxGraphModel dx=\"0\" dy=\"0\" grid=\"{grid}\" gridSize=\"{}\" thinodaGrid=\"{thinoda_grid}\" thinodaSnap=\"{thinoda_snap}\"{background}{sankey} guides=\"1\" tooltips=\"1\" connect=\"1\" arrows=\"1\" fold=\"1\"{page_setup} math=\"{}\" shadow=\"0\"{model_attributes}>\n<root>\n<mxCell id=\"0\"/>\n<mxCell id=\"1\" parent=\"0\"/>\n",
             esc(&diagram_id),
             esc(&sheet.title),
             num(sheet.board.grid_size),

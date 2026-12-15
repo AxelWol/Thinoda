@@ -6,13 +6,35 @@ _Last updated: 2026-12-15 09:54:08 UTC (non-binding repository metadata)._ <!-- 
 
 *Give your thoughts shape.*
 
-A free, fast, cross-platform mind mapping app written in Rust — an XMind-style editor with a
-GPU-accelerated canvas, crash-safe autosave, broad import/export and an optional local AI assistant.
+A cross-platform Rust editor for mind maps, diagrams and presentations.
+Open XMind, MindManager, draw.io and PowerPoint files in one workspace, then
+export a copy for the receiving editor. **Compatibility varies by feature**:
+PowerPoint opens as slide text, MindManager supports a subset, and a working
+`.thinoda` file retains more than an interchange file.
 
 Runs on **Windows** (x64 and ARM64), **macOS** (11+, Apple silicon and Intel) and **Linux** (Ubuntu LTS).
 A static **web app** build runs the same code in the browser via WebAssembly and is
 published on [Thinoda app for GitHub Pages](https://axelwol.github.io/Thinoda/) — see
 [Thinoda for the web](docs/WEB.md).
+
+## Studio workspace
+
+Start at **Projects**. Open a file, create a mind map or flowchart, or choose
+**New presentation** for three editable branches linked to slides. **Browse
+templates** searches localized titles and categories. The header keeps Save
+separate from **Export**, where each project format shows its scope. Use
+**More formats** for images, PDF, text and other exports. A converted copy
+does not replace its original.
+
+On narrow screens, **Format Panel** opens below the canvas. **Settings >
+Editor > Studio workspace** switches back to the classic toolbar and, where
+available, the ribbon. Switching layouts does not convert the project.
+See [the four-format review and roadmap](docs/THINODA-STUDIO.md).
+
+<p align="center">
+  <img src="docs/screenshots/studio-projects.png" alt="Studio Projects with Open File and the map, flowchart and presentation starters" width="49%">
+  <img src="docs/screenshots/studio-presentation.png" alt="A live presentation with three editable branches in Studio" width="49%">
+</p>
 
 ## Mindmapping and drawing
 
@@ -20,7 +42,7 @@ published on [Thinoda app for GitHub Pages](https://axelwol.github.io/Thinoda/) 
   <img src="docs/screenshots/mindmapping.png" alt="Thinoda mind map with a central topic and connected branches" width="49%">
   <img src="docs/screenshots/drawing.png" alt="Thinoda swimlane drawing with roles, steps and connected actions" width="49%">
 </p>
-<p align="center"><em>Mindmapping</em> · <em>Drawing</em></p>
+<p align="center"><em>Classic workspace: mindmapping and drawing</em></p>
 
 ## Privacy
 
@@ -371,10 +393,10 @@ those system-owned controls. WinGet publishing remains paused.
   Ctrl+Q requests normal window closing,
   retaining the save prompt for unsaved documents.
 
-- Home offers rendered previews of 50 original templates across nine categories.
+- **Browse templates** (classic Home) offers rendered previews of the original templates.
   Select a card, then Create, or double-click a card to create immediately.
-  Cancel returns to the previous document without
-  changing it. The last eight used template IDs are stored locally, separately
+  Cancel returns to Projects (the previous document in classic mode) without
+  changing any document. The last eight used template IDs are stored locally, separately
   from recent files. Ctrl+N still creates a blank map directly.
   Section chevrons open a category directly; All templates returns to the
   overview. Each view retains its own scroll position. Navigation clears the
@@ -461,12 +483,12 @@ those system-owned controls. WinGet publishing remains paused.
   under its previous sibling or after its parent while retaining its annotations.
   The Outliner also exposes sibling/child insertion, topic editing, move/reparent,
   and both subtree or topic-only deletion controls; these use the same undoable
-  canvas actions as the map view. On Windows and macOS its contextual ribbon
+  canvas actions as the map view. In classic mode on Windows and macOS its contextual ribbon
   replaces the main ribbon, with a larger selected-topic heading and the shared
   Ctrl+F1 collapse preference; the full menu and Quick Access remain available.
   Alt+1 through Alt+8 opens the matching command category without leaving Outliner.
-  Web, non-native and Zen views keep the inline outline controls. Format and
-  Symbols remain available from the top bar; the Notes/Hyperlink shortcuts open
+  Studio, web and Zen views keep the inline outline controls. Format and
+  Symbols are available from the View menu; the Notes/Hyperlink shortcuts open
   their Map inspector.
 - Insert > Notes / Hyperlink opens the selected topic's inspector field using the
   existing Ctrl+Shift+N / Ctrl+K shortcuts. These commands require one selected
@@ -773,7 +795,10 @@ those system-owned controls. WinGet publishing remains paused.
   In short windows, Outline actions scroll separately from topics and the selected
   summary is shortened visually with full text on hover, keeping the list reachable.
 - Import: XMind, FreeMind/Freeplane, OPML, Markdown, text, TextBundle, Word
-  (`.docx`), MindManager `.mmap`, standalone `.xmmap`, and FIM XDF2/XDF3 XML
+  (`.docx`), MindManager `.mmap`, standalone `.xmmap`, PowerPoint `.pptx`,
+  draw.io and FIM XDF2/XDF3 XML. [PowerPoint import](docs/PRESENTATIONS.md#opening-powerpoint)
+  turns supported slide text into branches and live slides **in a new copy**.
+  It does not preserve PowerPoint layout, media, speaker notes or animations.
 - FIM documents open in the right-facing tree layout. The fourth **FIM** tab
   exposes identities, occurrence cardinalities, shared definitions, rules,
   code lists and ordered source metadata. Structure shows F/G/C/R badges and
@@ -911,7 +936,7 @@ those system-owned controls. WinGet publishing remains paused.
   See [draw.io support and limitations](docs/DRAWIO.md).
 - Export: XMind, PNG, JPEG, SVG, PDF, editable vector PowerPoint `.pptx`, Word, Excel,
   CSV, Markdown, OPML, TextBundle, and a bounded native MindManager `.mmap`
-  subset. PowerPoint export previews the first saved Pitch slide, reuses all
+  subset. PowerPoint export lets you step through the deck preview, reuses all
   slide visibility/framing and offers 16:9 or 4:3. Enable **Include full-sheet
   visuals** to prepend an overview containing the map, shapes, cards, tables,
   Smart Objects, stencil objects, connectors, ink and photos, even without saved
@@ -1283,7 +1308,7 @@ and no leftover attachment after successful and failed checks.
 
 ## Docs
 [Plan](docs/PLAN.md) · [Backlog](docs/BACKLOG.md) · [Architecture](docs/ARCHITECTURE.md) ·
-[Web app](docs/WEB.md) ·
+[Studio review](docs/THINODA-STUDIO.md) · [Design system](DESIGN.md) · [Web app](docs/WEB.md) ·
 [XMind research](docs/XMIND-RESEARCH.md) · [User-guide checklist](docs/XMIND-USER-GUIDE.md)
 
 ## Project

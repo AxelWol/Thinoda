@@ -61,6 +61,60 @@ fn package_and_xml_import_preserve_every_root_and_order() {
 }
 
 #[test]
+fn strict_writes_do_not_discard_schedules_or_live_branch_slides() {
+    let mut sheet = Sheet::new("Delivery", "Plan");
+    let child = sheet.add_child(sheet.root, None, "Design");
+    let mut scheduled = sheet.clone();
+    scheduled.scheduling.tasks.insert(child, Default::default());
+    sheet.presentation = thinoda_io::generate_presentation(&sheet, &Default::default()).unwrap();
+    for sheet in [scheduled, sheet] {
+        let book = Workbook::new(sheet);
+        let options = ExportOptions::default();
+        assert!(matches!(
+            export_bytes(&book, Format::MindManager, &options),
+            Err(IoError::MindManagerExportNeedsConfirmation)
+        ));
+        let copy = export_bytes_with_consent(&book, Format::MindManager, &options, true).unwrap();
+        assert!(document(&copy).contains("Design"));
+    }
+}
+
+#[test]
+fn project_handoffs_warn_about_public_schedule_and_deck_loss_by_sheet() {
+    use thinoda_io::{ExportLoss, export_losses};
+    let mut sheet = Sheet::new("Plan", "Decision");
+    let task = sheet.add_child(sheet.root, None, "Next step");
+    sheet.scheduling.tasks.insert(task, Default::default());
+    let options = ExportOptions::default();
+    sheet.presentation = thinoda_io::generate_presentation(&sheet, &options).unwrap();
+    let mut book = Workbook::new(Sheet::new("Empty", "Start"));
+    book.sheets.push(sheet);
+    let selected = ExportOptions {
+        sheet: Some(1),
+        ..Default::default()
+    };
+    assert!(export_losses(&book, Format::Thinoda, &selected).is_empty());
+    assert!(export_losses(&book, Format::MindManager, &options).is_empty());
+    for (format, scope) in [
+        (Format::MindManager, &selected),
+        (Format::DrawIo, &options),
+        (Format::XMind, &options),
+    ] {
+        let losses = export_losses(&book, format, scope);
+        assert!(
+            losses.contains(&ExportLoss::SchedulesDropped(1)),
+            "{format:?}: {losses:?}"
+        );
+        assert!(
+            losses.contains(&ExportLoss::SlidesDropped(1)),
+            "{format:?}: {losses:?}"
+        );
+    }
+    let xmind = export_bytes(&book, Format::XMind, &options).unwrap();
+    assert_eq!(import_bytes(Format::XMind, &xmind).unwrap(), book);
+}
+
+#[test]
 fn original_writer_has_schema_required_font_order_and_view_index() {
     let mut sheet = Sheet::new("Sheet", "Root");
     let child = sheet.add_child(sheet.root, None, "Child");

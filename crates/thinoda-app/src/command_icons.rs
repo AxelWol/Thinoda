@@ -50,6 +50,7 @@ pub(crate) fn board_tool_glyph(tool: BoardTool) -> CommandIcon {
 pub(crate) fn command_glyph(command: &Cmd) -> CommandIcon {
     let (symbol, badge, tone) = match command {
         Cmd::New => (I::NEW_FILE, None, T::File),
+        Cmd::NewPresentation => (I::EDIT_PRESENTATION, Some(I::ADD), T::File),
         Cmd::NewFromTemplate(_) => (I::TEMPLATE, None, T::File),
         Cmd::Open | Cmd::OpenPath(_) => (I::OPEN, None, T::File),
         Cmd::SelectTag(_) => (I::LABEL, None, T::Edit),

@@ -401,17 +401,7 @@ mod tests {
 
     #[test]
     fn semantic_colors_differ_by_priority_and_contrast_in_both_themes() {
-        fn luminance(color: egui::Color32) -> f32 {
-            let channel = |value: u8| {
-                let value = value as f32 / 255.0;
-                if value <= 0.04045 {
-                    value / 12.92
-                } else {
-                    ((value + 0.055) / 1.055).powf(2.4)
-                }
-            };
-            0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
-        }
+        use crate::tokens::luminance;
         for dark in [false, true] {
             let palette = if dark {
                 Palette::dark(crate::tokens::DEFAULT_ACCENT)

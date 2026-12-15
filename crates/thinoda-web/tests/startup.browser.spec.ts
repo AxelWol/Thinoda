@@ -28,6 +28,7 @@ async function openCommandPalette(page: Page) {
     // eframe keeps a transparent IME input in the DOM even before the
     // palette opens, so its existence or visibility is not an interaction.
     await expect(input).toBeFocused({ timeout: 30_000 });
+    await expect(input).toHaveAccessibleName("Thinoda · Command Palette…");
 }
 
 test("the pending loader is accessible and honors reduced motion", async ({ page }) => {

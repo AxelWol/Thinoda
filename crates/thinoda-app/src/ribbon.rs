@@ -114,7 +114,7 @@ fn command_groups<'a>(
         let label = match entry {
             MenuEntry::Command { command, .. } => match command {
                 Cmd::AiSettings => t("AI settings"),
-                Cmd::New | Cmd::Open => t("Open…"),
+                Cmd::New | Cmd::NewPresentation | Cmd::Open => t("Open…"),
                 Cmd::Save | Cmd::SaveAs | Cmd::SaveAll => t("Save"),
                 Cmd::Import | Cmd::ImportDrawioLink | Cmd::Print | Cmd::ShowInFolder => t("Export"),
                 Cmd::Canvas(Action::Undo | Action::Redo) => t("Editing"),

@@ -171,6 +171,17 @@ fn paint_board_thumbnail(
     );
 }
 
+pub(crate) fn paint_preview(ui: &Ui, rect: egui::Rect, id: &'static str) {
+    let dark = ui.visuals().dark_mode;
+    let sample = sample(dark, crate::i18n::lang(), id);
+    let (sheet, layout) = sample.as_ref();
+    if is_board(sheet) {
+        paint_board_thumbnail(ui.painter(), sheet, layout, rect, dark);
+    } else {
+        thinoda_canvas::paint_thumbnail(ui.painter(), sheet, layout, rect, dark);
+    }
+}
+
 fn cards(
     ui: &mut Ui,
     entries: &[&TemplateInfo],
@@ -187,29 +198,13 @@ fn cards(
         .show(ui, |ui| {
             for (index, template) in entries.iter().enumerate() {
                 ui.push_id(template.id, |ui| {
-                    let dark = ui.visuals().dark_mode;
-                    let language = crate::i18n::lang();
                     let (response, activated) = thinoda_ui::widgets::preview_card(
                         ui,
-                        t_in(language, template.name),
+                        t(template.name),
                         *choice == Some(template.id),
                         card_width,
                         94.0,
-                        |ui, rect| {
-                            let sample = sample(dark, language, template.id);
-                            let (sheet, layout) = sample.as_ref();
-                            if is_board(sheet) {
-                                paint_board_thumbnail(ui.painter(), sheet, layout, rect, dark)
-                            } else {
-                                thinoda_canvas::paint_thumbnail(
-                                    ui.painter(),
-                                    sheet,
-                                    layout,
-                                    rect,
-                                    dark,
-                                )
-                            }
-                        },
+                        |ui, rect| paint_preview(ui, rect, template.id),
                     );
                     if recent {
                         response.clone().accessible_name(format!(
@@ -231,6 +226,31 @@ fn cards(
             }
         });
     create
+}
+
+pub(crate) fn search(
+    ui: &mut Ui,
+    category: Option<TemplateCategory>,
+    choice: &mut Option<&'static str>,
+    software_enabled: bool,
+    query: &str,
+) -> Option<&'static str> {
+    let term = query.trim().to_lowercase();
+    let matches: Vec<_> = templates::TEMPLATES
+        .iter()
+        .filter(|info| software_enabled || info.category != TemplateCategory::Software)
+        .filter(|info| category.is_none_or(|selected| selected == info.category))
+        .filter(|info| {
+            [t(info.name), info.name, t(info.category.label())]
+                .iter()
+                .any(|label| label.to_lowercase().contains(&term))
+        })
+        .collect();
+    if matches.is_empty() {
+        ui.label(t("No results"));
+        return None;
+    }
+    cards(ui, &matches, choice, false)
 }
 
 pub(crate) fn show(
@@ -279,6 +299,7 @@ pub(crate) fn show(
                         .on_hover_text(&label)
                         .accessible_name(label)
                         .clicked()
+                        && thinoda_ui::widgets::touch_activation_allowed(ui.ctx())
                     {
                         action = Some(GalleryAction::Navigate(group));
                     }

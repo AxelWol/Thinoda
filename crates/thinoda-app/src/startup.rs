@@ -178,7 +178,8 @@ pub(crate) fn display_name(path: &Path) -> String {
 impl ThinodaApp {
     /// Creates the application for an interactive launch: the splash is shown until
     /// `files` are opened, then the main UI and any pending recovery prompt appear.
-    pub fn launch(startup: Startup, files: &[PathBuf]) -> Self {
+    pub fn launch(mut startup: Startup, files: &[PathBuf]) -> Self {
+        startup.settings.studio_workspace.get_or_insert(true);
         let mut app = Self::new(startup.settings, startup.services, &[]);
         if startup.recovery_discovery_incomplete {
             app.warn_incomplete_recovery_discovery();

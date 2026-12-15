@@ -1,7 +1,7 @@
 use egui::{Ui, vec2};
 use thinoda_core::{Layout, Rect, Sheet};
 use thinoda_io::PresentationAspectRatio;
-use thinoda_ui::Palette;
+use thinoda_ui::{Palette, icons, widgets};
 
 use crate::i18n::t;
 
@@ -10,6 +10,7 @@ struct PreviewKey {
     document: String,
     sheet: usize,
     revision: u64,
+    index: usize,
     ratio: PresentationAspectRatio,
     include_sheet_visuals: bool,
     dark: bool,
@@ -24,10 +25,54 @@ struct VectorPreview {
 
 #[derive(Default)]
 pub(crate) struct PowerPointPreview {
+    index: usize,
     rendered: Option<(PreviewKey, Result<VectorPreview, String>)>,
 }
 
 impl PowerPointPreview {
+    fn navigate(&mut self, ui: &mut Ui, total: usize) {
+        if total == 0 {
+            return;
+        }
+        self.index = self.index.min(total - 1);
+        ui.horizontal_wrapped(|ui| {
+            let allowed = widgets::touch_activation_allowed(ui.ctx());
+            if total > 1 {
+                for (icon, label, destination) in [
+                    (
+                        icons::ARROW_LEFT,
+                        t("Previous Slide"),
+                        self.index.checked_sub(1),
+                    ),
+                    (
+                        icons::ARROW_RIGHT,
+                        t("Next Slide"),
+                        (self.index + 1 < total).then_some(self.index + 1),
+                    ),
+                ] {
+                    if ui
+                        .add_enabled(
+                            destination.is_some(),
+                            egui::Button::new(egui::RichText::new(icon).size(16.0)),
+                        )
+                        .accessible_name(label)
+                        .on_hover_text(label)
+                        .clicked()
+                        && allowed
+                        && let Some(index) = destination
+                    {
+                        self.index = index;
+                    }
+                }
+            }
+            ui.label(format!(
+                "{}  ·  {} / {total}",
+                t("Slide preview"),
+                self.index + 1
+            ));
+        });
+    }
+
     pub(crate) fn show(
         &mut self,
         ui: &mut Ui,
@@ -38,10 +83,23 @@ impl PowerPointPreview {
         available: egui::Vec2,
     ) {
         let dark = Palette::of_ui(ui).dark;
+        if self.rendered.as_ref().is_some_and(|(key, _)| {
+            key.document != owner.0
+                || key.sheet != owner.1
+                || key.revision != owner.2
+                || key.include_sheet_visuals != include_sheet_visuals
+        }) {
+            self.index = 0;
+        }
+        self.navigate(
+            ui,
+            sheet.presentation.slides.len() + usize::from(include_sheet_visuals),
+        );
         let key = PreviewKey {
             document: owner.0.clone(),
             sheet: owner.1,
             revision: owner.2,
+            index: self.index,
             ratio,
             include_sheet_visuals,
             dark,
@@ -54,7 +112,7 @@ impl PowerPointPreview {
         {
             let result = (|| {
                 thinoda_core::images::validate_visual(sheet)?;
-                let resolved = if include_sheet_visuals {
+                let resolved = if include_sheet_visuals && self.index == 0 {
                     thinoda_io::presentation::resolve_full_sheet_slide(
                         sheet,
                         &thinoda_io::ExportOptions {
@@ -64,7 +122,7 @@ impl PowerPointPreview {
                     )
                     .map_err(|error| error.to_string())?
                 } else {
-                    let slide = sheet.presentation.slides.first()
+                    let slide = sheet.presentation.slides.get(self.index - usize::from(include_sheet_visuals))
                         .ok_or_else(|| t("No slides yet. Generate branch and Zone slides, or add the selected branch.").to_owned())?;
                     let layout = thinoda_core::layout_sheet(
                         sheet,
@@ -155,6 +213,55 @@ impl PowerPointPreview {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui_kittest::kittest::Queryable;
+
+    #[test]
+    fn preview_follows_slide_order_and_resets_when_an_overview_is_prepended() {
+        let mut sheet = Sheet::new("Preview", "Center");
+        let first = sheet.add_child(sheet.root, None, "Opening");
+        let last = sheet.add_child(sheet.root, None, "Closing");
+        sheet.presentation =
+            thinoda_io::generate_presentation(&sheet, &Default::default()).unwrap();
+        let mut h = egui_kittest::Harness::builder()
+            .with_context_setup(crate::install_context)
+            .build_ui_state(
+                move |ui, state: &mut (PowerPointPreview, bool)| {
+                    state.0.show(
+                        ui,
+                        &sheet,
+                        &("source".into(), 0, 1),
+                        PresentationAspectRatio::default(),
+                        state.1,
+                        vec2(360.0, 220.0),
+                    );
+                },
+                (PowerPointPreview::default(), false),
+            );
+        let visible = |h: &egui_kittest::Harness<'_, (PowerPointPreview, bool)>, id| {
+            h.state()
+                .0
+                .rendered
+                .as_ref()
+                .unwrap()
+                .1
+                .as_ref()
+                .unwrap()
+                .layout
+                .topics
+                .contains_key(&id)
+        };
+        h.run_steps(3);
+        assert!(visible(&h, first) && !visible(&h, last));
+        h.get_by_label(t("Next Slide")).click();
+        h.run_steps(3);
+        assert!(!visible(&h, first) && visible(&h, last));
+        h.state_mut().1 = true;
+        h.run_steps(3);
+        assert!(visible(&h, first) && visible(&h, last));
+        h.get_by_label(t("Next Slide")).click();
+        h.run_steps(3);
+        assert!(visible(&h, first) && !visible(&h, last));
+    }
 
     #[test]
     fn preview_and_export_use_the_same_resolved_page_theme() {

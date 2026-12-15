@@ -44,6 +44,9 @@ pub const MAX_PRESENTATION_IMAGE_SIDE: u32 = 16_384;
 pub const MAX_PRESENTATION_IMAGE_PIXELS: u64 = 16_000_000;
 pub const MAX_PRESENTATION_TOTAL_PIXELS: u64 = 32_000_000;
 pub const MAX_PRESENTATION_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
+// Source filtering visits the full scene for each saved slide, even if
+// only a small branch is visible. Bound that work independently of pixels.
+const MAX_PPTX_SCENE_VISITS: usize = 2_000_000;
 
 const MAX_PRESENTATION_PAGE_POINTS: f32 = 20_000.0;
 
@@ -203,8 +206,16 @@ fn resolve_slide(
             IoError::Invalid(format!("presentation slide {slide_index} not found"))
         })?;
     let layout = render::presentation_layout(sheet, options.dark)?;
+    resolve_in_layout(sheet, slide, &layout)
+}
+
+fn resolve_in_layout(
+    sheet: &Sheet,
+    slide: &PresentationSlide,
+    layout: &thinoda_core::Layout,
+) -> Result<ResolvedPresentationSlide, IoError> {
     let mut resolved =
-        resolve_presentation_slide(sheet, slide, &layout).map_err(IoError::Invalid)?;
+        resolve_presentation_slide(sheet, slide, layout).map_err(IoError::Invalid)?;
     if slide.source != PresentationSource::Viewport {
         resolved.frame = render::extend_equation_frame(sheet, &resolved.layout, resolved.frame)?;
     }
@@ -534,28 +545,49 @@ pub fn export_presentation_pptx_with_visual_context(
     validate_slides(sheet)?;
     validate_scale(options.scale)?;
 
+    let items = sheet.topics.len()
+        + sheet.canvas.objects.len()
+        + sheet.zones.len()
+        + sheet.boundaries.len()
+        + sheet.relationships.len()
+        + sheet.summaries.len();
+    if items.saturating_mul(sheet.presentation.slides.len()) > MAX_PPTX_SCENE_VISITS {
+        return Err(IoError::PresentationLimit("PowerPoint scene work"));
+    }
+
     let ratio = options.presentation_aspect_ratio;
     let (target_ratio, target_height, width_emu, height_emu, size_type) = ratio.dimensions();
     let target_width = PPTX_IMAGE_WIDTH.min(target_height * target_ratio);
     let mut total_pixels = 0;
     let mut native_slides = Vec::with_capacity(sheet.presentation.slides.len());
     let mut native_bytes = 0usize;
+    let mut layout = None;
 
     for (index, slide) in sheet.presentation.slides.iter().enumerate() {
         let overview = options.include_sheet_visuals && index == 0;
         let mut resolved = if overview {
             resolve_full_sheet_slide(sheet, options)?
         } else {
-            resolve_slide(sheet, index, options)?
+            let full = match &layout {
+                Some(full) => full,
+                None => layout.insert(render::presentation_layout(sheet, options.dark)?),
+            };
+            resolve_in_layout(sheet, slide, full)?
         };
         let fitted = fit_frame(resolved.frame, target_ratio)?;
-        // Keep the existing side, area and aggregate complexity guards even
-        // for the editable path, which does not allocate a slide-sized bitmap.
         let scale = ((target_width - 0.1) / fitted.size.x).clamp(0.1, 8.0);
-        image_dimensions(fitted, scale, &mut total_pixels)?;
-        let native = if overview && sheet.zones.iter().any(|zone| zone.clip) {
+        let clipped_overview = overview && sheet.zones.iter().any(|zone| zone.clip);
+        let viewport = slide.source == PresentationSource::Viewport && !overview;
+        // A native text/shape slide allocates no slide-sized bitmap. Keep
+        // per-frame bounds, but only accumulate raster and resource-bearing work.
+        if clipped_overview || viewport || !sheet.resources.is_empty() {
+            image_dimensions(fitted, scale, &mut total_pixels)?;
+        } else {
+            frame_dimensions(fitted, scale)?;
+        }
+        let native = if clipped_overview {
             full_sheet_svg_slide(sheet, options, visual, index + 1, width_emu, height_emu)?
-        } else if slide.source == PresentationSource::Viewport && !overview {
+        } else if viewport {
             viewport_pptx_slide(
                 sheet,
                 slide,
@@ -1079,11 +1111,7 @@ fn validate_scale(scale: f32) -> Result<(), IoError> {
     Ok(())
 }
 
-fn image_dimensions(
-    frame: Rect,
-    scale: f32,
-    total_pixels: &mut u64,
-) -> Result<(u32, u32), IoError> {
+fn frame_dimensions(frame: Rect, scale: f32) -> Result<(u32, u32), IoError> {
     let width = (frame.size.x * scale).ceil();
     let height = (frame.size.y * scale).ceil();
     if !width.is_finite()
@@ -1101,6 +1129,16 @@ fn image_dimensions(
     if pixels > MAX_PRESENTATION_IMAGE_PIXELS {
         return Err(IoError::PresentationLimit("per-slide pixel count"));
     }
+    Ok((width, height))
+}
+
+fn image_dimensions(
+    frame: Rect,
+    scale: f32,
+    total_pixels: &mut u64,
+) -> Result<(u32, u32), IoError> {
+    let (width, height) = frame_dimensions(frame, scale)?;
+    let pixels = u64::from(width) * u64::from(height);
     *total_pixels = total_pixels
         .checked_add(pixels)
         .ok_or(IoError::PresentationLimit("total pixel count"))?;
@@ -1254,12 +1292,47 @@ mod tests {
     }
 
     #[test]
+    fn editable_deck_does_not_consume_a_bitmap_for_every_slide() {
+        let mut sheet = Sheet::new("Decisions", "Talk");
+        for i in 1..=40 {
+            let branch = sheet.add_child(sheet.root, None, format!("Decision {i}"));
+            sheet.add_child(branch, None, "Decision details and follow-up action");
+        }
+        let options = ExportOptions::default();
+        sheet.presentation = generate_presentation(&sheet, &options).unwrap();
+        let bytes = export_presentation_pptx(&sheet, &options).unwrap();
+        let mut package = ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let last = crate::zip_entry(&mut package, "ppt/slides/slide40.xml").unwrap();
+        let last = std::str::from_utf8(&last).unwrap();
+        assert!(last.contains("<a:t>Decision 40</a:t>"));
+        assert!(!last.contains("<p:pic>") && !last.contains("Decision 39"));
+    }
+
+    #[test]
+    fn viewport_decks_still_consume_the_cumulative_raster_budget() {
+        let mut sheet = Sheet::new("Viewport", "Visible");
+        for i in 1..=35 {
+            sheet
+                .add_presentation_slide(
+                    &format!("View {i}"),
+                    PresentationSource::Viewport,
+                    frame(-640.0, -360.0, 1280.0, 720.0),
+                )
+                .unwrap();
+        }
+        assert!(matches!(
+            export_presentation_pptx(&sheet, &ExportOptions::default()),
+            Err(IoError::PresentationLimit("total pixel count"))
+        ));
+    }
+
+    #[test]
     fn pptx_contains_well_formed_parts_embedded_slides_and_selected_ratio() {
         let pptx_format =
             crate::Format::from_path(std::path::Path::new("presentation.PPTX")).unwrap();
         assert_eq!(pptx_format, crate::Format::PowerPoint);
         assert!(pptx_format.can_export());
-        assert!(!pptx_format.can_import());
+        assert!(pptx_format.can_import());
 
         let mut sheet = sample_sheet();
         sheet.presentation.slides[0].title = r#"Roadmap & <"delivery">"#.into();

@@ -22,6 +22,34 @@ use pitch_preview::SlidePreview;
 #[cfg(test)]
 mod tests;
 
+impl ThinodaApp {
+    pub(crate) fn new_presentation(&mut self) {
+        let mut sheet = Sheet::new(t("Slides"), t("New presentation"));
+        for (title, prompt, color) in [
+            ("Agenda", "What are we deciding?", crate::brand::MINT),
+            ("Decision", "What do we recommend?", crate::brand::SKY),
+            ("Actions", "Who does what next?", crate::brand::GOLD),
+        ] {
+            let branch = sheet.add_child(sheet.root, None, t(title));
+            if let Some(topic) = sheet.topic_mut(branch) {
+                topic.style.fill = Some(crate::ui::to_color(color));
+                topic.style.text_color = Some(crate::ui::to_color(crate::brand::INK));
+                topic.style.line_color = Some(crate::ui::to_color(color));
+            }
+            sheet.add_child(branch, None, t(prompt));
+        }
+        match thinoda_io::generate_presentation(&sheet, &ExportOptions::default()) {
+            Ok(slides) => {
+                sheet.presentation = slides;
+                self.new_doc(thinoda_core::Workbook::new(sheet));
+            }
+            Err(error) => {
+                self.toasts.error(crate::doc::export_error(error));
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 struct PitchOwner {
     document: String,

@@ -29,6 +29,9 @@ use crate::{
     quick_styles::{StyleColor, StyleTargets},
 };
 
+mod studio;
+pub(crate) use studio::StudioHome;
+
 type StyleChange = (&'static str, Box<dyn Fn(&mut TopicStyle)>);
 type StyleToggle = fn(&mut TopicStyle, bool);
 
@@ -1566,7 +1569,11 @@ fn scroll_row_offset(
     .inner
 }
 
-fn sheet_scroll_row(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui, f32)) {
+fn sheet_scroll_row(ui: &mut Ui, width: f32, arrows: bool, content: impl FnOnce(&mut Ui, f32)) {
+    if !arrows {
+        scroll_row(ui, "single_sheet", width, |ui| content(ui, width));
+        return;
+    }
     let touch_allowed = widgets::touch_activation_allowed(ui.ctx());
     let state_id = ui.make_persistent_id("sheet_scroll_buttons");
     let (position, max_offset) =
@@ -2504,12 +2511,41 @@ impl ThinodaApp {
     }
 
     pub(crate) fn ribbon_active(&self) -> bool {
+        if self.studio_enabled() {
+            return false;
+        }
         #[cfg(target_os = "windows")]
         return self.desktop_ribbon;
         #[cfg(target_os = "macos")]
         return self.native_menu_active();
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         false
+    }
+
+    pub(crate) fn inspector_visible(&self, ctx: &Context) -> bool {
+        if self.studio_enabled() && compact_inspector_layout(ctx.content_rect().width()) {
+            self.doc().is_some_and(|doc| doc.compact_inspector)
+        } else {
+            self.settings.show_format_panel
+        }
+    }
+
+    pub(crate) fn set_inspector_visible(&mut self, ctx: &Context, visible: bool) {
+        if self.studio_enabled() && compact_inspector_layout(ctx.content_rect().width()) {
+            if let Some(doc) = self.doc_mut() {
+                doc.compact_inspector = visible;
+            }
+        } else {
+            self.settings.show_format_panel = visible;
+        }
+    }
+
+    /// Picker completions arrive without the initiating viewport's egui context.
+    pub(crate) fn reveal_inspector(&mut self) {
+        self.settings.show_format_panel = true;
+        if let Some(doc) = self.doc_mut() {
+            doc.compact_inspector = true;
+        }
     }
 
     /// Draws one frame of the whole application.
@@ -2721,7 +2757,9 @@ impl ThinodaApp {
                 .is_some_and(|doc| doc.view.editing_board_object().is_some());
         if !self.zen {
             egui::Panel::top("thinoda_topbar")
-                .exact_size(if self.ribbon_active() {
+                .exact_size(if self.studio_enabled() {
+                    studio::HEADER_HEIGHT
+                } else if self.ribbon_active() {
                     56.0
                 } else {
                     Tokens::TOOLBAR_HEIGHT
@@ -2745,7 +2783,14 @@ impl ThinodaApp {
                     {
                         ui.disable();
                     }
-                    self.top_bar(ui);
+                    if self.studio_enabled() {
+                        if self.any_modal_open() {
+                            ui.disable();
+                        }
+                        self.studio_header(ui, show_doc);
+                    } else {
+                        self.top_bar(ui);
+                    }
                 });
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             if self.ribbon_active() {
@@ -2797,15 +2842,20 @@ impl ThinodaApp {
                             }
                             self.ai_chat_panel(ui);
                         });
-                } else if self.settings.show_format_panel {
+                } else if self.inspector_visible(&ctx) {
                     let width = ctx.content_rect().width();
-                    let panel = egui::Panel::right("thinoda_format");
-                    let panel = if compact_inspector_layout(width) {
+                    let panel = if self.studio_enabled() && compact_inspector_layout(width) {
+                        egui::Panel::bottom("thinoda_studio_inspector")
+                            .exact_size(ui.available_height() * 0.56)
+                    } else if compact_inspector_layout(width) {
                         // Leave room for the left toolbox and the right inspector rail, but never
                         // drop below the content's 240pt minimum (long locales overflow narrower).
-                        panel.exact_size((width - 128.0).clamp(240.0, 320.0))
+                        egui::Panel::right("thinoda_format")
+                            .exact_size((width - 128.0).clamp(240.0, 320.0))
                     } else {
-                        panel.default_size(280.0).size_range(240.0..=420.0)
+                        egui::Panel::right("thinoda_format")
+                            .default_size(280.0)
+                            .size_range(240.0..=420.0)
                     };
                     panel
                         .frame(
@@ -2997,6 +3047,7 @@ impl ThinodaApp {
         };
         if show_doc
             && compact_inspector_layout(ctx.content_rect().width())
+            && !self.studio_enabled()
             && !self.zen
             && !self.ai.chat.open
             && !self.any_modal_open()
@@ -6122,6 +6173,13 @@ impl ThinodaApp {
             && !doc.has_inspector_changes();
         let can_arrange = self.has_context_arrange_controls();
         let ai_enabled = self.settings.ai.enabled;
+        let compact_studio =
+            self.studio_enabled() && compact_inspector_layout(ctx.content_rect().width());
+        // On phones the header already opens Format. Leave the nearby
+        // control to active text edits instead of covering adjacent topics.
+        if compact_studio && !editing_title && !self.zen {
+            return;
+        }
         let Some(d) = self.doc_mut() else { return };
         if d.view.selection.len() != 1
             || !d.view.board_selection.is_empty()
@@ -6209,23 +6267,26 @@ impl ThinodaApp {
             ctx.data_mut(|data| data.remove::<TopicToolbarMeasureKey>(measure_id));
         }
         let stored_key = ctx.data(|data| data.get_temp::<TopicToolbarMeasureKey>(measure_id));
-        let sizing_pass = measure_key.as_ref().is_some_and(|key| {
-            !compact_open
-                && (previous_size.is_none()
-                    || stored_key
-                        .as_ref()
-                        .is_none_or(|stored| stored != key && !stored.differs_only_in_content(key)))
-        });
-        if board_toolbar.is_some() && previous_size.is_none() {
+        let sizing_pass = !compact_studio
+            && measure_key.as_ref().is_some_and(|key| {
+                !compact_open
+                    && (previous_size.is_none()
+                        || stored_key.as_ref().is_none_or(|stored| {
+                            stored != key && !stored.differs_only_in_content(key)
+                        }))
+            });
+        if !compact_studio && board_toolbar.is_some() && previous_size.is_none() {
             ctx.request_repaint();
         }
         let mut compact_surface = false;
-        if (compact_open
-            || (is_board
-                && !sizing_pass
-                && previous_size
-                    .is_some_and(|size| size.x > available.width() || size.y > available.height())))
-            && !controls.is_empty()
+        if compact_studio
+            || (compact_open
+                || (is_board
+                    && !sizing_pass
+                    && previous_size.is_some_and(|size| {
+                        size.x > available.width() || size.y > available.height()
+                    })))
+                && !controls.is_empty()
         {
             let Some(clear) =
                 selection_menu_placement(available, rect, vec2(48.0, 48.0), &[], &controls)
@@ -7008,6 +7069,11 @@ impl ThinodaApp {
     }
 
     fn home(&mut self, ui: &mut Ui) {
+        let studio = self.studio_enabled();
+        if studio && !self.studio_home.gallery {
+            self.studio_start(ui);
+            return;
+        }
         let mut cmd = None;
         let p = Palette::of_ui(ui);
         if !self.settings.enable_software_board_features
@@ -7018,10 +7084,40 @@ impl ThinodaApp {
         }
         egui::Frame::new()
             .fill(p.bg)
-            .inner_margin(Margin::same(32))
+            .inner_margin(Margin::same(if studio && ui.available_width() < 640.0 {
+                12
+            } else {
+                32
+            }))
             .show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
-                ui.heading(RichText::new(t("Create a new map")).size(22.0).strong());
+                if studio {
+                    ui.horizontal(|ui| {
+                        if ui
+                            .button(RichText::new(icons::ARROW_LEFT).size(20.0))
+                            .accessible_name(t("Projects"))
+                            .on_hover_text(t("Projects"))
+                            .clicked()
+                            && widgets::touch_activation_allowed(ui.ctx())
+                        {
+                            self.studio_home = StudioHome::default();
+                            self.template_choice = None;
+                        }
+                        ui.heading(RichText::new(t("Templates")).size(22.0).strong());
+                    });
+                    let search = ui
+                        .add(
+                            TextEdit::singleline(&mut self.studio_home.query)
+                                .hint_text(t("Search templates"))
+                                .desired_width(ui.available_width().min(420.0)),
+                        )
+                        .accessible_name(t("Search templates"));
+                    if search.changed() {
+                        self.template_choice = None;
+                    }
+                } else {
+                    ui.heading(RichText::new(t("Create a new map")).size(22.0).strong());
+                }
                 let previous = self.template_category;
                 ui.horizontal_wrapped(|ui| {
                     egui::ComboBox::from_id_salt("template_category")
@@ -7047,7 +7143,10 @@ impl ThinodaApp {
                         })
                         .response
                         .accessible_name(t("Template Category"));
-                    if self.template_category.is_some() && ui.button(t("All templates")).clicked() {
+                    if self.template_category.is_some()
+                        && ui.button(t("All templates")).clicked()
+                        && widgets::touch_activation_allowed(ui.ctx())
+                    {
                         self.template_category = None;
                     }
                 });
@@ -7075,14 +7174,21 @@ impl ThinodaApp {
                                     egui::Button::new(t("Create")),
                                 )
                                 .clicked()
+                                && widgets::touch_activation_allowed(ui.ctx())
                             {
                                 cmd = self.template_choice.map(Cmd::NewFromTemplate);
                             }
-                            if ui.button(t("Cancel")).clicked() {
+                            if ui.button(t("Cancel")).clicked()
+                                && widgets::touch_activation_allowed(ui.ctx())
+                            {
                                 self.template_choice = None;
-                                if let Some(index) = self.home_return_to.as_ref().and_then(|key| {
-                                    self.docs.iter().position(|doc| &doc.key == key)
-                                }) {
+                                if studio {
+                                    self.studio_home = StudioHome::default();
+                                } else if let Some(index) =
+                                    self.home_return_to.as_ref().and_then(|key| {
+                                        self.docs.iter().position(|doc| &doc.key == key)
+                                    })
+                                {
                                     self.active = index;
                                 }
                             }
@@ -7102,8 +7208,21 @@ impl ThinodaApp {
                         "home_templates",
                         self.template_category
                             .map_or("all", |category| category.label()),
+                        studio && !self.studio_home.query.is_empty(),
                     ))
                     .show(ui, |ui| {
+                        if studio && !self.studio_home.query.trim().is_empty() {
+                            if let Some(id) = crate::template_gallery::search(
+                                ui,
+                                self.template_category,
+                                &mut self.template_choice,
+                                self.settings.enable_software_board_features,
+                                &self.studio_home.query,
+                            ) {
+                                cmd = Some(Cmd::NewFromTemplate(id));
+                            }
+                            return;
+                        }
                         if let Some(action) = crate::template_gallery::show(
                             ui,
                             self.template_category,
@@ -7120,6 +7239,9 @@ impl ThinodaApp {
                                     cmd = Some(Cmd::NewFromTemplate(id));
                                 }
                             }
+                        }
+                        if studio {
+                            return;
                         }
                         ui.add_space(24.0);
                         ui.horizontal(|ui| {
@@ -7870,10 +7992,13 @@ impl ThinodaApp {
     fn bottom_bar(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let touch_allowed = widgets::touch_activation_allowed(&ctx);
+        let compact_studio =
+            self.studio_enabled() && compact_inspector_layout(ctx.content_rect().width());
         let mut cmd = None;
         let Some(d) = self.docs.get_mut(self.active) else {
             return;
         };
+        let has_destination = d.path.is_some() || self.cloud_program.has_source(&d.key);
         let status_id = egui::Id::unique(("thinoda_label_status", self.current_viewport));
         let editing_label = d.view.editing_board_object().is_some();
         let pointer_active = ctx.input(|input| {
@@ -7924,7 +8049,8 @@ impl ThinodaApp {
             } else {
                 width
             };
-            sheet_scroll_row(ui, tabs_width, |ui, names_width| {
+            let arrows = !compact_studio || d.doc.workbook().sheets.len() > 1;
+            sheet_scroll_row(ui, tabs_width, arrows, |ui, names_width| {
                 // Sheet tabs.
                 let n = d.doc.workbook().sheets.len();
                 let active_index = d.doc.active_index();
@@ -8244,6 +8370,8 @@ impl ThinodaApp {
                         ui,
                         if d.is_dirty() {
                             t("Unsaved changes")
+                        } else if !has_destination {
+                            t("Not saved yet")
                         } else {
                             t("Saved")
                         },
@@ -8284,7 +8412,7 @@ impl ThinodaApp {
                     if widgets::icon_button(ui, icons::CLOSE, t("Close panel"), false).clicked()
                         && widgets::touch_activation_allowed(ui.ctx())
                     {
-                        self.settings.show_format_panel = false;
+                        self.set_inspector_visible(ui.ctx(), false);
                         self.save_settings();
                     }
                 });
@@ -8365,6 +8493,21 @@ impl ThinodaApp {
         ];
         if !compact_inspector_layout(ui.ctx().content_rect().width()) {
             widgets::segmented(ui, &mut tab, &tabs[..4 + usize::from(has_fim)]);
+        } else if self.studio_enabled() {
+            ui.horizontal_wrapped(|ui| {
+                for &(value, label) in &tabs[..4 + usize::from(has_fim)] {
+                    if ui
+                        .add(
+                            egui::Button::selectable(tab == value, label)
+                                .min_size(vec2(44.0, 40.0)),
+                        )
+                        .clicked()
+                        && widgets::touch_activation_allowed(ui.ctx())
+                    {
+                        tab = value;
+                    }
+                }
+            });
         }
         if self.format_tab != tab {
             let result = self
@@ -9836,6 +9979,7 @@ impl ThinodaApp {
                 self.dialogs.note_export = None;
                 self.dialogs.mindmanager_export = false;
                 self.dialogs.powerpoint_export = false;
+                self.dialogs.powerpoint_preview = Default::default();
                 self.dialogs.illustrated_export = None;
                 self.dialogs.mindmanager_symbol_color_loss = false;
                 self.dialogs.export_owner = None;
@@ -9997,6 +10141,7 @@ impl ThinodaApp {
             let owner = self.dialogs.export_owner.clone().expect("validated owner");
             let mut export = false;
             let mut cancel = false;
+            let mut edit_slides = false;
             let mut can_export = false;
             let ratio = &mut self.dialogs.powerpoint_aspect_ratio;
             let preview = &mut self.dialogs.powerpoint_preview;
@@ -10014,7 +10159,7 @@ impl ThinodaApp {
             .show(ctx, |ui| {
                 ui.label(
                     egui::RichText::new(t(
-                        "Slides use editable text, vector shapes and paths. Photos remain images. The frame expands to the selected ratio without cropping or stretching.",
+                        "Branch and zone slides use editable objects. Viewport slides and photos are images. The frame expands to fit the selected ratio.",
                     ))
                     .color(Palette::of_ui(ui).text_muted),
                 );
@@ -10051,9 +10196,10 @@ impl ThinodaApp {
                             ui.visuals().error_fg_color,
                             t("No slides yet. Generate branch and Zone slides, or add the selected branch."),
                         );
+                        edit_slides = ui.button(t("Edit Presentation")).clicked()
+                            && widgets::touch_activation_allowed(ui.ctx());
                     } else {
                         can_export = true;
-                        ui.label(t("Slide preview"));
                         let width = ui.available_width().min(560.0);
                         preview.show(
                             ui,
@@ -10093,13 +10239,17 @@ impl ThinodaApp {
                     },
                 );
             });
-            if response.close_requested || cancel {
+            if response.close_requested || cancel || edit_slides || export {
                 self.dialogs.powerpoint_export = false;
+                self.dialogs.powerpoint_preview = Default::default();
                 self.dialogs.export_owner = None;
-            } else if export {
-                self.dialogs.powerpoint_export = false;
-                self.dialogs.export_owner = None;
-                self.export_confirmed(thinoda_io::Format::PowerPoint, false);
+                if !response.close_requested && !cancel {
+                    if edit_slides {
+                        self.exec(ctx, Cmd::EditPresentation);
+                    } else if export {
+                        self.export_confirmed(thinoda_io::Format::PowerPoint, false);
+                    }
+                }
             }
             return;
         }
@@ -10856,9 +11006,18 @@ impl ThinodaApp {
                                 t("Fallback only; choose an installed font covering your script. Document fonts stay unchanged."),
                             );
                         }
-                        widgets::property_field(ui, t("Compact Ribbon"), |ui| {
-                            widgets::toggle(ui, &mut self.settings.compact_ribbon, t("Compact Ribbon"))
+                        let mut studio = self.studio_enabled();
+                        widgets::property_field(ui, t("Studio workspace"), |ui| {
+                            widgets::toggle(ui, &mut studio, t("Studio workspace"))
                         });
+                        if studio != self.studio_enabled() {
+                            self.settings.studio_workspace = Some(studio);
+                        }
+                        if !studio {
+                            widgets::property_field(ui, t("Compact Ribbon"), |ui| {
+                                widgets::toggle(ui, &mut self.settings.compact_ribbon, t("Compact Ribbon"))
+                            });
+                        }
                         widgets::property_field(ui, t("Show topic toolbar"), |ui| {
                             widgets::toggle(
                                 ui,

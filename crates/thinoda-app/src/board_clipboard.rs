@@ -683,12 +683,10 @@ impl crate::app::ThinodaApp {
                 if copy.losses.is_empty() {
                     self.toasts.info(message);
                 } else {
-                    let report = crate::export_preflight::LossReport {
-                        losses: copy.losses,
-                        ..Default::default()
-                    };
-                    let lines =
-                        crate::export_preflight::loss_lines(&report, thinoda_io::Format::DrawIo);
+                    let lines = crate::export_preflight::loss_lines(
+                        &copy.losses,
+                        thinoda_io::Format::DrawIo,
+                    );
                     self.toasts.sticky(
                         thinoda_ui::toast::ToastKind::Warning,
                         format!("{message}\n{}", lines.join("\n")),

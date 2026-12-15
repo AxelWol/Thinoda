@@ -48,14 +48,31 @@ pub const RESERVED_MODEL_ATTRIBUTES: &[&str] = &[
     "connect",
     "arrows",
     "fold",
-    "page",
-    "pageScale",
-    "pageWidth",
-    "pageHeight",
     "math",
     "shadow",
     "adaptiveColors",
 ];
+
+/// Preserve non-default paper settings as source strings, not rounded canvas coordinates.
+pub const PAGE_DEFAULTS: [(&str, &str); 4] = [
+    ("page", "0"),
+    ("pageScale", "1"),
+    ("pageWidth", "850"),
+    ("pageHeight", "1100"),
+];
+
+pub fn valid_model_attribute(name: &str, value: &str) -> bool {
+    valid_attribute_name(name)
+        && !RESERVED_MODEL_ATTRIBUTES.contains(&name)
+        && valid_text(value)
+        && match name {
+            "page" => matches!(value, "0" | "1" | "false" | "true"),
+            "pageScale" | "pageWidth" | "pageHeight" => {
+                value.len() <= 64 && value.parse::<f64>().is_ok_and(|n| n.is_finite() && n > 0.0)
+            }
+            _ => true,
+        }
+}
 
 /// Unknown attributes of the source `<mxfile>` element.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,6 +203,12 @@ pub struct DrawioPagePassthrough {
 }
 
 impl DrawioPagePassthrough {
+    pub fn has_page_setup(&self) -> bool {
+        self.model_attributes
+            .iter()
+            .any(|(name, _)| PAGE_DEFAULTS.iter().any(|(key, _)| name == key))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.diagram_id.is_none()
             && self.model_attributes.is_empty()
@@ -205,11 +228,7 @@ impl DrawioPagePassthrough {
         }
         let mut names = HashSet::new();
         for (name, value) in &self.model_attributes {
-            if !valid_attribute_name(name)
-                || RESERVED_MODEL_ATTRIBUTES.contains(&name.as_str())
-                || !valid_text(value)
-                || !names.insert(name.as_str())
-            {
+            if !valid_model_attribute(name, value) || !names.insert(name.as_str()) {
                 return Err(format!("invalid draw.io page attribute {name:?}"));
             }
         }

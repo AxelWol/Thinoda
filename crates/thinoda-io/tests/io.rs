@@ -794,6 +794,20 @@ fn svg_png_jpeg_pdf_and_office_exports_are_valid() {
     );
 }
 #[test]
+fn extensionless_native_and_xmind_archives_do_not_share_a_decoder() {
+    let book = Workbook::default();
+    let unknown = std::path::Path::new("received");
+    for format in [Format::Thinoda, Format::XMind] {
+        let bytes = export_bytes(&book, format, &Default::default()).unwrap();
+        assert_eq!(detect_format(unknown, &bytes), Some(format));
+        assert_eq!(
+            thinoda_io::import_named_bytes(unknown, &bytes).unwrap(),
+            book
+        );
+    }
+}
+
+#[test]
 fn detection_supports_paths_and_signatures() {
     assert_eq!(
         Format::from_path(std::path::Path::new("diagram.WEBP")),
