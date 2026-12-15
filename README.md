@@ -14,6 +14,14 @@ A static **web app** build runs the same code in the browser via WebAssembly and
 published on [Thinoda app for GitHub Pages](https://axelwol.github.io/Thinoda/) — see
 [Thinoda for the web](docs/WEB.md).
 
+## Mindmapping and drawing
+
+<p align="center">
+  <img src="docs/screenshots/mindmapping.png" alt="Thinoda mind map with a central topic and connected branches" width="49%">
+  <img src="docs/screenshots/drawing.png" alt="Thinoda swimlane drawing with roles, steps and connected actions" width="49%">
+</p>
+<p align="center"><em>Mindmapping</em> · <em>Drawing</em></p>
+
 ## Privacy
 
 Thinoda's maintainers do not collect or process your personal data or mind map
