@@ -3241,6 +3241,16 @@ impl Workbook {
             .any(|sheet| sheet.drawio.as_ref().is_some_and(|page| page.math))
     }
 
+    /// Older readers reserved these settings and rejected them in passthrough.
+    pub fn has_drawio_page_setup(&self) -> bool {
+        self.sheets.iter().any(|sheet| {
+            sheet
+                .drawio
+                .as_ref()
+                .is_some_and(|page| page.has_page_setup())
+        })
+    }
+
     /// Whether any sheet uses card baseline overrides.
     pub fn has_card_baseline_overrides(&self) -> bool {
         self.sheets.iter().any(Sheet::has_card_baseline_overrides)

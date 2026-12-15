@@ -12,7 +12,7 @@ use thinoda_core::{
 };
 
 /// Native `.thinoda` format version written by this build.
-pub const NATIVE_FORMAT_VERSION: u64 = 59;
+pub const NATIVE_FORMAT_VERSION: u64 = 60;
 
 /// Lowest native format version able to represent `book`.
 ///
@@ -42,10 +42,12 @@ pub const NATIVE_FORMAT_VERSION: u64 = 59;
 /// 54 draw.io zone source IDs, 55 draw.io topic source IDs, and
 /// 56 draw.io group source IDs, 57 Smart Objects with sheet-owned typed tables,
 /// and 58 source-owned markup syntax metadata (including the remembered draw.io
-/// page math flag). A 58 file may also carry Smart Objects.
+/// page math flag), 59 SmartArt diagrams, 60 retained draw.io page settings.
 /// Workbooks without newer content keep their previous format version.
 pub fn required_native_version(book: &Workbook) -> u64 {
-    if book.has_v2_smart_views() {
+    if book.has_drawio_page_setup() {
+        60
+    } else if book.has_v2_smart_views() {
         59
     } else if book.has_text_markup() || book.has_drawio_page_math() {
         58

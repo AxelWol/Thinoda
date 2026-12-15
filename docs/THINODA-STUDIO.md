@@ -198,6 +198,12 @@ block strict writes. These fixes do not reconstruct slide layout. Shape order
 is not always reading order, and decorative glyphs encoded as text may become
 topics. See [the reader limits](PRESENTATIONS.md#opening-powerpoint).
 
+**Phase 1 — drawing setup.** Retained validated per-page paper settings
+through the existing draw.io attribute envelope. An edited page now keeps
+its scale and dimensions through native v60 and a private XMind round trip;
+new sheets retain existing defaults. This is passthrough, not page layout
+editing or a native print-preview implementation.
+
 ### Release gates
 
 - Maintain original or permission-cleared fixtures by producer, version, feature

@@ -12195,6 +12195,69 @@ fn drawio_document_attributes_round_trip_through_native_workbooks() {
 }
 
 #[test]
+fn page_setup_survives_edit_native_save_and_private_xmind_without_leaking_to_other_pages() {
+    let custom = r#"page="1" pageScale="0.750" pageWidth="1169.5" pageHeight="827""#;
+    let graph = page("").replace("<mxGraphModel>", &format!("<mxGraphModel {custom}>"));
+    let mut book = load(&graph).workbook;
+    book.active_mut().title = "Renamed".into();
+    book.sheets.push(Sheet::new("Second", "Another root"));
+    assert_eq!(crate::required_native_version(&book), 60);
+    for format in [Format::Thinoda, Format::XMind] {
+        let copy = export_bytes(&book, format, &Default::default()).unwrap();
+        let reopened = crate::import_bytes(format, &copy).unwrap();
+        let xml = String::from_utf8(export(&reopened).unwrap()).unwrap();
+        let parsed = roxmltree::Document::parse(&xml).unwrap();
+        let pages: Vec<_> = parsed
+            .descendants()
+            .filter(|n| n.has_tag_name("mxGraphModel"))
+            .collect();
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[0].attribute("page"), Some("1"));
+        assert_eq!(pages[0].attribute("pageWidth"), Some("1169.5"));
+        assert_eq!(pages[0].attribute("pageHeight"), Some("827"));
+        assert_eq!(pages[0].attribute("pageScale"), Some("0.750"));
+        assert_eq!(pages[1].attribute("page"), Some("0"));
+        assert_eq!(pages[1].attribute("pageWidth"), Some("850"));
+        assert_eq!(load(&xml).workbook.sheets[0].title, "Renamed");
+    }
+    let content = serde_json::to_vec(&book).unwrap();
+    let old = crate::formats::archive(&[
+        (
+            "manifest.json",
+            br#"{"format":"thinoda","version":59,"resources":[]}"#,
+        ),
+        ("content.json", &content),
+    ])
+    .unwrap();
+    for bytes in [old, content] {
+        assert!(matches!(
+            crate::formats::native_import(&bytes),
+            Err(IoError::NewerVersion(_))
+        ));
+    }
+}
+
+#[test]
+fn invalid_page_setup_is_disclosed_and_cannot_override_generated_attributes() {
+    let report = load(&page("").replace(
+        "<mxGraphModel>",
+        r#"<mxGraphModel page="2" pageWidth="NaN" pageHeight="-4" pageScale="0">"#,
+    ));
+    assert!(report.warnings.contains(&ImportWarning::Other));
+    assert!(!report.workbook.has_drawio_page_setup());
+    let xml = String::from_utf8(export(&report.workbook).unwrap()).unwrap();
+    let default_page = load(&xml);
+    assert!(!default_page.workbook.has_drawio_page_setup());
+    assert!(crate::required_native_version(&default_page.workbook) < 60);
+    let mut book = report.workbook;
+    book.active_mut().drawio = Some(Arc::new(DrawioPagePassthrough {
+        model_attributes: vec![("pageScale".into(), "inf".into())],
+        ..Default::default()
+    }));
+    assert!(book.validate().is_err());
+}
+
+#[test]
 fn drawio_page_passthrough_reports_dropped_attributes_and_invalid_ids() {
     let large = "x".repeat(thinoda_core::drawio_passthrough::MAX_SHEET_PASSTHROUGH_BYTES / 2);
     let xml = format!(

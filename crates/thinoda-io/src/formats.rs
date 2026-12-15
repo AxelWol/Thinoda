@@ -56,6 +56,11 @@ pub(crate) fn native_import(bytes: &[u8]) -> Result<Workbook, IoError> {
             crate::native_resources::validate_directory(&z, bytes)?;
         }
         let mut book: Workbook = serde_json::from_slice(&zip_entry(&mut z, "content.json")?)?;
+        if version < 60 && book.has_drawio_page_setup() {
+            return Err(IoError::NewerVersion(
+                "draw.io page settings require native format version 60".into(),
+            ));
+        }
         if version < 58 && (book.has_text_markup() || book.has_drawio_page_math()) {
             return Err(IoError::NewerVersion(
                 "markup syntax metadata requires native format version 58".into(),
@@ -359,6 +364,11 @@ pub(crate) fn native_import(bytes: &[u8]) -> Result<Workbook, IoError> {
         Ok(book)
     } else {
         let book: Workbook = serde_json::from_slice(bytes)?;
+        if book.has_drawio_page_setup() {
+            return Err(IoError::NewerVersion(
+                "draw.io page settings require native format version 60".into(),
+            ));
+        }
         if book.has_v2_smart_views() {
             return Err(IoError::NewerVersion(
                 "SmartArt diagrams require native format version 59".into(),
