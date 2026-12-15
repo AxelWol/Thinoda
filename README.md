@@ -1,4 +1,4 @@
-_Last updated: 2026-12-07 11:32:42 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-15 09:54:08 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 <p align="center"><img src="assets/icon.svg" alt="Thinoda logo" width="128"></p>
 
