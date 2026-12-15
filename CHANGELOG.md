@@ -39,6 +39,25 @@ while the version is `0.x`, breaking changes bump the minor version). See
 - Dismissible update notices in all ten languages and light/dark mode,
   bounded networking/backoff, lifecycle tests and updated privacy documentation.
 
+## [0.36.0](https://github.com/AxelWol/Thinoda/compare/v0.35.0...v0.36.0) (2026-12-15)
+
+
+### Features
+
+* **app:** rebuild the project workspace and make handoff scope visible ([70b8f11](https://github.com/AxelWol/Thinoda/commit/70b8f11f1ed410589e3a61ed20c05628715cd077))
+* **io:** open PowerPoint as reviewed branch slides and protect MindManager saves ([0e891f3](https://github.com/AxelWol/Thinoda/commit/0e891f3f435ba735fd4499d352d164aa29c3857a))
+
+
+### Bug Fixes
+
+* **drawio:** retain per-page paper size, visibility and scale ([1515507](https://github.com/AxelWol/Thinoda/commit/151550765d13be85d704992f2cf450565b4d568d))
+
+
+### Documentation
+
+* add README capability screenshots ([261e1e3](https://github.com/AxelWol/Thinoda/commit/261e1e3e2c6b0fad19f4fc8b397bc7c15061c6da))
+* review Thinoda workflows and define the phased Studio rebuild ([108d229](https://github.com/AxelWol/Thinoda/commit/108d22987525233f15516ee994ce4c8bcc24a695))
+
 ## [0.35.0](https://github.com/AxelWol/Thinoda/compare/v0.34.0...v0.35.0) (2026-12-08)
 
 
