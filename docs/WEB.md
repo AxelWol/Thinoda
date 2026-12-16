@@ -702,12 +702,23 @@ checkbox.
 sheet's working weekdays and dated working/non-working exceptions. These are
 document data, not global preferences, and are saved with the map.
 
-**View > Gantt Chart** shows the same tasks, dates, progress and dependencies.
-Select a task name to edit its details. Drag a dated bar to move it, drag its
-right edge to change duration, or use its progress slider; release commits one
-Undo step. Escape, focus loss or a concurrent document edit cancels a pending
-bar gesture. The date fields provide a keyboard alternative. Closing this view
-does not close the map.
+**View > Gantt Chart** opens an in-app window for the same sheet. With no
+tasks, choose a topic directly. **Add task** lists topics without a task,
+including those inside collapsed branches. Search longer lists by topic name.
+Choosing a topic or an existing task opens **Task Planning**; only **Apply**
+saves the draft. When all tasks lack complete dates, the list uses the full
+width instead of showing an empty timeline.
+
+Task names, dates and progress stay on the left while the date ruler scrolls
+with the bars. On narrow screens, progress moves below each name. Shaded days
+follow the sheet's calendar, including exceptions. **Timeline zoom** adjusts
+the day width. **Fit timeline** shows the full date range when it fits at the
+minimum zoom. In very narrow windows, open the zoom menu to find both controls.
+
+Drag a dated bar to move it, drag its right edge to change duration, or use
+its progress slider; release commits one Undo step. Escape, focus loss or a
+concurrent document edit cancels a pending bar gesture. The date fields provide
+a keyboard alternative. Closing the chart does not close the map.
 
 The chart's **Export** menu produces complete SVG, PNG, vector PDF or task CSV
 from a captured sheet snapshot. **Print** uses the Gantt-specific page preview,
@@ -764,9 +775,12 @@ actions. Two/three-finger holds do not open context menus or mutate maps, includ
 after returning to one finger until every contact lifts. This uses egui's standard
 long-touch recognizer, not a separate platform-specific timer.
 
-In Outline, one-finger swipes scroll deep content horizontally and vertically
-without activating rows. Canceled and two/three-finger sequences cannot activate
-disclosure buttons, titles or the command toolbar. Both Outline and canvas keep
+In **View > Outliner**, use the chevrons to fold branches. A checkbox updates
+the To-Dos in that subtree, not the task percentage. Tap the percentage to
+edit a scheduled task or the note icon to open **Data** in place.
+One-finger swipes scroll deep outlines horizontally and vertically
+without activating rows. Canceled and multi-finger sequences cannot activate
+disclosure buttons, titles, row actions or the command toolbar. Both Outline and canvas keep
 the rejection guard through a synthesized primary-pointer release delivered after
 the raw touch contacts end, preventing late click-through.
 

@@ -79,36 +79,51 @@ fn ribbon_and_outline_render_at_all_detail_levels() {
             h.get_by_role_and_label(Role::Button, tab).click();
             h.run_steps(4);
         }
-        let captions: &[&str] = if outline {
-            &["Insert", "Edit", "Arrange", "Delete"]
+        let (role, captions): (Role, &[&str]) = if outline {
+            (
+                Role::Button,
+                &[
+                    "Add Sibling",
+                    "Add Child",
+                    "Edit Topic",
+                    "Move Up",
+                    "Move Down",
+                    "Indent",
+                    "Outdent",
+                    "Delete Topic",
+                    "Delete Topic Only",
+                ],
+            )
         } else if width > 1000.0 && tab == "Home" {
-            &[
-                "Editing",
-                "Clipboard",
-                "Select",
-                "Arrange",
-                "Styles",
-                "Sheet",
-                "Home",
-            ]
+            let home = h.get_by_role_and_label(Role::Button, "Home").rect();
+            let sheet = h.get_by_role_and_label(Role::Button, "Sheet").rect();
+            assert!((home.center().y - sheet.center().y).abs() < 1.0);
+            (
+                Role::Label,
+                &[
+                    "Editing",
+                    "Clipboard",
+                    "Select",
+                    "Arrange",
+                    "Styles",
+                    "Home",
+                ],
+            )
         } else {
-            &[]
+            (Role::Label, &[])
         };
         let mut baseline: Option<f32> = None;
-        for (index, caption) in captions.iter().enumerate() {
-            if outline && width < 500.0 && index % 2 == 0 {
-                baseline = None;
-            }
-            let y = h
-                .get_by_role_and_label(Role::Label, caption)
-                .rect()
-                .center()
-                .y;
-            if let Some(baseline) = baseline {
+        for caption in captions {
+            let rect = h.get_by_role_and_label(role, caption).rect();
+            if outline {
                 assert!(
-                    (y - baseline).abs() < 1.0,
-                    "{name}: misaligned group footer {caption}"
+                    h.ctx.content_rect().contains_rect(rect),
+                    "{name}: {caption} {rect:?}"
                 );
+            }
+            let y = rect.center().y;
+            if let Some(baseline) = baseline {
+                assert!((y - baseline).abs() < 1.0, "{name}: misaligned {caption}");
             }
             baseline = Some(y);
         }

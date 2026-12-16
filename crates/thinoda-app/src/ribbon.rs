@@ -507,27 +507,14 @@ impl ThinodaApp {
         {
             self.toggle_ribbon_collapse();
         }
-        let height = if self.settings.ribbon_collapsed {
-            if self.settings.compact_ribbon {
-                46.0
-            } else {
-                56.0
-            }
-        } else {
-            crate::ui::outliner_ribbon_height(
-                (ui.available_width() - 16.0).max(0.0),
-                self.settings.compact_ribbon,
-                ui.spacing().item_spacing.y,
-            )
-            .min(ctx.content_rect().height().max(0.0) * 0.4)
-        };
+        let height = crate::ui::outliner_ribbon_height(
+            self.settings.compact_ribbon,
+            self.settings.ribbon_collapsed,
+        )
+        .min(ctx.content_rect().height().max(0.0) * 0.4);
         let panel = egui::Panel::top("thinoda_outline_ribbon")
             .exact_size(height)
-            .frame(
-                egui::Frame::new()
-                    .fill(Palette::of(&ctx).surface)
-                    .inner_margin(egui::Margin::symmetric(8, 6)),
-            )
+            .frame(egui::Frame::new().fill(Palette::of(&ctx).surface))
             .show(ui, |ui| {
                 ui.add_enabled_ui(!blocked, |ui| self.outliner(ui, true))
                     .inner

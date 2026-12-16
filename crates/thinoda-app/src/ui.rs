@@ -29,7 +29,10 @@ use crate::{
     quick_styles::{StyleColor, StyleTargets},
 };
 
+mod outliner;
 mod studio;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub(crate) use outliner::outliner_ribbon_height;
 pub(crate) use studio::StudioHome;
 
 type StyleChange = (&'static str, Box<dyn Fn(&mut TopicStyle)>);
@@ -1881,43 +1884,162 @@ fn document_tabs(
     (selected, new_tab, close_tab)
 }
 
-fn outliner_toolbar_layout(width: f32, compact: bool) -> (thinoda_ui::ribbon::Detail, usize) {
-    let detail = if width >= 1160.0 {
-        thinoda_ui::ribbon::Detail::Large
-    } else if width >= 880.0 {
-        thinoda_ui::ribbon::Detail::Labeled
-    } else {
-        thinoda_ui::ribbon::Detail::Icon
-    };
-    let columns = if width >= 500.0 {
-        4
-    } else if width >= 220.0 {
-        2
-    } else {
-        1
-    };
-    (if compact { detail.compact() } else { detail }, columns)
+pub(crate) const WORKSPACE_HEADING_HEIGHT: f32 = 40.0;
+
+/// Full-width caption for working views, not a second modal dialog.
+pub(crate) fn workspace_heading(
+    ui: &mut Ui,
+    icon: &str,
+    title: &str,
+    detail: &str,
+    toggle: Option<(&str, &str)>,
+) -> bool {
+    use thinoda_ui::tokens::{INK, MINT, PAPER};
+    let width = ui.available_width().max(0.0);
+    let height = WORKSPACE_HEADING_HEIGHT.min(ui.available_height().max(0.0));
+    let rect = egui::Rect::from_min_size(ui.cursor().min, vec2(width, height));
+    ui.painter().rect_filled(rect, 0, INK);
+    ui.allocate_ui_with_layout(rect.size(), Layout::left_to_right(Align::Center), |ui| {
+        ui.set_clip_rect(ui.clip_rect().intersect(rect));
+        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.add_space(if width < 340.0 { 6.0 } else { 14.0 });
+        let clicked = toggle.is_some_and(|(glyph, label)| {
+            ui.add(egui::Button::new(glyph).min_size(vec2(28.0, 28.0)))
+                .accessible_name(label)
+                .on_hover_text(label)
+                .clicked()
+                && widgets::touch_activation_allowed(ui.ctx())
+        });
+        if width >= 180.0 && thinoda_ui::fonts::ensure_icon_symbol(ui.ctx(), icon) {
+            let (icon_rect, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+            ui.painter().text(
+                icon_rect.center(),
+                egui::Align2::CENTER_CENTER,
+                icon,
+                egui::FontId::proportional(20.0),
+                MINT,
+            );
+        }
+        ui.add(egui::Label::new(RichText::new(title).size(17.0).strong().color(PAPER)).truncate());
+        if ui.available_width() > 70.0 && !detail.is_empty() {
+            ui.add_space(4.0);
+            let (divider, _) = ui.allocate_exact_size(vec2(1.0, 18.0), Sense::hover());
+            ui.painter().vline(
+                divider.left(),
+                divider.y_range(),
+                (1.0, PAPER.gamma_multiply(0.35)),
+            );
+            ui.add(egui::Label::new(RichText::new(detail).size(14.0).color(PAPER)).truncate())
+                .on_hover_text(detail);
+        }
+        clicked
+    })
+    .inner
 }
 
-fn outliner_group_height(detail: thinoda_ui::ribbon::Detail, columns: usize, spacing: f32) -> f32 {
-    match detail {
-        thinoda_ui::ribbon::Detail::Large => 96.0,
-        thinoda_ui::ribbon::Detail::Labeled => 176.0 + spacing * 3.0,
-        thinoda_ui::ribbon::Detail::Icon if columns == 4 => 44.0,
-        thinoda_ui::ribbon::Detail::Icon => 96.0,
-        thinoda_ui::ribbon::Detail::CompactLarge => 72.0,
-        thinoda_ui::ribbon::Detail::CompactLabeled => 136.0 + spacing * 3.0,
-        thinoda_ui::ribbon::Detail::CompactIcon if columns == 4 => 34.0,
-        thinoda_ui::ribbon::Detail::CompactIcon => 72.0,
+pub(crate) enum WorkspaceRow {
+    Heading,
+    Item,
+    Choice,
+}
+
+pub(crate) fn workspace_topic_title(topic: &thinoda_core::Topic) -> std::borrow::Cow<'_, str> {
+    let title = topic.display_title();
+    if title.trim().is_empty() {
+        t("Untitled").into()
+    } else {
+        title
     }
 }
 
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-pub(crate) fn outliner_ribbon_height(width: f32, compact: bool, spacing: f32) -> f32 {
-    let (detail, columns) = outliner_toolbar_layout(width, compact);
-    let rows = 4_usize.div_ceil(columns);
-    80.0 + rows as f32 * (outliner_group_height(detail, columns, spacing) + 16.0 + spacing)
-        + rows.saturating_sub(1) as f32 * 8.0
+/// One target for a full row label, with an optional date line in the chart.
+/// The accessible name and hover text retain the complete, untruncated title.
+pub(crate) fn workspace_label(
+    ui: &mut Ui,
+    size: egui::Vec2,
+    title: &str,
+    detail: Option<&str>,
+    selected: bool,
+    kind: WorkspaceRow,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, title)
+    });
+    if let Some(detail) = detail {
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_description(detail));
+    }
+    if ui.is_rect_visible(rect) {
+        let p = Palette::of_ui(ui);
+        let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
+        if selected || response.hovered() {
+            painter.rect_filled(
+                rect,
+                6,
+                if selected {
+                    p.accent_soft
+                } else {
+                    p.surface_alt
+                },
+            );
+        }
+        if response.has_focus() || selected {
+            let stroke = if response.has_focus() {
+                egui::Stroke::new(2.0, p.text)
+            } else {
+                egui::Stroke::new(1.0, p.selection_edge())
+            };
+            painter.rect_stroke(rect, 6, stroke, egui::StrokeKind::Inside);
+        }
+        let mut text_width = rect.width() - 16.0;
+        if matches!(kind, WorkspaceRow::Choice)
+            && thinoda_ui::fonts::ensure_icon_symbol(ui.ctx(), icons::CHEVRON_RIGHT)
+        {
+            text_width -= 20.0;
+            painter.text(
+                rect.right_center() - vec2(14.0, 0.0),
+                egui::Align2::CENTER_CENTER,
+                icons::CHEVRON_RIGHT,
+                egui::FontId::proportional(16.0),
+                p.text_muted,
+            );
+        }
+        let paint = |text: &str, y: f32, size: f32, color| {
+            let label = egui::WidgetText::from(RichText::new(text).size(size).color(color))
+                .into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Truncate),
+                    text_width.max(1.0),
+                    egui::TextStyle::Body,
+                );
+            painter.galley(
+                egui::pos2(rect.left() + 8.0, y - label.size().y * 0.5),
+                label,
+                color,
+            );
+        };
+        let y = rect.center().y;
+        paint(
+            title,
+            if detail.is_some() { y - 8.0 } else { y },
+            if matches!(kind, WorkspaceRow::Heading) {
+                18.0
+            } else {
+                14.0
+            },
+            p.text,
+        );
+        if let Some(detail) = detail {
+            paint(detail, y + 9.0, Tokens::FONT_SMALL, p.text_muted);
+        }
+    }
+    response.on_hover_ui(|ui| {
+        ui.label(title);
+        if let Some(detail) = detail {
+            ui.label(detail);
+        }
+    })
 }
 
 pub(crate) fn font_selector(
@@ -7413,34 +7535,53 @@ impl ThinodaApp {
     pub(crate) fn outliner(&mut self, ui: &mut Ui, ribbon_only: bool) -> bool {
         let ctx = ui.ctx().clone();
         let touch_actions_allowed = widgets::touch_activation_allowed(&ctx);
+        let shortcuts = self.active_canvas_bindings(ctx.os());
+        let (mut action, toggle_ribbon) = if ribbon_only || self.zen || !self.ribbon_active() {
+            self.outline_tools(ui, ribbon_only, &shortcuts)
+        } else {
+            (None, false)
+        };
+        if ribbon_only {
+            if let Some(a) = action {
+                self.canvas_action(&ctx, a);
+            }
+            return toggle_ribbon;
+        }
         let mut fim_record = None;
         let mut fim_node_request = None;
-        if !ribbon_only
-            && let Some((record, can_insert)) = self.doc().and_then(|doc| {
-                let source = doc.doc.sheet().fim.as_ref()?;
-                let record = source.record_for_topic(doc.view.primary()?)?;
-                Some((record, source.node_parent(record).is_some()))
-            })
-        {
-            ui.horizontal_wrapped(|ui| {
-                if ui.button(t("Edit FIM node")).clicked() && touch_actions_allowed {
-                    fim_node_request = Some((record, None));
-                }
-                if ui.button(t("Add FIM child")).clicked() && touch_actions_allowed {
-                    fim_node_request = Some((record, Some(crate::fim::FimInsertion::Child)));
-                }
-                if ui
-                    .add_enabled(can_insert, egui::Button::new(t("Insert FIM node after")))
-                    .clicked()
-                    && touch_actions_allowed
-                {
-                    fim_node_request = Some((record, Some(crate::fim::FimInsertion::After)));
-                }
-            });
+        if let Some((record, can_insert)) = self.doc().and_then(|doc| {
+            let source = doc.doc.sheet().fim.as_ref()?;
+            let record = source.record_for_topic(doc.view.primary()?)?;
+            Some((record, source.node_parent(record).is_some()))
+        }) {
+            scroll_row_offset(
+                ui,
+                "outline_fim_actions",
+                ui.available_width(),
+                32.0,
+                None,
+                |ui| {
+                    for (label, position, enabled) in [
+                        ("Edit FIM node", None, true),
+                        ("Add FIM child", Some(crate::fim::FimInsertion::Child), true),
+                        (
+                            "Insert FIM node after",
+                            Some(crate::fim::FimInsertion::After),
+                            can_insert,
+                        ),
+                    ] {
+                        let button = ui.add_enabled(enabled, egui::Button::new(t(label)));
+                        if button.gained_focus() {
+                            button.scroll_to_me(None);
+                        }
+                        if button.clicked() && touch_actions_allowed {
+                            fim_node_request = Some((record, position));
+                        }
+                    }
+                },
+            );
         }
-        let shortcuts = self.active_canvas_bindings(ctx.os());
         let p = Palette::of_ui(ui);
-        let show_toolbar = ribbon_only || self.zen || !self.ribbon_active();
         let Some(d) = self.docs.get_mut(self.active) else {
             return false;
         };
@@ -7450,223 +7591,6 @@ impl ThinodaApp {
             d.doc.workbook().active_sheet,
             d.doc.sheet().root,
         ));
-        let mut action: Option<Action> = None;
-        let mut toggle_ribbon = false;
-        if show_toolbar {
-            let selected_title = d
-                .view
-                .primary()
-                .and_then(|id| d.doc.sheet().topic(id))
-                .map(|topic| topic.title.clone());
-            let (detail, group_columns) =
-                outliner_toolbar_layout(ui.available_width(), self.settings.compact_ribbon);
-            let mut action_buttons = |ui: &mut Ui, buttons: &[(&'static str, Action)]| {
-                for (label, command) in buttons {
-                    let enabled = command.available(&d.doc, &d.view);
-                    let (response, activated) = ui
-                        .add_enabled_ui(enabled, |ui| {
-                            thinoda_ui::ribbon::command_button(
-                                ui,
-                                crate::command_icons::command_glyph(&Cmd::Canvas(command.clone())),
-                                t(label),
-                                detail,
-                                false,
-                                None,
-                            )
-                        })
-                        .inner;
-                    if response.gained_focus() {
-                        response.scroll_to_me(None);
-                    }
-                    if touch_actions_allowed && activated {
-                        response.request_focus();
-                        action = Some(command.clone());
-                    }
-                }
-            };
-            let header_height = if ribbon_only {
-                ui.available_height().max(0.0)
-            } else {
-                ui.available_height().max(0.0) * 0.4
-            };
-            egui::ScrollArea::vertical()
-                .id_salt(outline_id.with("actions"))
-                .min_scrolled_height(0.0)
-                .max_height(header_height)
-                .show(ui, |ui| {
-                    let summary = selected_title.as_ref().map_or_else(
-                        || t("Select a topic to edit").to_owned(),
-                        |title| format!("{}: {title}", t("Selected Topic")),
-                    );
-                    let heading = |ui: &mut Ui| {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(&summary).size(Tokens::FONT_HEADING).strong(),
-                            )
-                            .truncate(),
-                        )
-                        .on_hover_text(&summary);
-                    };
-                    if ribbon_only {
-                        let detail = if self.settings.compact_ribbon {
-                            thinoda_ui::ribbon::Detail::CompactIcon
-                        } else {
-                            thinoda_ui::ribbon::Detail::Icon
-                        };
-                        let label = if self.settings.ribbon_collapsed {
-                            t("Expand Ribbon")
-                        } else {
-                            t("Collapse Ribbon")
-                        };
-                        let height = if self.settings.compact_ribbon {
-                            34.0
-                        } else {
-                            44.0
-                        };
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(ui.available_width(), height),
-                            Layout::left_to_right(Align::Center),
-                            |ui| {
-                                let (_, activated) = thinoda_ui::ribbon::command_button(
-                                    ui,
-                                    icons::CHEVRON_DOWN,
-                                    label,
-                                    detail,
-                                    !self.settings.ribbon_collapsed,
-                                    None,
-                                );
-                                toggle_ribbon = touch_actions_allowed && activated;
-                                heading(ui);
-                            },
-                        );
-                    } else {
-                        heading(ui);
-                    }
-                    if ribbon_only && self.settings.ribbon_collapsed {
-                        return;
-                    }
-                    ui.add_space(Tokens::SPACE_S);
-                    egui::Frame::new()
-                        .fill(p.surface)
-                        .inner_margin(Margin::symmetric(6, 4))
-                        .show(ui, |ui| {
-                            egui::Grid::new(outline_id.with("ribbon_groups"))
-                                .num_columns(group_columns)
-                                .min_col_width(0.0)
-                                .spacing(egui::vec2(16.0, 8.0))
-                                .show(ui, |ui| {
-                                    for (index, (caption, buttons)) in [
-                                        (
-                                            "Insert",
-                                            &[
-                                                ("Add Sibling", Action::InsertSibling),
-                                                ("Add Child", Action::InsertChild),
-                                            ][..],
-                                        ),
-                                        ("Edit", &[("Edit Topic", Action::StartEdit)][..]),
-                                        (
-                                            "Arrange",
-                                            &[
-                                                ("Move Up", Action::MoveUp),
-                                                ("Move Down", Action::MoveDown),
-                                                ("Indent", Action::Indent),
-                                                ("Outdent", Action::Outdent),
-                                            ][..],
-                                        ),
-                                        (
-                                            "Delete",
-                                            &[
-                                                ("Delete Topic", Action::Delete),
-                                                ("Delete Topic Only", Action::DeleteKeepChildren),
-                                            ][..],
-                                        ),
-                                    ]
-                                    .into_iter()
-                                    .enumerate()
-                                    {
-                                        ui.vertical(|ui| {
-                                            let width = match detail {
-                                                thinoda_ui::ribbon::Detail::Large => {
-                                                    buttons.len() as f32 * 120.0 - 8.0
-                                                }
-                                                thinoda_ui::ribbon::Detail::Labeled => 204.0,
-                                                thinoda_ui::ribbon::Detail::Icon => {
-                                                    let count = if group_columns == 4 {
-                                                        buttons.len()
-                                                    } else {
-                                                        buttons.len().min(2)
-                                                    };
-                                                    count as f32 * 52.0 - 8.0
-                                                }
-                                                thinoda_ui::ribbon::Detail::CompactLarge => {
-                                                    buttons.len() as f32 * 108.0 - 4.0
-                                                }
-                                                thinoda_ui::ribbon::Detail::CompactLabeled => 184.0,
-                                                thinoda_ui::ribbon::Detail::CompactIcon => {
-                                                    let count = if group_columns == 4 {
-                                                        buttons.len()
-                                                    } else {
-                                                        buttons.len().min(2)
-                                                    };
-                                                    count as f32 * 38.0 - 4.0
-                                                }
-                                            };
-                                            let height = outliner_group_height(
-                                                detail,
-                                                group_columns,
-                                                ui.spacing().item_spacing.y,
-                                            );
-                                            let labeled = matches!(
-                                                detail,
-                                                thinoda_ui::ribbon::Detail::Labeled
-                                                    | thinoda_ui::ribbon::Detail::CompactLabeled
-                                            );
-                                            let icon = matches!(
-                                                detail,
-                                                thinoda_ui::ribbon::Detail::Icon
-                                                    | thinoda_ui::ribbon::Detail::CompactIcon
-                                            );
-                                            ui.set_width(width);
-                                            ui.allocate_ui(egui::vec2(width, height), |ui| {
-                                                ui.set_min_height(height);
-                                                if labeled {
-                                                    ui.vertical(|ui| action_buttons(ui, buttons));
-                                                } else if icon && group_columns < 4 {
-                                                    ui.vertical(|ui| {
-                                                        for chunk in buttons.chunks(2) {
-                                                            ui.horizontal(|ui| {
-                                                                action_buttons(ui, chunk)
-                                                            });
-                                                        }
-                                                    });
-                                                } else {
-                                                    ui.horizontal(|ui| action_buttons(ui, buttons));
-                                                }
-                                            });
-                                            ui.add_sized(
-                                                [width, 16.0],
-                                                egui::Label::new(
-                                                    egui::RichText::new(t(caption))
-                                                        .size(10.0)
-                                                        .color(p.text_muted),
-                                                )
-                                                .truncate(),
-                                            );
-                                        });
-                                        if (index + 1) % group_columns == 0 {
-                                            ui.end_row();
-                                        }
-                                    }
-                                })
-                        });
-                });
-        }
-        if ribbon_only {
-            if let Some(a) = action {
-                self.canvas_action(&ctx, a);
-            }
-            return toggle_ribbon;
-        }
         let focused = ctx.memory(|memory| memory.focused());
         let mut topic_focus = false;
         let frame = ctx.cumulative_frame_nr();
@@ -7687,49 +7611,58 @@ impl ThinodaApp {
             data.insert_temp(outline_id.with("primary"), primary);
             previous.is_some_and(|previous| previous != primary)
         });
+        let mut finish_edit = false;
+        let mut start_edit = None;
+        let mut todo_change = None;
+        let mut topic_command = None;
+        let sheet = d.doc.sheet();
+        let rows = outliner::rows(sheet);
         let margin = Margin::symmetric(
-            (ui.available_width().max(0.0) * 0.08).min(48.0) as i8,
-            (ui.available_height().max(0.0) * 0.1).min(24.0) as i8,
+            (ui.available_width().max(0.0) * 0.025).min(32.0) as i8,
+            (ui.available_height().max(0.0) * 0.04).min(18.0) as i8,
         );
         egui::Frame::new()
-            .fill(p.bg)
+            .fill(p.surface)
             .inner_margin(margin)
             .show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
-                let edit_width = ui.available_width().clamp(120.0, 320.0);
+                let width = (ui.available_width() - 8.0).max(1.0);
                 egui::ScrollArea::both()
                     .id_salt(outline_id)
                     .min_scrolled_width(0.0)
                     .min_scrolled_height(0.0)
                     .auto_shrink(false)
                     .show(ui, |ui| {
-                        ui.set_max_width(820.0);
-                        let sheet = d.doc.sheet().clone();
+                        ui.set_max_width(width);
+                        if rows.is_empty() {
+                            ui.vertical_centered(|ui| {
+                                ui.heading(t("No topics on this sheet"));
+                                if widgets::primary_button(ui, t("Floating Topic")).clicked()
+                                    && touch_actions_allowed
+                                {
+                                    action = Some(Action::InsertFloating(thinoda_core::Vec2::ZERO));
+                                }
+                            });
+                        }
                         let todo_progress = sheet.todo_progress();
                         let numbers = sheet.numbering_labels();
-                        let mut rows: Vec<(TopicId, usize)> = Vec::new();
-                        fn walk(
-                            s: &thinoda_core::Sheet,
-                            id: TopicId,
-                            depth: usize,
-                            out: &mut Vec<(TopicId, usize)>,
-                        ) {
-                            out.push((id, depth));
-                            if s.topic(id).is_some_and(|t| t.collapsed) {
-                                return;
-                            }
-                            for c in s.children(id) {
-                                walk(s, *c, depth + 1, out);
-                            }
-                        }
-                        for top in sheet.content_top_level_ids() {
-                            walk(&sheet, top, 0, &mut rows);
-                        }
-                        for (id, depth) in rows {
+                        let mut following = Vec::new();
+                        let compact_task = width < 460.0
+                            || !thinoda_ui::fonts::ensure_icon_symbol(
+                                ui.ctx(),
+                                icons::TASK_PLANNING,
+                            );
+                        let task_width = if compact_task { 50.0 } else { 70.0 };
+                        ui.spacing_mut().item_spacing = vec2(6.0, 2.0);
+                        for &(id, depth) in &rows {
                             let Some(topic) = sheet.topic(id) else {
                                 continue;
                             };
-                            ui.horizontal(|ui| {
+                            let display = workspace_topic_title(topic);
+                            let title = display.as_ref();
+                            let row_height = if depth == 0 { 40.0 } else { 34.0 };
+                            ui.spacing_mut().interact_size.y = row_height;
+                            let row = ui.horizontal(|ui| {
                                 if d.view
                                     .filter
                                     .as_ref()
@@ -7737,26 +7670,15 @@ impl ThinodaApp {
                                 {
                                     ui.multiply_opacity(0.3);
                                 }
-                                ui.add_space(depth as f32 * 22.0);
+                                let right = ui.cursor().left() + width;
+                                ui.add_space(depth as f32 * outliner::INDENT);
                                 let has_kids = !sheet.children(id).is_empty();
-                                let chevron = if topic.collapsed {
-                                    icons::CHEVRON_RIGHT
-                                } else {
-                                    icons::CHEVRON_DOWN
-                                };
                                 if has_kids {
-                                    let response =
-                                        ui.push_id(("outline_disclosure", id), |ui| {
-                                            ui.add(
-                                                egui::Button::new(chevron)
-                                                    .frame(false)
-                                                    .min_size(vec2(16.0, 16.0)),
-                                            )
+                                    let response = ui
+                                        .push_id(("outline_disclosure", id), |ui| {
+                                            outliner::disclosure(ui, topic.collapsed, title)
                                         })
-                                        .inner
-                                        .accessible_name(
-                                            format!("{}: {}", t("Collapse / Expand"), topic.title),
-                                        );
+                                        .inner;
                                     topic_focus |= focused == Some(response.id);
                                     if response.gained_focus() {
                                         response.scroll_to_me(None);
@@ -7767,10 +7689,18 @@ impl ThinodaApp {
                                         action = Some(Action::ToggleCollapse);
                                     }
                                 } else {
-                                    ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                                    let (dot, _) = ui.allocate_exact_size(
+                                        vec2(Tokens::ICON_BUTTON, row_height),
+                                        Sense::hover(),
+                                    );
+                                    ui.painter().circle_filled(
+                                        dot.center(),
+                                        if depth == 0 { 4.0 } else { 2.5 },
+                                        p.text_muted,
+                                    );
                                 }
                                 if let Some(number) = numbers.get(&id) {
-                                    ui.label(number);
+                                    ui.label(RichText::new(number).color(p.text_muted));
                                 }
                                 if let Some(metadata) =
                                     sheet.fim.as_ref().and_then(|fim| fim.topic_metadata(id))
@@ -7801,10 +7731,32 @@ impl ThinodaApp {
                                 }
                                 if let Some(todo) = topic.todo {
                                     let progress = todo_progress.get(&id);
-                                    let done = progress.map_or(todo, |p| p.complete());
-                                    ui.label(if done { "☑" } else { "☐" });
+                                    let mut done = progress.map_or(todo, |p| p.complete());
+                                    let label = format!("{}: {title}", t("To-Do"));
+                                    let checkbox = ui
+                                        .push_id(("outline_todo", id), |ui| {
+                                            ui.add(
+                                                egui::Checkbox::without_text(&mut done)
+                                                    .indeterminate(progress.is_some_and(|item| {
+                                                        item.completed > 0 && !item.complete()
+                                                    })),
+                                            )
+                                            .accessible_name(&label)
+                                            .on_hover_text(&label)
+                                        })
+                                        .inner;
+                                    if checkbox.gained_focus() {
+                                        checkbox.scroll_to_me(None);
+                                    }
+                                    if checkbox.changed() && touch_actions_allowed {
+                                        todo_change = Some((id, done));
+                                    }
                                     if let Some(p) = progress.filter(|p| p.nested) {
-                                        ui.label(format!("{}/{}", p.completed, p.total));
+                                        ui.label(
+                                            RichText::new(format!("{}/{}", p.completed, p.total))
+                                                .color(Palette::of_ui(ui).text_muted)
+                                                .small(),
+                                        );
                                     }
                                 }
                                 for (index, m) in topic.markers.iter().enumerate() {
@@ -7814,10 +7766,34 @@ impl ThinodaApp {
                                     }
                                     ui.label(text);
                                 }
+                                let task = sheet.scheduling.tasks.get(&id);
+                                let gap = ui.spacing().item_spacing.x;
+                                let tail = if topic.notes.is_some() {
+                                    Tokens::ICON_BUTTON + gap
+                                } else {
+                                    0.0
+                                } + if topic.image.is_some() {
+                                    48.0 + gap
+                                } else {
+                                    0.0
+                                } + if task.is_some() {
+                                    task_width + gap
+                                } else {
+                                    0.0
+                                };
+                                // Let ordinary rows fit beside their actions. Keep a readable
+                                // minimum for deep branches, which scroll horizontally.
+                                let min_title = if tail > 0.0 {
+                                    (width * 0.3).min(120.0)
+                                } else {
+                                    (width * 0.55).min(180.0)
+                                };
+                                let title_width =
+                                    (right - ui.cursor().left() - tail).max(min_title);
                                 if ui.is_enabled() && d.view.editing_topic() == Some(id) {
                                     let mut text =
                                         d.view.editing_text().unwrap_or_default().to_string();
-                                    let te_id = egui::Id::unique(("outliner_edit", id));
+                                    let te_id = outline_id.with(("outliner_edit", id));
                                     d.view.protect_title_ime(ui.ctx(), te_id);
                                     let r = ui
                                         .add(
@@ -7825,7 +7801,11 @@ impl ThinodaApp {
                                                 .id(te_id)
                                                 .lock_focus(true)
                                                 .hint_text(t("Topic title"))
-                                                .desired_width(edit_width),
+                                                .desired_width(
+                                                    (title_width
+                                                        - ui.spacing().button_padding.x * 2.0)
+                                                        .max(1.0),
+                                                ),
                                         )
                                         .accessible_name(t("Topic title"));
                                     if !r.has_focus() && !r.lost_focus() {
@@ -7843,7 +7823,7 @@ impl ThinodaApp {
                                         )
                                     });
                                     if enter || tab || esc || r.lost_focus() {
-                                        d.view.commit_edit(&mut d.doc);
+                                        finish_edit = true;
                                         if esc {
                                             ui.data_mut(|data| {
                                                 data.insert_temp(
@@ -7860,22 +7840,21 @@ impl ThinodaApp {
                                     }
                                 } else {
                                     let selected = d.view.selection.contains(&id);
-                                    // Markup titles show (and expose to AccessKit)
-                                    // their visible projection, not the source.
-                                    let display = topic.display_title();
-                                    let title = if display.is_empty() {
-                                        " "
-                                    } else {
-                                        display.as_ref()
-                                    };
-                                    let text = if depth == 0 {
-                                        RichText::new(title).size(18.0).strong()
-                                    } else {
-                                        RichText::new(title)
-                                    };
                                     let r = ui
                                         .push_id(("outline_title", id), |ui| {
-                                            ui.selectable_label(selected, text)
+                                            let kind = if depth == 0 {
+                                                WorkspaceRow::Heading
+                                            } else {
+                                                WorkspaceRow::Item
+                                            };
+                                            workspace_label(
+                                                ui,
+                                                vec2(title_width, row_height),
+                                                title,
+                                                None,
+                                                selected,
+                                                kind,
+                                            )
                                         })
                                         .inner;
                                     if let Some(record) =
@@ -7920,11 +7899,50 @@ impl ThinodaApp {
                                     }
                                     if touch_actions_allowed && r.double_clicked() {
                                         d.view.select_only(id);
-                                        d.view.begin_edit(&sheet, id, false);
+                                        if sheet.fim.is_some() {
+                                            action = Some(Action::StartEdit);
+                                        } else {
+                                            start_edit = Some(id);
+                                        }
+                                    }
+                                }
+                                if let Some(task) = task {
+                                    let percent = format!("{}%", task.progress_percent);
+                                    let label =
+                                        format!("{}: {title}, {percent}", t("Task Planning"));
+                                    let caption = if compact_task {
+                                        percent
+                                    } else {
+                                        format!("{} {percent}", icons::TASK_PLANNING)
+                                    };
+                                    let task_button = ui
+                                        .add_sized(
+                                            [task_width, row_height],
+                                            egui::Button::new(caption).frame_when_inactive(false),
+                                        )
+                                        .accessible_name(&label)
+                                        .on_hover_text(label);
+                                    if task_button.gained_focus() {
+                                        task_button.scroll_to_me(None);
+                                    }
+                                    if task_button.clicked() && touch_actions_allowed {
+                                        topic_command = Some((id, Cmd::TaskPlanning));
                                     }
                                 }
                                 if topic.notes.is_some() {
-                                    ui.label(RichText::new(icons::NOTE).weak());
+                                    let notes = widgets::icon_button(
+                                        ui,
+                                        icons::NOTE,
+                                        &format!("{}: {title}", t("Edit notes")),
+                                        false,
+                                    );
+                                    if notes.gained_focus() {
+                                        notes.scroll_to_me(None);
+                                    }
+                                    if notes.clicked() && touch_actions_allowed {
+                                        topic_command =
+                                            Some((id, Cmd::EditField(FocusField::Notes)));
+                                    }
                                 }
                                 if let Some(texture) = topic
                                     .image
@@ -7933,7 +7951,7 @@ impl ThinodaApp {
                                     .and_then(|reference| {
                                         thinoda_canvas::resource_preview_texture(
                                             ui.ctx(),
-                                            &sheet,
+                                            sheet,
                                             reference,
                                         )
                                     })
@@ -7969,6 +7987,18 @@ impl ThinodaApp {
                                     );
                                 }
                             });
+                            following.truncate(depth);
+                            following.push(
+                                topic.parent.is_some_and(|parent| {
+                                    sheet.children(parent).last() != Some(&id)
+                                }),
+                            );
+                            outliner::guides(
+                                ui,
+                                row.response.rect,
+                                &following,
+                                p.control_border.gamma_multiply(0.55),
+                            );
                         }
                         if let Some(source) = &sheet.fim {
                             let associated: Vec<_> = source
@@ -7996,7 +8026,7 @@ impl ThinodaApp {
                                         );
                                         let response =
                                             ui.add(egui::Button::new(&record.name).wrap());
-                                        if response.clicked() {
+                                        if response.clicked() && touch_actions_allowed {
                                             fim_record = Some(record.record);
                                         }
                                         response.context_menu(|ui| {
@@ -8013,6 +8043,36 @@ impl ThinodaApp {
                         }
                     });
             });
+        // Defer commits until the row projection has released its sheet borrow.
+        if (finish_edit || start_edit.is_some())
+            && let Err(error) = d.view.try_commit_edit(&mut d.doc)
+        {
+            self.toasts.error(error.to_string());
+            return false;
+        }
+        if let Some(id) = start_edit {
+            d.view.begin_edit(d.doc.sheet(), id, false);
+        }
+        if let Some((id, done)) = todo_change {
+            self.set_subtree_todos(&ctx, id, done);
+            return false;
+        }
+        if let Some((id, command)) = topic_command {
+            if let Err(error) = d
+                .flush_inspector_edit(&ctx)
+                .and_then(|()| d.commit_canvas_drafts())
+            {
+                self.toasts.error(error);
+            } else {
+                d.view.select_only(id);
+                if let Cmd::EditField(field) = command {
+                    self.show_inspector_field(&ctx, field);
+                } else {
+                    self.exec(&ctx, command);
+                }
+            }
+            return false;
+        }
         // Keyboard in outliner when not editing.
         if ui.is_enabled()
             && !self.search.open
@@ -8041,20 +8101,17 @@ impl ThinodaApp {
                 && action.is_none()
                 && let Some(direction) = navigation
                 && let Some(cur) = d.view.primary()
+                && let Some(i) = rows.iter().position(|(id, _)| *id == cur)
             {
-                let sheet = d.doc.sheet();
-                let order = sheet.visible_topic_ids();
-                if let Some(i) = order.iter().position(|x| *x == cur) {
-                    let j = if direction == thinoda_core::navigation::Direction::Up {
-                        i.saturating_sub(1)
-                    } else {
-                        (i + 1).min(order.len() - 1)
-                    };
-                    d.view.select_only(order[j]);
-                    ui.data_mut(|data| {
-                        data.insert_temp(outline_id.with("focus_topic"), Some(order[j]));
-                    });
-                }
+                let j = if direction == thinoda_core::navigation::Direction::Up {
+                    i.saturating_sub(1)
+                } else {
+                    (i + 1).min(rows.len() - 1)
+                };
+                d.view.select_only(rows[j].0);
+                ui.data_mut(|data| {
+                    data.insert_temp(outline_id.with("focus_topic"), Some(rows[j].0));
+                });
             }
             if topic_focus && action.is_none() {
                 action = ctx.input(|input| {
@@ -8350,73 +8407,92 @@ impl ThinodaApp {
                         cmd = Some(Cmd::ToggleOutliner);
                     }
                     widgets::vdivider(ui);
-                    let minus = ui
-                        .small_button(icons::ZOOM_OUT)
-                        .on_hover_text(t("Zoom Out"))
-                        .accessible_name(t("Zoom Out"));
-                    if minus.gained_focus() {
-                        minus.scroll_to_me(None);
-                    }
-                    if minus.clicked() && touch_allowed {
-                        cmd = Some(Cmd::Canvas(Action::ZoomOut));
-                    }
-                    let current = d.view.zoom_percent();
-                    let zoom = status_menu_button(ui, format!("{current}%"), |ui| {
-                        let mut presets = vec![500, 400, 300, 200, 150, 120, 100, 80, 50, 20, 10];
-                        if !presets.contains(&current) {
-                            presets.push(current);
-                            presets.sort_unstable_by(|a, b| b.cmp(a));
+                    if self.mode == CenterMode::Outliner {
+                        for (icon, label, action) in [
+                            (icons::EXPAND_ALL, "Expand All", Action::ExpandAll),
+                            (icons::COLLAPSE_ALL, "Collapse All", Action::CollapseAll),
+                        ] {
+                            let button = ui
+                                .small_button(icon)
+                                .on_hover_text(t(label))
+                                .accessible_name(t(label));
+                            if button.gained_focus() {
+                                button.scroll_to_me(None);
+                            }
+                            if button.clicked() && touch_allowed {
+                                cmd = Some(Cmd::Canvas(action));
+                            }
                         }
-                        for row in presets.chunks(3) {
-                            ui.horizontal(|ui| {
-                                for &percent in row {
-                                    if ui
-                                        .add_sized(
-                                            vec2(56.0, 30.0),
-                                            egui::Button::selectable(
-                                                current == percent,
-                                                format!("{percent}%"),
-                                            ),
-                                        )
-                                        .clicked()
-                                        && touch_allowed
-                                    {
-                                        d.view.set_zoom(percent as f32 / 100.0);
-                                        ui.close();
+                    } else {
+                        let minus = ui
+                            .small_button(icons::ZOOM_OUT)
+                            .on_hover_text(t("Zoom Out"))
+                            .accessible_name(t("Zoom Out"));
+                        if minus.gained_focus() {
+                            minus.scroll_to_me(None);
+                        }
+                        if minus.clicked() && touch_allowed {
+                            cmd = Some(Cmd::Canvas(Action::ZoomOut));
+                        }
+                        let current = d.view.zoom_percent();
+                        let zoom = status_menu_button(ui, format!("{current}%"), |ui| {
+                            let mut presets =
+                                vec![500, 400, 300, 200, 150, 120, 100, 80, 50, 20, 10];
+                            if !presets.contains(&current) {
+                                presets.push(current);
+                                presets.sort_unstable_by(|a, b| b.cmp(a));
+                            }
+                            for row in presets.chunks(3) {
+                                ui.horizontal(|ui| {
+                                    for &percent in row {
+                                        if ui
+                                            .add_sized(
+                                                vec2(56.0, 30.0),
+                                                egui::Button::selectable(
+                                                    current == percent,
+                                                    format!("{percent}%"),
+                                                ),
+                                            )
+                                            .clicked()
+                                            && touch_allowed
+                                        {
+                                            d.view.set_zoom(percent as f32 / 100.0);
+                                            ui.close();
+                                        }
                                     }
-                                }
-                            });
+                                });
+                            }
+                            ui.separator();
+                            if ui.button(t("Fit Map")).clicked() && touch_allowed {
+                                cmd = Some(Cmd::Canvas(Action::Fit));
+                                ui.close();
+                            }
+                        })
+                        .response
+                        .accessible_name(t("Zoom"));
+                        if zoom.gained_focus() {
+                            zoom.scroll_to_me(None);
                         }
-                        ui.separator();
-                        if ui.button(t("Fit Map")).clicked() && touch_allowed {
+                        let plus = ui
+                            .small_button(icons::ZOOM_IN)
+                            .on_hover_text(t("Zoom In"))
+                            .accessible_name(t("Zoom In"));
+                        if plus.gained_focus() {
+                            plus.scroll_to_me(None);
+                        }
+                        if plus.clicked() && touch_allowed {
+                            cmd = Some(Cmd::Canvas(Action::ZoomIn));
+                        }
+                        let fit = ui
+                            .small_button(icons::FIT)
+                            .on_hover_text(t("Fit Map"))
+                            .accessible_name(t("Fit Map"));
+                        if fit.gained_focus() {
+                            fit.scroll_to_me(None);
+                        }
+                        if fit.clicked() && touch_allowed {
                             cmd = Some(Cmd::Canvas(Action::Fit));
-                            ui.close();
                         }
-                    })
-                    .response
-                    .accessible_name(t("Zoom"));
-                    if zoom.gained_focus() {
-                        zoom.scroll_to_me(None);
-                    }
-                    let plus = ui
-                        .small_button(icons::ZOOM_IN)
-                        .on_hover_text(t("Zoom In"))
-                        .accessible_name(t("Zoom In"));
-                    if plus.gained_focus() {
-                        plus.scroll_to_me(None);
-                    }
-                    if plus.clicked() && touch_allowed {
-                        cmd = Some(Cmd::Canvas(Action::ZoomIn));
-                    }
-                    let fit = ui
-                        .small_button(icons::FIT)
-                        .on_hover_text(t("Fit Map"))
-                        .accessible_name(t("Fit Map"));
-                    if fit.gained_focus() {
-                        fit.scroll_to_me(None);
-                    }
-                    if fit.clicked() && touch_allowed {
-                        cmd = Some(Cmd::Canvas(Action::Fit));
                     }
                     widgets::vdivider(ui);
                     let sheet = d.doc.sheet();
@@ -9512,20 +9588,25 @@ impl ThinodaApp {
                     change = Some(false);
                 }
             });
-            if let Some(done) = change
-                && let Some(doc) = self.doc_mut()
-            {
-                let result = doc.flush_inspector_edit(ui.ctx()).and_then(|()| {
-                    doc.view.commit_edit(&mut doc.doc);
-                    doc.doc
-                        .edit_sheet("To-Do", |sheet| sheet.set_todo_subtree(id, done))
-                        .map_err(|error| error.to_string())
-                });
-                if let Err(error) = result {
-                    log::warn!("To-Do subtree edit: {error}");
-                    self.toasts.error(error);
-                }
+            if let Some(done) = change {
+                self.set_subtree_todos(ui.ctx(), id, done);
             }
+        }
+    }
+
+    fn set_subtree_todos(&mut self, ctx: &Context, id: TopicId, done: bool) {
+        let Some(doc) = self.doc_mut() else { return };
+        let result = doc
+            .flush_inspector_edit(ctx)
+            .and_then(|()| doc.commit_canvas_drafts())
+            .and_then(|()| {
+                doc.doc
+                    .edit_sheet("To-Do", |sheet| sheet.set_todo_subtree(id, done))
+                    .map_err(|error| error.to_string())
+            });
+        if let Err(error) = result {
+            log::warn!("To-Do subtree edit: {error}");
+            self.toasts.error(error);
         }
     }
 

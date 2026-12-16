@@ -491,11 +491,15 @@ those system-owned controls. WinGet publishing remains paused.
   editable XMind theme registry or verified native visual parity.
 - Indent/Outdent in **Edit > Arrange**, the topic's **Structure** menu and the command palette moves one topic
   under its previous sibling or after its parent while retaining its annotations.
-  The Outliner also exposes sibling/child insertion, topic editing, move/reparent,
-  and both subtree or topic-only deletion controls; these use the same undoable
-  canvas actions as the map view. In classic mode on Windows and macOS its contextual ribbon
-  replaces the main ribbon, with a larger selected-topic heading and the shared
-  Ctrl+F1 collapse preference; the full menu and Quick Access remain available.
+- **View > Outliner** shows the topic hierarchy with branch guides and one row
+  of commands for adding, editing, moving, indenting and deleting topics.
+  **Tab** adds a child and **Enter** adds a sibling. On a board without topics,
+  choose **Floating Topic** to start. Check a To-Do to complete its subtree,
+  click a task percentage for **Task Planning**, or open a note without leaving
+  the outline. To-Dos and scheduled progress are independent.
+  The status bar offers **Expand All** and **Collapse All** instead of map zoom.
+  In classic mode on Windows and macOS the Outliner replaces the main ribbon
+  and shares its Ctrl+F1 collapse preference. Main Menu and Quick Access remain available.
   Alt+1 through Alt+8 opens the matching command category without leaving Outliner.
   Studio, web and Zen views keep the inline outline controls. Format and
   Symbols are available from **View > Panels**; the Notes/Hyperlink shortcuts open
@@ -517,6 +521,12 @@ those system-owned controls. WinGet publishing remains paused.
   windows. Unapplied cells are discarded after selection/document/sheet/revision
   changes and are not saved. Map image/PDF/print still render the **map**, not a
   table; use Gantt export for scheduled-task output. See [the table guide](docs/TREE-TABLE.md).
+- **View > Gantt Chart** opens a separate desktop window or an in-app web
+  window for the same sheet. Choose a topic to plan the first task, or use
+  **Add task** for another. Select a task name to edit its dates and dependencies.
+  Names, dates and progress stay visible as you scroll the timeline. Shading
+  follows the sheet's **Work Calendar**. Drag a bar to move it or its right
+  edge to change its duration. See [task planning and Gantt](docs/WEB.md#task-planning-and-gantt).
 - Notes include bold/italic selection tools, bulleted/numbered lists and an opt-in
   offline Markdown preview. Formatting is stored as source text, preserving existing
   notes and their save/recovery/undo behavior; other views and exports may show the
@@ -808,8 +818,9 @@ those system-owned controls. WinGet publishing remains paused.
   Outline without selecting or editing rows. Multitouch/canceled releases cannot
   activate its disclosure buttons, topic rows or editing toolbar, including when
   the synthesized pointer release arrives after the last touch contact.
-  In short windows, Outline actions scroll separately from topics and the selected
-  summary is shortened visually with full text on hover, keeping the list reachable.
+  On narrow screens, the Outliner drops command captions before scrolling
+  the strip separately from topics. Short inline views drop the selection
+  summary to leave space for editing.
 - Import: XMind, FreeMind/Freeplane, OPML, Markdown, text, TextBundle, Word
   (`.docx`), MindManager `.mmap`, standalone `.xmmap`, PowerPoint `.pptx`,
   draw.io and FIM XDF2/XDF3 XML. [PowerPoint import](docs/PRESENTATIONS.md#opening-powerpoint)

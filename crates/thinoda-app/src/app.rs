@@ -1715,12 +1715,7 @@ impl ThinodaApp {
                 let d = self.doc_mut().unwrap();
                 d.view.commit_edit(&mut d.doc);
                 self.mode = CenterMode::Map;
-                self.zen = false;
-                self.set_inspector_visible(ctx, true);
-                self.sidebar_family = SidebarFamily::Format;
-                self.format_tab = FormatTab::Data;
-                self.focus_field = Some(f);
-                self.save_settings();
+                self.show_inspector_field(ctx, f);
             }
             Cmd::TopicStyle => {
                 if self.doc().is_some_and(|d| !d.view.selection.is_empty()) {
@@ -1736,6 +1731,15 @@ impl ThinodaApp {
                 self.save_settings();
             }
         }
+    }
+
+    pub(crate) fn show_inspector_field(&mut self, ctx: &Context, field: FocusField) {
+        self.zen = false;
+        self.set_inspector_visible(ctx, true);
+        self.sidebar_family = SidebarFamily::Format;
+        self.format_tab = FormatTab::Data;
+        self.focus_field = Some(field);
+        self.save_settings();
     }
 
     fn block_fim_canvas_during_gesture(&mut self, ctx: &Context, action: &Action) -> bool {

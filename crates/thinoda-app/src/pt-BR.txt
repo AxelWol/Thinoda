@@ -482,6 +482,7 @@ YYYY-MM-DD|AAAA-MM-DD
 Set a start date before a due date.|Defina uma data de início antes do prazo.
 The document changed. Try again.|O documento mudou. Tente novamente.
 Timeline zoom|Zoom da linha do tempo
+Fit timeline|Ajustar linha do tempo
 Export worker stopped unexpectedly|O processo de exportação parou inesperadamente
 Fit the complete Gantt chart on one page.|Ajustar o gráfico de Gantt completo a uma página.
 Unscheduled|Sem programação
@@ -491,8 +492,9 @@ Dates use YYYY-MM-DD. Duration counts inclusive working days.|As datas usam AAAA
 Removing a task also removes its dependencies. To-Do stays unchanged.|Remover o planejamento também remove suas dependências. A tarefa simples não muda.
 This calendar belongs to the current sheet and is saved with the map.|Este calendário pertence à planilha atual e é salvo com o mapa.
 Timeline too wide. Reduce zoom or narrow the schedule.|Linha do tempo muito larga. Reduza o zoom ou o período.
-No scheduled tasks yet. Select a topic in the map and choose Insert > Task Planning.|Ainda não há tarefas programadas. Selecione um tópico no mapa e escolha Inserir > Planejamento de tarefas.
-Select a task to edit dates, progress and dependencies. Changes update the map and Undo history.|Selecione uma tarefa para editar datas, progresso e dependências. As alterações atualizam o mapa e o histórico de desfazer.
+No topics on this sheet|Esta planilha não tem tópicos
+Add a topic on the map before planning a task.|Adicione um tópico ao mapa antes de planejar uma tarefa.
+Plan your first task|Planeje sua primeira tarefa
 Close Window|Fechar janela
 Move to New Window|Mover para uma nova janela
 Services|Serviços
