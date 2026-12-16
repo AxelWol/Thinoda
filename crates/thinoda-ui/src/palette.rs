@@ -114,17 +114,21 @@ impl CommandPalette {
         commands: &[Command],
         placeholder: &str,
     ) -> Option<String> {
+        self.show_localized(ctx, commands, placeholder, "No results")
+    }
+
+    pub fn show_localized(
+        &mut self,
+        ctx: &Context,
+        commands: &[Command],
+        placeholder: &str,
+        empty: &str,
+    ) -> Option<String> {
         if !self.open {
             return None;
         }
         let touch_allowed = crate::widgets::touch_activation_allowed(ctx);
         let p = Palette::of(ctx);
-        let matches: Vec<Command> = self
-            .filter(commands)
-            .into_iter()
-            .take(12)
-            .cloned()
-            .collect();
         let (up, down, enter) = ctx.input(|i| {
             (
                 i.key_pressed(Key::ArrowUp),
@@ -132,12 +136,6 @@ impl CommandPalette {
                 i.key_pressed(Key::Enter),
             )
         });
-        if down {
-            self.selected = (self.selected + 1).min(matches.len().saturating_sub(1));
-        }
-        if up {
-            self.selected = self.selected.saturating_sub(1);
-        }
         let mut chosen = None;
         let frame = egui::Frame::popup(&ctx.global_style());
         let resp = Modal::new(Id::unique("thinoda_command_palette"))
@@ -149,22 +147,42 @@ impl CommandPalette {
                 .max(egui::Vec2::ZERO);
                 ui.set_width(available.x.min(520.0));
                 ui.set_max_height(available.y);
-                let edit = ui.add(
-                    egui::TextEdit::singleline(&mut self.query)
-                        .id(Id::unique("thinoda_command_palette_input"))
-                        .hint_text(placeholder)
-                        .desired_width(f32::INFINITY)
-                        .font(egui::FontId::proportional(Tokens::FONT_HEADING)),
-                );
+                let edit = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut self.query)
+                            .id(Id::unique("thinoda_command_palette_input"))
+                            .hint_text(placeholder)
+                            .desired_width(f32::INFINITY)
+                            .font(egui::FontId::proportional(Tokens::FONT_HEADING)),
+                    )
+                    .accessible_name(placeholder);
                 edit.request_focus();
+                let matches = self.filter(commands);
                 if edit.changed() {
                     self.selected = 0;
+                } else if down {
+                    self.selected += 1;
+                } else if up {
+                    self.selected = self.selected.saturating_sub(1);
                 }
-                ui.add_space(6.0);
+                self.selected = self.selected.min(matches.len().saturating_sub(1));
+                if let Some(active) = matches.get(self.selected)
+                    && ui.available_height() > 80.0
+                {
+                    ui.horizontal(|ui| {
+                        if let Some(category) = &active.category {
+                            ui.strong(category);
+                        }
+                        crate::widgets::caption(
+                            ui,
+                            format!("{} / {}", self.selected + 1, matches.len()),
+                        );
+                    });
+                }
                 let mut scroll = egui::ScrollArea::vertical()
                     .id_salt("palette_results")
                     .min_scrolled_height(0.0)
-                    .max_height(ui.available_height());
+                    .max_height(ui.available_height().clamp(0.0, 420.0));
                 if edit.changed() {
                     scroll = scroll.vertical_scroll_offset(0.0);
                 }
@@ -181,7 +199,7 @@ impl CommandPalette {
                                     RichText::new(c.shortcut.clone().unwrap_or_default())
                                         .color(p.text_muted),
                                 )
-                                .min_size(egui::vec2(ui.available_width(), 26.0)),
+                                .min_size(egui::vec2(ui.available_width(), 32.0)),
                             )
                             .on_hover_text(c.category.clone().unwrap_or_default());
                         if sel && (up || down || edit.changed()) {
@@ -192,7 +210,7 @@ impl CommandPalette {
                         }
                     }
                     if matches.is_empty() {
-                        crate::widgets::caption(ui, "—");
+                        ui.label(empty);
                     }
                 });
             });
@@ -232,6 +250,34 @@ mod tests {
         assert_eq!(p.filter(&cmds)[0].id, "export.png");
         p.set_query("");
         assert_eq!(p.filter(&cmds).len(), 3);
+    }
+
+    #[test]
+    fn a_broad_query_can_activate_a_result_beyond_the_first_twelve() {
+        use egui_kittest::Harness;
+        let commands: Vec<_> = (0..16)
+            .map(|i| Command::new(i.to_string(), format!("Option {i}")))
+            .collect();
+        let mut palette = CommandPalette::default();
+        palette.toggle();
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(360.0, 400.0))
+            .build_ui_state(
+                |ui, state: &mut (CommandPalette, Option<String>)| {
+                    if let Some(id) = state.0.show(ui.ctx(), &commands, "Search") {
+                        state.1 = Some(id);
+                    }
+                },
+                (palette, None),
+            );
+        h.run_steps(4);
+        for _ in 0..15 {
+            h.key_press(Key::ArrowDown);
+            h.run_steps(2);
+        }
+        h.key_press(Key::Enter);
+        h.run_steps(2);
+        assert_eq!(h.state().1.as_deref(), Some("15"));
     }
 
     #[test]

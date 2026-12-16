@@ -1,4 +1,7 @@
 # Regional wording overrides.
+Copy version info|Copiar informações da versão
+Permanently delete all recovery copies? This cannot be undone.|Excluir permanentemente todas as cópias de recuperação? Essa ação não pode ser desfeita.
+New maps|Novos mapas
 Images|Imagens
 Diagrams|Diagramas
 Documents|Documentos

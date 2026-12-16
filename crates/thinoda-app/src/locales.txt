@@ -1,4 +1,7 @@
 # Studio workspace.
+Copy version info|Copiar información de versión|Copier les infos de version|Kopiér versionsinfo|Versiegegevens kopiëren|Copiar dados da versão|Copia informazioni sulla versione|Kopiuj informacje o wersji
+Permanently delete all recovery copies? This cannot be undone.|¿Eliminar permanentemente todas las copias de recuperación? Esta acción no se puede deshacer.|Supprimer définitivement toutes les copies de récupération ? Cette action est irréversible.|Vil du slette alle gendannelseskopier permanent? Det kan ikke fortrydes.|Alle herstelkopieën definitief verwijderen? Dit kan niet ongedaan worden gemaakt.|Eliminar permanentemente todas as cópias de recuperação? Esta ação é irreversível.|Eliminare definitivamente tutte le copie di ripristino? Questa azione è irreversibile.|Trwale usunąć wszystkie kopie odzyskiwania? Tej operacji nie można cofnąć.
+New maps|Mapas nuevos|Nouvelles cartes|Nye kort|Nieuwe mindmaps|Novos mapas|Nuove mappe|Nowe mapy
 Images|Imágenes|Images|Billeder|Afbeeldingen|Imagens|Immagini|Obrazy
 Diagrams|Diagramas|Diagrammes|Diagrammer|Diagrammen|Diagramas|Diagrammi|Diagramy
 Documents|Documentos|Documents|Dokumenter|Documenten|Documentos|Documenti|Dokumenty

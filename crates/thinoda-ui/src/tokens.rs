@@ -29,6 +29,11 @@ pub struct Palette {
 /// Default Thinoda accent (a friendly blue, close to XMind's selection color).
 pub const DEFAULT_ACCENT: Color32 = Color32::from_rgb(0x2E, 0x7C, 0xF6);
 
+/// Studio chrome, separate from the user's accent and the document's artwork.
+pub const INK: Color32 = Color32::from_rgb(18, 45, 63);
+pub const MINT: Color32 = Color32::from_rgb(108, 235, 198);
+pub const PAPER: Color32 = Color32::from_rgb(236, 248, 251);
+
 pub(crate) fn luminance(color: Color32) -> f32 {
     let linear = egui::Rgba::from(color);
     0.2126 * linear.r() + 0.7152 * linear.g() + 0.0722 * linear.b()
@@ -56,9 +61,9 @@ impl Palette {
             accent,
             accent_text: accent_ink(accent),
             accent_soft: accent.gamma_multiply(0.14),
-            danger: Color32::from_rgb(0xE5, 0x48, 0x4D),
-            success: Color32::from_rgb(0x2D, 0xA4, 0x4E),
-            warning: Color32::from_rgb(0xE0, 0x8E, 0x00),
+            danger: Color32::from_rgb(0xB4, 0x23, 0x30),
+            success: Color32::from_rgb(0x16, 0x6B, 0x43),
+            warning: Color32::from_rgb(0x88, 0x4C, 0x00),
             canvas: Color32::WHITE,
             shadow: Color32::from_black_alpha(40),
         }
@@ -101,6 +106,10 @@ impl Palette {
 
     pub fn of_ui(ui: &Ui) -> Self {
         Self::of(ui.ctx())
+    }
+
+    pub fn primary(self) -> (Color32, Color32) {
+        if self.dark { (MINT, INK) } else { (INK, PAPER) }
     }
 }
 
@@ -148,9 +157,14 @@ mod tests {
         ] {
             for p in [Palette::light(accent), Palette::dark(accent)] {
                 check(p.accent_text, p.accent);
+                let (fill, text) = p.primary();
+                check(text, fill);
                 for surface in [p.bg, p.surface, p.surface_alt] {
                     check(p.text, surface);
                     check(p.text_muted, surface);
+                    check(p.danger, surface);
+                    check(p.warning, surface);
+                    check(p.success, surface);
                 }
             }
         }

@@ -730,40 +730,36 @@ impl ThinodaApp {
         let mut accepted = false;
         let mut canceled = false;
         let touch = widgets::touch_activation_allowed(ctx);
-        let loss_height = (ctx.content_rect().height() - 230.0).clamp(60.0, 360.0);
         let response = Dialog::new(egui::Id::unique("board_export_preflight"), t(title))
+            .icon(thinoda_ui::icons::WARNING)
             .labels(&i18n::dialog_labels())
             .modal(true)
             .close_on_backdrop(true)
             .default_width(560.0)
-            // Reserve room for the scrolling report and its actions immediately,
-            // including when this dialog follows another confirmation.
-            .default_height((loss_height + 170.0).min(Dialog::bounds(ctx).height()))
-            .scroll(false)
-            .show(ctx, |ui| {
-                ui.strong(t(format.label()));
-                if format.is_drawio_image() {
-                    ui.label(t(EDITABLE_IMAGE_SCOPE));
-                    ui.label(t(EDITABLE_IMAGE_NOTICE));
-                }
-                if !lines.is_empty() {
-                    ui.label(t(INTRO));
-                    ui.add_space(8.0);
-                    egui::ScrollArea::vertical()
-                        .id_salt("board_export_losses")
-                        .max_height(loss_height)
-                        .show(ui, |ui| {
-                            for line in &lines {
-                                ui.label(line);
-                            }
-                        });
-                }
-                ui.add_space(12.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            .default_height(360.0)
+            .show_with_footer(
+                ctx,
+                &[t("Confirm"), t("Cancel")],
+                |ui| {
+                    ui.heading(t(format.label()));
+                    if format.is_drawio_image() {
+                        ui.label(t(EDITABLE_IMAGE_SCOPE));
+                        ui.label(t(EDITABLE_IMAGE_NOTICE));
+                    }
+                    if !lines.is_empty() {
+                        ui.label(t(INTRO));
+                        for line in &lines {
+                            ui.separator();
+                            ui.add(egui::Label::new(line).wrap());
+                        }
+                    }
+                    crate::ui::reveal_changed_focus(ui);
+                },
+                |ui, ()| {
                     accepted = widgets::primary_button(ui, t("Confirm")).clicked() && touch;
                     canceled = widgets::secondary_button(ui, t("Cancel")).clicked() && touch;
-                });
-            });
+                },
+            );
         if (accepted || canceled || response.close_requested) && touch {
             let pending = self.dialogs.board_export.take().expect("pending preflight");
             let valid = !accepted || self.board_preflight_valid(&pending, true);

@@ -201,7 +201,8 @@ impl ThinodaApp {
                     } else {
                         self.cancel_board_preflight_viewport(&ctx);
                     }
-                    self.toasts.show_with_modal(&ctx, self.any_modal_open());
+                    self.toasts
+                        .show_localized(&ctx, self.any_modal_open(), None, t("Dismiss"));
                     #[cfg(target_os = "macos")]
                     if ctx.input(|input| input.focused) {
                         self.sync_native_menus(&ctx);

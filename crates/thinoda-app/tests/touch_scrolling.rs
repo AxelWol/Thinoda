@@ -1010,9 +1010,12 @@ fn first_touch_swipes_scroll_menus_and_settings_without_activating_controls() {
     for theme in [ThemeMode::Light, ThemeMode::Dark] {
         for scale in [1.0, 1.5, 2.0] {
             let mut h = harness(theme, scale);
+            // The grouped menu fits a 360-point viewport; exercise a shorter one.
+            h.set_size(vec2(640.0, 188.0));
+            h.run_steps(4);
             h.get_by_role_and_label(Role::Button, t("Export")).click();
             h.run_steps(4);
-            let first = t(EXPORT_MENU.first().unwrap().label());
+            let first = t(thinoda_io::Format::XMind.label());
             let button = h.get_by_role_and_label(Role::Button, first).rect();
             let layer = h.ctx.layer_id_at(button.center()).unwrap();
             let popup = h.ctx.memory(|memory| memory.area_rect(layer.id)).unwrap();
@@ -1027,7 +1030,7 @@ fn first_touch_swipes_scroll_menus_and_settings_without_activating_controls() {
             );
             assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
             assert_eq!(h.state().doc().unwrap().doc.state_id(), revision);
-            let last = t(EXPORT_MENU.last().unwrap().label());
+            let last = t("Data");
             for _ in 0..20 {
                 if popup.contains_rect(h.get_by_role_and_label(Role::Button, last).rect()) {
                     break;
@@ -1036,8 +1039,13 @@ fn first_touch_swipes_scroll_menus_and_settings_without_activating_controls() {
             }
             assert!(
                 popup.contains_rect(h.get_by_role_and_label(Role::Button, last).rect()),
-                "touch scrolling must reach the last export format"
+                "touch scrolling must reach the last format group"
             );
+            h.get_by_role_and_label(Role::Button, last).click();
+            h.run_steps(4);
+            let target =
+                h.get_by_role_and_label(Role::Button, t(EXPORT_MENU.last().unwrap().label()));
+            assert!(h.ctx.content_rect().contains_rect(target.rect()));
             h.key_press(egui::Key::Escape);
             h.run_steps(4);
             assert!(!egui::Popup::is_any_open(&h.ctx));
@@ -2307,6 +2315,25 @@ fn recovery_choices_reject_canceled_and_multitouch_releases() {
                 );
             }
             touch_release(&mut h, target, 1, false, 2);
+            if choice == "Discard All" {
+                assert_eq!(h.state().dialogs.recovery.len(), 1);
+                h.key_press(egui::Key::Escape);
+                h.run_steps(4);
+                assert_eq!(
+                    h.state().dialogs.recovery[0].docs[0].load().unwrap(),
+                    expected
+                );
+                h.get_by_role_and_label(Role::Button, t("Discard All"))
+                    .click();
+                h.run_steps(4);
+                let confirm = h
+                    .get_by_role_and_label(Role::Button, t("Confirm deletion"))
+                    .rect()
+                    .center();
+                rejected_tap(&mut h, confirm, 1, true);
+                assert_eq!(h.state().dialogs.recovery.len(), 1);
+                touch_release(&mut h, confirm, 1, false, 2);
+            }
             assert!(h.state().dialogs.recovery.is_empty());
             if choice == "Discard All" {
                 assert!(h.state().docs.is_empty());

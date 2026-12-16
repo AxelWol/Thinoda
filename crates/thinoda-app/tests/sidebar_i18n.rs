@@ -3,6 +3,7 @@
 use egui::accesskit::Role;
 use egui_kittest::{Harness, kittest::Queryable};
 use thinoda_app::app::{Cmd, FormatTab, Services, SidebarFamily, ThinodaApp};
+use thinoda_app::i18n::t;
 use thinoda_platform::settings::{Language, Settings};
 
 #[test]
@@ -82,6 +83,13 @@ fn german_sidebar_names_switch_and_edit_the_same_document() {
     h.run_steps(2);
     h.get_by_label("Bearbeiten").click();
     h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, t("Arrange")).click();
+    h.run_steps(3);
+    for label in ["Einrücken", "Ausrücken"] {
+        h.get_by_role_and_label(Role::Button, label);
+    }
+    h.get_by_role_and_label(Role::Button, t("Styles")).click();
+    h.run_steps(3);
     let copy_style = format!(
         "Stil kopieren {}",
         ThinodaApp::shortcut_hint(&h.ctx, &Cmd::CopyStyle).unwrap()
@@ -94,8 +102,6 @@ fn german_sidebar_names_switch_and_edit_the_same_document() {
         copy_style.as_str(),
         paste_style.as_str(),
         "Stil zurücksetzen",
-        "Einrücken",
-        "Ausrücken",
     ] {
         h.get_by_role_and_label(Role::Button, label);
     }
@@ -135,6 +141,8 @@ fn german_sidebar_names_switch_and_edit_the_same_document() {
     h.run_steps(2);
     h.get_by_role_and_label(Role::Button, "Anordnen").click();
     h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, t("Align")).click();
+    h.run_steps(3);
     for label in [
         "Unterthemen aufsteigend sortieren",
         "Mittelpunkte horizontal verteilen",

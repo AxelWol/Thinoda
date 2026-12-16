@@ -243,16 +243,12 @@ impl ThinodaApp {
             .default_width(620.0)
             .default_height(620.0)
             .min_size(egui::vec2(320.0, 240.0))
-            .scroll(false)
-            .show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                crate::brand::logo(ui, 36.0);
-                ui.vertical(|ui| {
-                    ui.weak(format!("Thinoda · {}", t(crate::brand::TAGLINE)));
-                });
-            });
+            .fit_content_height(false)
+            .show_with_footer(ctx, &[t("Close")], |ui| {
+            let search_changed = thinoda_ui::widgets::search_field(ui, &mut state.query, t("Search the guide")).changed();
             let previous = state.section;
             ui.horizontal_wrapped(|ui| {
+                crate::brand::logo(ui, 24.0);
                 egui::ComboBox::from_id_salt("guide_section")
                     .selected_text(
                         state
@@ -275,21 +271,12 @@ impl ThinodaApp {
             if !touch_allowed {
                 state.section = previous;
             }
-            let search_changed = ui
-                .add(egui::TextEdit::singleline(&mut state.query).hint_text(t("Search the guide")))
-                .accessible_name(t("Search the guide"))
-                .changed();
             let query = state.query.trim().to_lowercase();
-            let height = (ctx.content_rect().height() - 260.0).max(120.0);
-            let mut scroll = egui::ScrollArea::vertical()
-                .id_salt(("guide_body", state.section))
-                .auto_shrink([false, false])
-                .min_scrolled_height(height)
-                .max_height(height);
             if previous != state.section || search_changed {
-                scroll = scroll.vertical_scroll_offset(0.0);
+                ui.scroll_to_rect(egui::Rect::from_pos(ui.min_rect().min), Some(egui::Align::Min));
             }
-            scroll.show(ui, |ui| {
+            crate::ui::reveal_changed_focus(ui);
+            ui.separator();
                 let mut found = false;
                 for (index, page) in PAGES.iter().enumerate() {
                     if state.section.is_some_and(|section| section != index)
@@ -301,16 +288,18 @@ impl ThinodaApp {
                     {
                         continue;
                     }
-                    found = true;
                     ui.heading(t(page.title));
-                    ui.strong(t("Active shortcuts"));
+                    thinoda_ui::widgets::section_heading(ui, t("Active shortcuts"));
                     for (label, hint) in &active_shortcuts[index] {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(*label);
-                            ui.label(hint);
+                        thinoda_ui::widgets::property_row(ui, label, |ui| {
+                            ui.monospace(hint);
                         });
                     }
-                    ui.weak(t("Shortcut examples below use Thinoda Standard; the active profile is shown above."));
+                    if !found {
+                        thinoda_ui::widgets::caption(ui, t("Shortcut examples below use Thinoda Standard; the active profile is shown above."));
+                    }
+                    found = true;
+                    ui.add_space(6.0);
                     for paragraph in page.paragraphs {
                         ui.label(t(paragraph));
                         ui.add_space(6.0);
@@ -320,12 +309,10 @@ impl ThinodaApp {
                 if !found {
                     ui.label(t("No matching guide sections"));
                 }
-            });
-            if ui.button(t("Close")).clicked() && touch_allowed {
-                state.open = false;
-            }
+            }, |ui, ()| {
+                thinoda_ui::widgets::secondary_button(ui, t("Close")).clicked()
         });
-        if response.close_requested && touch_allowed {
+        if (response.close_requested || response.inner == Some(true)) && touch_allowed {
             state.open = false;
         }
     }

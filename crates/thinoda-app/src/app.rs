@@ -330,6 +330,7 @@ pub struct Dialogs {
     pub(crate) conflict_save_target: Option<(String, PathBuf)>,
     pub rename_sheet: Option<RenameSheetDraft>,
     pub recovery: Vec<OrphanSession>,
+    pub(crate) confirm_recovery_discard: bool,
 }
 
 pub struct ThinodaApp {
@@ -4654,7 +4655,7 @@ impl ThinodaApp {
             .enumerate()
             .map(|(i, (cmd, title, sc, cat))| {
                 let title = if cat == "Export" {
-                    format!("{} → {title}", t("Export"))
+                    format!("{}: {}", t("Export"), t(title))
                 } else {
                     t(title).to_string()
                 };

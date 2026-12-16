@@ -171,18 +171,20 @@ impl ThinodaApp {
                                 scroll = scroll.vertical_scroll_offset(0.0);
                             }
                             scroll.show(ui, |ui| {
-                                if ui.button(t("Edit mappings")).clicked() && touch_allowed {
-                                    state.editor = Some(crate::keymap_editor::KeymapEditor::new(
-                                        &self.settings.keymaps,
-                                    ));
-                                }
-                                ui.label(format!("{}: {scope}", t("View")));
-                                let search = ui
-                                    .add(
-                                        egui::TextEdit::singleline(&mut state.query)
-                                            .hint_text(t("Search commands or shortcuts")),
-                                    )
-                                    .accessible_name(t("Search commands or shortcuts"));
+                                ui.horizontal_wrapped(|ui| {
+                                    if ui.button(t("Edit mappings")).clicked() && touch_allowed {
+                                        state.editor =
+                                            Some(crate::keymap_editor::KeymapEditor::new(
+                                                &self.settings.keymaps,
+                                            ));
+                                    }
+                                    ui.strong(format!("{}: {scope}", t("View")));
+                                });
+                                let search = thinoda_ui::widgets::search_field(
+                                    ui,
+                                    &mut state.query,
+                                    t("Search commands or shortcuts"),
+                                );
                                 let previous = (state.category.clone(), state.unassigned_only);
                                 ui.horizontal_wrapped(|ui| {
                                     egui::ComboBox::from_id_salt("shortcut_category")
@@ -230,7 +232,10 @@ impl ThinodaApp {
                                             .contains(&query)
                                     })
                                     .collect();
-                                ui.label(format!("{}: {}", t("Commands"), entries.len()));
+                                thinoda_ui::widgets::section_heading(
+                                    ui,
+                                    &format!("{}: {}", t("Commands"), entries.len()),
+                                );
                                 state.reset_scroll = search.changed()
                                     || previous != (state.category.clone(), state.unassigned_only);
                                 if entries.is_empty() {
@@ -238,21 +243,47 @@ impl ThinodaApp {
                                 }
                                 for command in entries {
                                     ui.push_id(&command.id, |ui| {
-                                        ui.group(|ui| {
-                                            ui.set_width(ui.available_width() - 8.0);
-                                            ui.label(&command.title);
-                                            ui.horizontal_wrapped(|ui| {
-                                                ui.monospace(
-                                                    command
-                                                        .shortcut
-                                                        .as_deref()
-                                                        .unwrap_or(t("Unassigned")),
+                                        let wide = ui.available_width() >= 460.0;
+                                        if !wide {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    egui::RichText::new(&command.title).strong(),
+                                                )
+                                                .wrap(),
+                                            );
+                                        }
+                                        ui.horizontal(|ui| {
+                                            if wide {
+                                                ui.add_sized(
+                                                    egui::vec2(ui.available_width() * 0.45, 24.0),
+                                                    egui::Label::new(&command.title)
+                                                        .wrap()
+                                                        .halign(egui::Align::Min),
                                                 );
-                                                if let Some(category) = &command.category {
-                                                    ui.weak(category);
-                                                }
-                                            });
+                                            }
+                                            let hint = command
+                                                .shortcut
+                                                .as_deref()
+                                                .unwrap_or(t("Unassigned"));
+                                            ui.add(
+                                                egui::Label::new(
+                                                    egui::RichText::new(hint).monospace(),
+                                                )
+                                                .wrap(),
+                                            );
+                                            if let Some(category) = &command.category {
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        egui::RichText::new(category).color(
+                                                            thinoda_ui::Palette::of_ui(ui)
+                                                                .text_muted,
+                                                        ),
+                                                    )
+                                                    .wrap(),
+                                                );
+                                            }
                                         });
+                                        ui.separator();
                                     });
                                 }
                                 ui.label(t(

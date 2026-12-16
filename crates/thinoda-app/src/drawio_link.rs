@@ -191,6 +191,7 @@ impl ThinodaApp {
         let mut import = false;
         let mut cancel = false;
         let response = Dialog::new(Id::unique("thinoda_drawio_link"), t(TITLE))
+            .icon(thinoda_ui::icons::LINK)
             .labels(&i18n::dialog_labels())
             .modal(true)
             .close_on_backdrop(true)
@@ -198,50 +199,52 @@ impl ThinodaApp {
             .min_size(egui::vec2(320.0, 180.0))
             .fit_content_height(true)
             .resizable(false)
-            .show(ctx, |ui| {
-                ui.label(t(HELP));
-                let label = ui.label(t(LINK_LABEL));
-                let edit = egui::ScrollArea::vertical()
-                    .id_salt(input_id().with("scroll"))
-                    .max_height(150.0)
-                    .show(ui, |ui| {
-                        ui.add(
-                            TextEdit::multiline(&mut draft.text)
-                                .id(input_id())
-                                .lock_focus(draft.ime_composing)
-                                .desired_rows(4)
-                                .desired_width(ui.available_width()),
-                        )
-                        .labelled_by(label.id)
-                    })
-                    .inner;
-                if !draft.focus_requested {
-                    edit.request_focus();
-                    draft.focus_requested = true;
-                }
-                if !edit.has_focus() && !edit.lost_focus() {
-                    draft.ime_composing = false;
-                }
-                if edit.changed()
-                    && !rejected_input
-                    && draft.text.len() <= thinoda_io::MAX_DRAWIO_LINK_BYTES
-                {
-                    draft.error = None;
-                }
-                if let Some(error) = &draft.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                }
-                ui.add_space(8.0);
-                ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), ui.spacing().interact_size.y.max(28.0)),
-                    egui::Layout::right_to_left(egui::Align::Center),
-                    |ui| {
-                        import = widgets::primary_button(ui, t("Import converted copy")).clicked()
-                            && touch;
-                        cancel = widgets::secondary_button(ui, t("Cancel")).clicked() && touch;
-                    },
-                );
-            });
+            .show_with_footer(
+                ctx,
+                &[t("Import converted copy"), t("Cancel")],
+                |ui| {
+                    ui.label(t(HELP));
+                    let label = ui.label(t(LINK_LABEL));
+                    let edit = egui::ScrollArea::vertical()
+                        .id_salt(input_id().with("scroll"))
+                        .max_height(150.0)
+                        .show(ui, |ui| {
+                            ui.add(
+                                TextEdit::multiline(&mut draft.text)
+                                    .id(input_id())
+                                    .lock_focus(draft.ime_composing)
+                                    .desired_rows(4)
+                                    .desired_width(ui.available_width()),
+                            )
+                            .labelled_by(label.id)
+                        })
+                        .inner;
+                    if !draft.focus_requested {
+                        edit.request_focus();
+                        draft.focus_requested = true;
+                    }
+                    if !edit.has_focus() && !edit.lost_focus() {
+                        draft.ime_composing = false;
+                    }
+                    if edit.changed()
+                        && !rejected_input
+                        && draft.text.len() <= thinoda_io::MAX_DRAWIO_LINK_BYTES
+                    {
+                        draft.error = None;
+                    }
+                    if let Some(error) = &draft.error {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                    }
+                    !draft.ime_composing && !draft.text.trim().is_empty()
+                },
+                |ui, ready| {
+                    import = ui
+                        .add_enabled(ready, widgets::primary(ui, t("Import converted copy")))
+                        .clicked()
+                        && touch;
+                    cancel = widgets::secondary_button(ui, t("Cancel")).clicked() && touch;
+                },
+            );
 
         if (response.close_requested && touch) || cancel {
             clear_input_state(ctx);

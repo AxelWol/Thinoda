@@ -473,6 +473,12 @@ const DE: &[(&str, &str)] = &[
     ("Documents", "Dokumente"),
     ("More map formats", "Weitere Map-Formate"),
     ("More topics", "Weitere Themen"),
+    ("New maps", "Neue Mindmaps"),
+    ("Copy version info", "Versionsinfo kopieren"),
+    (
+        "Permanently delete all recovery copies? This cannot be undone.",
+        "Alle Wiederherstellungskopien endgültig löschen? Dies lässt sich nicht rückgängig machen.",
+    ),
     ("Distribute as Matrix", "Als Matrix verteilen"),
     ("Panels", "Seitenbereiche"),
     ("FIM", "FIM"),

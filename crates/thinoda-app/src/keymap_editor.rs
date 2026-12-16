@@ -150,18 +150,18 @@ impl ThinodaApp {
             .icon(thinoda_ui::icons::KEYBOARD)
             .labels(&labels)
             .modal(true)
-            .close_on_backdrop(true)
+            .close_on_backdrop(editor.draft == editor.original && editor.capture.is_none())
             .default_width(720.0)
             .default_height(700.0)
             .min_size(egui::vec2(400.0, 300.0))
             .scroll(false)
             .show(ctx, |ui| {
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.button(t("Cancel")).clicked() && touch { cancel = true; }
-                        if ui.add_enabled(editor.capture.is_none(), egui::Button::new(t("Apply"))).clicked() && touch {
+                    thinoda_ui::widgets::action_row(ui, |ui| {
+                        if ui.add_enabled(editor.capture.is_none(), thinoda_ui::widgets::primary(ui, t("Apply"))).clicked() && touch {
                             apply = true;
                         }
+                        if thinoda_ui::widgets::secondary_button(ui, t("Cancel")).clicked() && touch { cancel = true; }
                     });
                     ui.separator();
                     ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -254,8 +254,8 @@ impl ThinodaApp {
                                         }
                                     }
                                 }
-                                ui.label(format!("{}: {}", t("Changed bindings"), changes.len()));
-                                ui.label(t("Review changed bindings before Apply. Cancel leaves saved mappings unchanged."));
+                                ui.strong(format!("{}: {}", t("Changed bindings"), changes.len()));
+                                thinoda_ui::widgets::caption(ui, t("Review changed bindings before Apply. Cancel leaves saved mappings unchanged."));
                                 for (mode, title, before, after) in changes {
                                     let scope = t(match mode {
                                         crate::app::CenterMode::Map => "Mind Map",

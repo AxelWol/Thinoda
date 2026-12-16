@@ -470,36 +470,34 @@ impl ThinodaApp {
             .open(&mut open)
             .default_width(440.0)
             .default_height(360.0)
-            .scroll(false)
             .show(ctx, |ui| {
                 ui.add_enabled_ui(!blocked, |ui| {
                     let doc = &self.docs[index];
                     let sheet = &doc.doc.workbook().sheets[owner.sheet];
-                    ui.label(&sheet.title);
-                    ui.label(t("Zones group floating topics and board objects. Removing a Zone keeps its contents."));
+                    ui.heading(&sheet.title);
+                    widgets::caption(ui, t("Zones group floating topics and board objects. Removing a Zone keeps its contents."));
                     let can_create = self.active == index && doc.doc.active_index() == owner.sheet
                         && self.selected_zone_members().is_some();
-                    create = ui.add_enabled(can_create, egui::Button::new(t("Create Zone")))
+                    create = ui.add_enabled(can_create, widgets::primary(ui, t("Create Zone")))
                         .on_disabled_hover_text(t("Select floating topics or board objects."))
                         .clicked() && touch;
-                    egui::ScrollArea::vertical().max_height((ctx.content_rect().height()-180.0).max(80.0))
-                        .show(ui, |ui| {
                             if sheet.zones.is_empty() { ui.label(t("No Zones yet. Select floating topics, then create a Zone.")); }
                             for (position, zone) in sheet.zones.iter().enumerate() {
+                                ui.separator();
                                 ui.push_id(zone.id, |ui| {
                                     ui.horizontal_wrapped(|ui| {
-                                        if ui.button(&zone.name).clicked() && touch { edit = Some(zone.id); }
-                                        if ui.add_enabled(position > 0, egui::Button::new(t("Move Up"))).clicked() && touch {
+                                        if ui.add(egui::Button::new(egui::RichText::new(&zone.name).strong()).wrap().frame_when_inactive(false)).clicked() && touch { edit = Some(zone.id); }
+                                        if ui.add_enabled_ui(position > 0, |ui| widgets::icon_button(ui, thinoda_ui::icons::ARROW_UP, t("Move Up"), false)).inner.clicked() && touch {
                                             reorder = Some((zone.id, position-1));
                                         }
-                                        if ui.add_enabled(position+1 < sheet.zones.len(), egui::Button::new(t("Move Down"))).clicked() && touch {
+                                        if ui.add_enabled_ui(position+1 < sheet.zones.len(), |ui| widgets::icon_button(ui, thinoda_ui::icons::ARROW_DOWN, t("Move Down"), false)).inner.clicked() && touch {
                                             reorder = Some((zone.id, position+1));
                                         }
-                                        if ui.button(t("Remove Zone")).clicked() && touch { remove = Some(zone.id); }
+                                        if widgets::danger_button(ui, t("Remove Zone")).clicked() && touch { remove = Some(zone.id); }
                                     });
                                 });
                             }
-                        });
+                    crate::ui::reveal_changed_focus(ui);
                 });
             });
         if !open {
@@ -582,31 +580,37 @@ impl ThinodaApp {
             .icon(thinoda_ui::icons::ZONES)
             .labels(&labels)
             .modal(true)
-            .close_on_backdrop(true)
             .default_width(420.0)
             .default_height(500.0)
             .min_size(egui::vec2(300.0, 240.0))
-            .scroll(false)
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height((ctx.content_rect().height() - 150.0).max(40.0))
-                    .show(ui, |ui| {
-                        let label = ui.label(t("Name"));
-                        ui.add(egui::TextEdit::singleline(&mut editor.name))
-                            .labelled_by(label.id);
-                        let owner = Some(egui::Id::unique((
-                            &editor.owner.document,
-                            editor.owner.sheet,
-                            editor.revision,
-                            editor.owner.viewport,
-                            editor.id,
-                        )));
-                        for (salt, label, value, minimum) in [
+            .show_with_footer(
+                ctx,
+                &[t("Apply"), t("Cancel")],
+                |ui| {
+                    let label = ui.label(t("Name"));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut editor.name).desired_width(f32::INFINITY),
+                    )
+                    .labelled_by(label.id);
+                    let owner = Some(egui::Id::unique((
+                        &editor.owner.document,
+                        editor.owner.sheet,
+                        editor.revision,
+                        editor.owner.viewport,
+                        editor.id,
+                    )));
+                    let columns = if ui.available_width() >= 240.0 { 2 } else { 1 };
+                    ui.columns(columns, |panes| {
+                        for (i, (salt, label, value, minimum)) in [
                             ("zone-x", "X", &mut editor.frame.min.x, -f32::MAX),
                             ("zone-y", "Y", &mut editor.frame.min.y, -f32::MAX),
                             ("zone-width", "Width", &mut editor.frame.size.x, 100.0),
                             ("zone-height", "Height", &mut editor.frame.size.y, 100.0),
-                        ] {
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        {
+                            let ui = &mut panes[i % columns];
                             let label = ui.label(t(label));
                             let mut draft = *value;
                             let (_, commit) = crate::ui::touch_numeric_value(
@@ -623,34 +627,37 @@ impl ThinodaApp {
                                 *value = draft;
                             }
                         }
-                        let default_frame = default_zone_frame_color(ui.visuals().dark_mode);
-                        let background_fallback = editor.frame_color.unwrap_or(default_frame);
-                        zone_color_row(
-                            ui,
-                            "Frame color",
-                            &mut editor.frame_color,
-                            default_frame,
-                            "Use theme default",
-                        );
-                        zone_color_row(
-                            ui,
-                            "Background color",
-                            &mut editor.background_color,
-                            background_fallback,
-                            "Use frame color",
-                        );
-                        ui.label(t(
-                            "Moving a Zone moves its topics. Minimum size is 100 × 100.",
-                        ));
-                        if let Some(error) = &editor.error {
-                            ui.colored_label(ui.visuals().error_fg_color, error);
-                        }
                     });
-                ui.horizontal_wrapped(|ui| {
-                    apply = ui.button(t("Apply")).clicked() && touch;
-                    cancel = ui.button(t("Cancel")).clicked() && touch;
-                });
-            });
+                    ui.separator();
+                    let default_frame = default_zone_frame_color(ui.visuals().dark_mode);
+                    let background_fallback = editor.frame_color.unwrap_or(default_frame);
+                    zone_color_row(
+                        ui,
+                        "Frame color",
+                        &mut editor.frame_color,
+                        default_frame,
+                        "Use theme default",
+                    );
+                    zone_color_row(
+                        ui,
+                        "Background color",
+                        &mut editor.background_color,
+                        background_fallback,
+                        "Use frame color",
+                    );
+                    ui.label(t(
+                        "Moving a Zone moves its topics. Minimum size is 100 × 100.",
+                    ));
+                    if let Some(error) = &editor.error {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                    }
+                    crate::ui::reveal_changed_focus(ui);
+                },
+                |ui, ()| {
+                    apply = widgets::primary_button(ui, t("Apply")).clicked() && touch;
+                    cancel = widgets::secondary_button(ui, t("Cancel")).clicked() && touch;
+                },
+            );
         if apply && !ime && !editor.composing {
             match self.apply_zone_draft(&editor) {
                 Ok(()) => {
@@ -724,35 +731,37 @@ impl ThinodaApp {
                 .close_on_backdrop(true)
                 .default_width(420.0)
                 .default_height(320.0)
-                .scroll(false)
-                .show(ctx, |ui| {
-                    ui.label(t(
+                .show_with_footer(
+                    ctx,
+                    &[t("Apply"), t("Cancel")],
+                    |ui| {
+                        ui.label(t(
                         "Choose a Zone. Items stay in place; existing memberships are transferred.",
                     ));
-                    egui::ScrollArea::vertical()
-                        .max_height((ctx.content_rect().height() - 230.0).max(40.0))
-                        .show(ui, |ui| {
-                            for (id, name) in &zones {
-                                if ui
-                                    .selectable_label(draft.target == Some(*id), name)
-                                    .clicked()
-                                    && touch
-                                {
-                                    draft.target = Some(*id);
-                                }
+                        ui.separator();
+                        for (id, name) in &zones {
+                            if ui
+                                .selectable_label(draft.target == Some(*id), name)
+                                .clicked()
+                                && touch
+                            {
+                                draft.target = Some(*id);
                             }
-                        });
-                    if let Some(error) = &draft.error {
-                        ui.colored_label(ui.visuals().error_fg_color, error);
-                    }
-                    ui.horizontal_wrapped(|ui| {
+                        }
+                        if let Some(error) = &draft.error {
+                            ui.colored_label(ui.visuals().error_fg_color, error);
+                        }
+                        crate::ui::reveal_changed_focus(ui);
+                        draft.target.is_some()
+                    },
+                    |ui, selected| {
                         apply = ui
-                            .add_enabled(draft.target.is_some(), egui::Button::new(t("Apply")))
+                            .add_enabled(selected, widgets::primary(ui, t("Apply")))
                             .clicked()
                             && touch;
-                        cancel = ui.button(t("Cancel")).clicked() && touch;
-                    });
-                });
+                        cancel = widgets::secondary_button(ui, t("Cancel")).clicked() && touch;
+                    },
+                );
         if apply {
             match self.apply_zone_membership(&draft, true) {
                 Ok(()) => {

@@ -120,7 +120,12 @@ impl ThinodaApp {
                                 self.toasts.error(error.clone());
                                 self.gantt.switch_error = Some(error);
                             }
-                            self.toasts.show_with_modal(&ctx, self.any_modal_open());
+                            self.toasts.show_localized(
+                                &ctx,
+                                self.any_modal_open(),
+                                None,
+                                t("Dismiss"),
+                            );
                             return;
                         }
                         self.gantt.switch_error = None;
@@ -147,7 +152,8 @@ impl ThinodaApp {
                     self.gantt_ui(ui, &key, sheet);
                     self.planning_dialog(&ctx);
                     self.print_dialog(&ctx);
-                    self.toasts.show_with_modal(&ctx, self.any_modal_open());
+                    self.toasts
+                        .show_localized(&ctx, self.any_modal_open(), None, t("Dismiss"));
                     #[cfg(target_os = "macos")]
                     if ctx.input(|input| input.focused) {
                         self.sync_native_menus(&ctx);

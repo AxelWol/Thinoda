@@ -8,7 +8,10 @@
 //! grip, a vertical scrollbar when content is taller than the window and bounds that
 //! keep the dialog inside the app window.
 
-use crate::tokens::{Palette, Tokens};
+use crate::{
+    tokens::{INK, MINT, PAPER, Palette, Tokens},
+    widgets,
+};
 use egui::{
     Align, Align2, Color32, Context, CornerRadius, FontId, Frame, Id, Key, LayerId, Layout, Order,
     Pos2, Rect, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, vec2,
@@ -43,41 +46,56 @@ pub fn confirm_dialog_with_labels(
     buttons: &[(&str, DialogButton)],
     labels: &DialogLabels,
 ) -> Option<usize> {
-    let p = Palette::of(ctx);
-    let touch_allowed = crate::widgets::touch_activation_allowed(ctx);
+    let touch_allowed = widgets::touch_activation_allowed(ctx);
     let mut pressed = None;
+    let destructive = buttons
+        .iter()
+        .any(|(_, kind)| *kind == DialogButton::Danger);
+    let order: Vec<_> = [
+        DialogButton::Primary,
+        DialogButton::Secondary,
+        DialogButton::Danger,
+    ]
+    .into_iter()
+    .flat_map(|kind| {
+        buttons
+            .iter()
+            .enumerate()
+            .filter(move |(_, button)| button.1 == kind)
+    })
+    .collect();
+    let captions: Vec<_> = order.iter().map(|(_, button)| button.0).collect();
     let resp = Dialog::new(Id::unique(id), title)
+        .icon(if destructive {
+            crate::icons::WARNING
+        } else {
+            crate::icons::INFO
+        })
         .labels(labels)
         .modal(true)
         .close_on_backdrop(true)
+        .resizable(false)
         .default_width(440.0)
         .fit_content_height(true)
-        .show(ctx, |ui| {
-            ui.label(RichText::new(message).color(p.text_muted));
-            ui.add_space(12.0);
-            ui.allocate_ui_with_layout(
-                vec2(ui.available_width(), ui.spacing().interact_size.y.max(28.0)),
-                egui::Layout::right_to_left(egui::Align::Center),
-                |ui| {
-                    for (i, (label, kind)) in buttons.iter().enumerate().rev() {
-                        let r = match kind {
-                            DialogButton::Primary => crate::widgets::primary_button(ui, label),
-                            DialogButton::Secondary => crate::widgets::secondary_button(ui, label),
-                            DialogButton::Danger => ui.add(
-                                egui::Button::new(
-                                    RichText::new(*label).color(egui::Color32::WHITE),
-                                )
-                                .fill(p.danger)
-                                .min_size(egui::vec2(80.0, 28.0)),
-                            ),
-                        };
-                        if r.clicked() && touch_allowed {
-                            pressed = Some(i);
-                        }
+        .show_with_footer(
+            ctx,
+            &captions,
+            |ui| {
+                ui.add(egui::Label::new(RichText::new(message).size(14.0)).wrap());
+            },
+            |ui, ()| {
+                for (index, (label, kind)) in order {
+                    let button = match kind {
+                        DialogButton::Primary => widgets::primary_button(ui, label),
+                        DialogButton::Secondary => widgets::secondary_button(ui, label),
+                        DialogButton::Danger => widgets::danger_button(ui, label),
+                    };
+                    if button.clicked() && touch_allowed {
+                        pressed = Some(index);
                     }
-                },
-            );
-        });
+                }
+            },
+        );
     if pressed.is_none() && resp.close_requested && touch_allowed {
         return Some(usize::MAX);
     }
@@ -190,7 +208,7 @@ impl<'a> Dialog<'a> {
             modal: false,
             close_on_backdrop: false,
             default_size: vec2(480.0, 0.0),
-            fit_content_height: false,
+            fit_content_height: true,
             min_size: vec2(240.0, 96.0),
             resizable: true,
             scroll: true,
@@ -304,7 +322,20 @@ impl<'a> Dialog<'a> {
     }
 
     /// Show the dialog and its content.
-    pub fn show<R>(mut self, ctx: &Context, add: impl FnOnce(&mut Ui) -> R) -> DialogResponse<R> {
+    pub fn show<R>(self, ctx: &Context, add: impl FnOnce(&mut Ui) -> R) -> DialogResponse<R> {
+        self.show_with_footer(ctx, &[], add, |_, result| result)
+    }
+
+    /// Reserve a wrapping action row after the scrollable body. Pass labels in
+    /// paint order (primary first, at the right). The body can return updated
+    /// validation state to the footer without making controls one frame stale.
+    pub fn show_with_footer<B, R>(
+        mut self,
+        ctx: &Context,
+        actions: &[&str],
+        add: impl FnOnce(&mut Ui) -> B,
+        footer: impl FnOnce(&mut Ui, B) -> R,
+    ) -> DialogResponse<R> {
         let open = self.open.take();
         crate::fonts::ensure_icon_font(ctx);
         let default_labels = DialogLabels::default();
@@ -431,48 +462,69 @@ impl<'a> Dialog<'a> {
             if before.hidden {
                 return None;
             }
-            ui.separator();
-            if !self.scroll {
-                return Some(add(ui));
+            ui.add_space(10.0);
+            if !self.scroll && actions.is_empty() {
+                let body = add(ui);
+                return Some(footer(ui, body));
             }
-            let fit = !before.maximized && !before.user_sized;
+            let fit = self.fit_content_height && !before.maximized && !before.user_sized;
             let hbar = if self.hscroll {
                 ui.spacing().scroll.allocated_width()
             } else {
                 0.0
             };
-            let chrome = TITLE_ROW_HEIGHT
-                + ui.spacing().item_spacing.y * 3.0
-                + frame.total_margin().sum().y
-                + hbar
-                + 6.0;
+            let chrome =
+                ui.cursor().top() - ui.min_rect().top() + frame.total_margin().sum().y + hbar + 2.0;
             // Very short windows may leave little room; never overflow the app window.
             let max_height = if fit {
                 (fit_height - chrome).max(0.0)
             } else {
                 ui.available_height().max(0.0)
             };
+            let footer_space = if actions.is_empty() {
+                0.0
+            } else {
+                widgets::action_row_height(ui, actions) + ui.spacing().item_spacing.y + 8.0
+            };
             let area = if self.hscroll {
                 egui::ScrollArea::both()
             } else {
                 egui::ScrollArea::vertical()
             };
+            let area = area
+                .id_salt(self.id.with("body"))
+                .min_scrolled_height(0.0)
+                .min_scrolled_width(0.0)
+                .auto_shrink([false, fit]);
+            let finish = |ui: &mut Ui, value| {
+                if actions.is_empty() {
+                    footer(ui, value)
+                } else {
+                    ui.add_space(8.0);
+                    widgets::action_row(ui, |ui| footer(ui, value))
+                }
+            };
             Some(
                 ui.vertical(|ui| {
-                    if fit && self.fit_content_height {
+                    if fit {
                         // Changing bounds resets egui's cursor; isolate it from the caption.
                         ui.set_max_height(max_height);
                     }
-                    area.id_salt(self.id.with("body"))
-                        .max_height(max_height)
-                        .min_scrolled_height(if fit && !self.fit_content_height {
-                            max_height
-                        } else {
-                            max_height.min(64.0)
-                        })
-                        .auto_shrink([false, fit])
-                        .show(ui, add)
-                        .inner
+                    if footer_space > 0.0 && max_height < footer_space + 44.0 {
+                        // At extreme scale a fixed footer would consume the entire viewport.
+                        area.max_height(max_height)
+                            .show(ui, |ui| {
+                                let body = add(ui);
+                                finish(ui, body)
+                            })
+                            .inner
+                    } else {
+                        let body = area
+                            .max_height(max_height - footer_space)
+                            .show(ui, add)
+                            .inner;
+                        finish(ui, body)
+                    }
                 })
                 .inner,
             )
@@ -540,31 +592,54 @@ impl<'a> Dialog<'a> {
         state: &DialogState,
         touch_allowed: bool,
     ) -> TitleActions {
-        let p = Palette::of_ui(ui);
         let mut actions = TitleActions::default();
-        // Registered before the caption buttons so they stay on top for hit testing.
-        let title_click = ui.interact(
-            Rect::from_min_size(
-                ui.cursor().min,
-                vec2(ui.available_width(), TITLE_ROW_HEIGHT),
-            ),
-            self.id.with("title_click"),
-            Sense::CLICK,
+        let close_only = self.modal && !self.resizable;
+        let row = Rect::from_min_size(
+            ui.cursor().min,
+            vec2(ui.available_width(), TITLE_ROW_HEIGHT),
         );
+        let margin = ui.spacing().window_margin;
+        let band = Rect::from_min_max(
+            row.min - vec2(margin.leftf(), margin.topf()),
+            row.max
+                + vec2(
+                    margin.rightf(),
+                    if state.hidden { margin.bottomf() } else { 8.0 },
+                ),
+        );
+        let radius = Tokens::RADIUS_L - 1;
+        let bottom = if state.hidden { radius } else { 0 };
+        ui.painter().rect_filled(
+            band,
+            CornerRadius {
+                nw: radius,
+                ne: radius,
+                sw: bottom,
+                se: bottom,
+            },
+            INK,
+        );
+        // Registered before the caption buttons so they stay on top for hit testing.
+        let title_click = ui.interact(row, self.id.with("title_click"), Sense::CLICK);
         ui.allocate_ui_with_layout(
             vec2(ui.available_width(), TITLE_ROW_HEIGHT),
             Layout::left_to_right(Align::Center),
             |ui| {
-                let caption_width = if state.hidden {
+                let caption_width = if close_only {
+                    Tokens::ICON_BUTTON
+                } else if state.hidden {
                     2.0 * Tokens::ICON_BUTTON + Tokens::SPACE_XS
                 } else {
                     3.0 * Tokens::ICON_BUTTON + 2.0 * Tokens::SPACE_XS
                 };
-                if let Some(icon) = self.icon {
+                if let Some(icon) = self.icon
+                    && ui.available_width() > caption_width + 110.0
+                    && crate::fonts::ensure_icon_symbol(ui.ctx(), icon)
+                {
                     ui.label(
                         RichText::new(icon)
-                            .font(FontId::proportional(crate::icons::SIZE_SMALL))
-                            .color(p.accent),
+                            .font(FontId::proportional(20.0))
+                            .color(MINT),
                     );
                 }
                 ui.add_sized(
@@ -573,15 +648,11 @@ impl<'a> Dialog<'a> {
                             .max(0.0),
                         TITLE_ROW_HEIGHT,
                     ),
-                    egui::Label::new(
-                        RichText::new(self.title)
-                            .strong()
-                            .size(Tokens::FONT_HEADING)
-                            .color(p.text),
-                    )
-                    .truncate()
-                    .selectable(false),
-                );
+                    egui::Label::new(RichText::new(self.title).strong().size(17.0).color(PAPER))
+                        .truncate()
+                        .selectable(false),
+                )
+                .on_hover_text(self.title);
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = Tokens::SPACE_XS;
                     ui.add_space((ui.available_width() - caption_width).max(0.0));
@@ -590,9 +661,11 @@ impl<'a> Dialog<'a> {
                     } else {
                         (crate::icons::MINIMIZE, &labels.hide)
                     };
-                    actions.toggle_hidden =
-                        chrome_button(ui, icon, label, false).clicked() && touch_allowed;
-                    if !state.hidden {
+                    if !close_only {
+                        actions.toggle_hidden =
+                            chrome_button(ui, icon, label, false).clicked() && touch_allowed;
+                    }
+                    if !state.hidden && !close_only {
                         let (icon, label) = if state.maximized {
                             (crate::icons::RESTORE, &labels.restore)
                         } else {
@@ -607,7 +680,7 @@ impl<'a> Dialog<'a> {
                 });
             },
         );
-        if title_click.double_clicked() && touch_allowed {
+        if !close_only && title_click.double_clicked() && touch_allowed {
             if state.hidden {
                 actions.toggle_hidden = true;
             } else {
@@ -627,14 +700,13 @@ struct TitleActions {
 
 /// A 28 px title-row button with a 16 px glyph (Fluent caption-button sizing).
 fn chrome_button(ui: &mut Ui, icon: &str, label: &str, destructive: bool) -> Response {
-    let p = Palette::of_ui(ui);
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(Tokens::ICON_BUTTON), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
     if ui.is_rect_visible(rect) {
         let hovered = response.hovered() && ui.is_enabled();
         let fill = match (hovered, destructive) {
-            (true, true) => p.danger,
-            (true, false) => p.surface_alt,
+            (true, true) => Palette::light(INK).danger,
+            (true, false) => Color32::from_white_alpha(32),
             _ => Color32::TRANSPARENT,
         };
         ui.painter()
@@ -643,24 +715,19 @@ fn chrome_button(ui: &mut Ui, icon: &str, label: &str, destructive: bool) -> Res
             ui.painter().rect_stroke(
                 rect,
                 CornerRadius::same(Tokens::RADIUS_S),
-                Stroke::new(2.0, p.accent),
+                Stroke::new(2.0, MINT),
                 StrokeKind::Inside,
             );
         }
-        let color = if !ui.is_enabled() {
-            p.text_muted.gamma_multiply(0.5)
-        } else if hovered && destructive {
-            Color32::WHITE
-        } else {
-            p.text_muted
-        };
-        ui.painter().text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            icon,
-            FontId::proportional(crate::icons::SIZE_SMALL),
-            color,
-        );
+        if crate::fonts::ensure_icon_symbol(ui.ctx(), icon) {
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                icon,
+                FontId::proportional(crate::icons::SIZE_SMALL),
+                PAPER,
+            );
+        }
     }
     response.on_hover_text(label)
 }
@@ -668,10 +735,26 @@ fn chrome_button(ui: &mut Ui, icon: &str, label: &str, destructive: bool) -> Res
 /// A wrapping row of tabs, each with a 16 px icon and a label, for multi-page dialogs.
 /// Returns `true` when the selection changed.
 pub fn tab_bar<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, tabs: &[(T, &str, &str)]) -> bool {
+    tabs_ui(ui, value, tabs, false)
+}
+
+/// The same navigation as [`tab_bar`], in a dedicated sidebar.
+pub fn tab_rail<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, tabs: &[(T, &str, &str)]) -> bool {
+    tabs_ui(ui, value, tabs, true)
+}
+
+fn tabs_ui<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    value: &mut T,
+    tabs: &[(T, &str, &str)],
+    rail: bool,
+) -> bool {
     crate::fonts::ensure_icon_font(ui.ctx());
     let p = Palette::of_ui(ui);
     let touch_allowed = crate::widgets::touch_activation_allowed(ui.ctx());
     let mut changed = false;
+    let width = ui.available_width();
+    let (selected_fill, selected_text) = p.primary();
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = Tokens::SPACE_XS;
         for (tab, icon, label) in tabs {
@@ -682,9 +765,14 @@ pub fn tab_bar<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, tabs: &[(T, &str
                 .layout_no_wrap((*label).to_owned(), font.clone(), p.text)
                 .size()
                 .x;
+            let padding = crate::icons::SIZE_SMALL + Tokens::SPACE_S + Tokens::SPACE_M * 2.0;
             let size = vec2(
-                crate::icons::SIZE_SMALL + Tokens::SPACE_S + label_width + Tokens::SPACE_M * 2.0,
-                Tokens::ICON_BUTTON + 4.0,
+                if rail {
+                    width
+                } else {
+                    (label_width + padding).min(width)
+                },
+                if rail { 40.0 } else { 34.0 },
             );
             let (rect, response) = ui.allocate_exact_size(size, Sense::click());
             response
@@ -698,48 +786,50 @@ pub fn tab_bar<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, tabs: &[(T, &str
                 if selected || hovered {
                     ui.painter().rect_filled(
                         rect,
-                        CornerRadius::same(Tokens::RADIUS_S),
+                        CornerRadius::same(Tokens::RADIUS_M),
                         if selected {
-                            p.accent_soft
+                            selected_fill
                         } else {
                             p.surface_alt
                         },
                     );
                 }
-                if selected {
-                    let bar = Rect::from_min_max(
-                        Pos2::new(rect.left() + 6.0, rect.bottom() - 2.5),
-                        Pos2::new(rect.right() - 6.0, rect.bottom()),
-                    );
-                    ui.painter()
-                        .rect_filled(bar, CornerRadius::same(1), p.accent);
-                }
                 if response.has_focus() {
                     ui.painter().rect_stroke(
                         rect,
-                        CornerRadius::same(Tokens::RADIUS_S),
-                        Stroke::new(2.0, p.accent),
+                        CornerRadius::same(Tokens::RADIUS_M),
+                        Stroke::new(2.0, if selected { selected_text } else { p.text }),
                         StrokeKind::Inside,
                     );
                 }
-                let icon_color = if selected { p.accent } else { p.text_muted };
+                let icon_color = if selected {
+                    selected_text
+                } else {
+                    p.text_muted
+                };
                 let left = rect.left() + Tokens::SPACE_M;
-                ui.painter().text(
-                    Pos2::new(left, rect.center().y),
-                    Align2::LEFT_CENTER,
-                    *icon,
-                    FontId::proportional(crate::icons::SIZE_SMALL),
-                    icon_color,
+                if crate::fonts::ensure_icon_symbol(ui.ctx(), icon) {
+                    ui.painter().text(
+                        Pos2::new(left, rect.center().y),
+                        Align2::LEFT_CENTER,
+                        *icon,
+                        FontId::proportional(crate::icons::SIZE_SMALL),
+                        icon_color,
+                    );
+                }
+                let text = egui::WidgetText::from(RichText::new(*label).font(font)).into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Truncate),
+                    (size.x - padding).max(0.0),
+                    egui::TextStyle::Button,
                 );
-                ui.painter().text(
+                ui.painter().galley(
                     Pos2::new(
                         left + crate::icons::SIZE_SMALL + Tokens::SPACE_S,
-                        rect.center().y,
+                        rect.center().y - text.size().y / 2.0,
                     ),
-                    Align2::LEFT_CENTER,
-                    *label,
-                    font,
-                    if selected { p.text } else { p.text_muted },
+                    text,
+                    if selected { selected_text } else { p.text },
                 );
             }
             response.on_hover_text(*label);
@@ -843,6 +933,47 @@ mod tests {
         let rect = ctx.memory(|memory| memory.area_rect(id)).unwrap();
         assert!(rect.width() <= 460.0, "{rect:?}");
         assert!(rect.height() <= 220.0, "{rect:?}");
+    }
+
+    #[test]
+    fn long_report_keeps_wrapped_choices_visible_and_returns_the_original_index() {
+        use egui_kittest::{Harness, kittest::Queryable};
+        let message = "Review these changes before continuing.\n".repeat(100);
+        let mut h = Harness::builder()
+            .with_size(vec2(320.0, 360.0))
+            .with_context_setup(|ctx| ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu))
+            .build_ui_state(
+                |ui, pressed: &mut Option<usize>| {
+                    if pressed.is_none() {
+                        *pressed = confirm_dialog(
+                            ui.ctx(),
+                            "wrap",
+                            "File changed",
+                            &message,
+                            &[
+                                ("Overwrite", DialogButton::Danger),
+                                ("Save a separate project", DialogButton::Primary),
+                                ("Compare", DialogButton::Secondary),
+                                ("Cancel", DialogButton::Secondary),
+                            ],
+                        );
+                    }
+                },
+                None,
+            );
+        h.run_steps(5);
+        let bounds = Dialog::bounds(&h.ctx).expand(1.0);
+        for name in ["Overwrite", "Save a separate project", "Compare", "Cancel"] {
+            let rect = h.get_by_role_and_label(Role::Button, name).rect();
+            assert!(
+                bounds.contains_rect(rect),
+                "{name}: {rect:?} outside {bounds:?}"
+            );
+        }
+        h.get_by_role_and_label(Role::Button, "Save a separate project")
+            .click();
+        h.run_steps(3);
+        assert_eq!(*h.state(), Some(1));
     }
 
     #[test]
