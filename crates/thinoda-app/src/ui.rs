@@ -881,16 +881,27 @@ fn card_inline_size_control(
 }
 
 pub(crate) fn scroll_menu(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
-    let margin = egui::Frame::menu(ui.style()).total_margin().sum().y;
-    let height = (ui.ctx().content_rect().height() - margin).max(0.0);
+    let margin = egui::Frame::menu(ui.style()).total_margin().sum();
+    let bounds = (ui.ctx().content_rect().size() - margin).max(egui::Vec2::ZERO);
+    let sizing = ui.is_sizing_pass();
     // A popup's initial sizing height must not become the permanent scroll limit.
-    ui.set_max_height(height);
+    ui.set_max_height(bounds.y);
     egui::ScrollArea::vertical()
         .id_salt("menu_scroll")
-        .max_height(height)
+        // Once measured, keep the popup width. Repeatedly shrinking to the
+        // pixel-snapped content can shave a pixel off each frame at 150%.
+        .auto_shrink([sizing, true])
+        .max_width(bounds.x)
+        .max_height(bounds.y)
         .min_scrolled_height(0.0)
         .show(ui, |ui| {
             content(ui);
+            if sizing {
+                // Allow for snapping the two content edges to physical pixels.
+                ui.set_min_width(
+                    (ui.min_size().x + 1.0 / ui.pixels_per_point()).min(ui.available_width()),
+                );
+            }
             reveal_changed_focus(ui);
         });
 }
@@ -1432,7 +1443,7 @@ pub(crate) fn menu_button(
     if open {
         ui.style_mut().visuals.widgets.inactive = ui.style().visuals.widgets.open;
     }
-    let response = ui.add(button.button);
+    let response = ui.add(button.button.truncate());
     ui.style_mut().visuals.widgets.inactive = inactive;
     let mut clipped = response.clone();
     // SubMenu uses rect for hover; a scrolled-out row must not cover visible items.
@@ -3730,7 +3741,6 @@ impl ThinodaApp {
     ) {
         ui.set_width((ui.ctx().content_rect().width() - 32.0).clamp(1.0, 340.0));
         ui.spacing_mut().interact_size.y = 36.0;
-        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
         let chevron = if thinoda_ui::fonts::ensure_icon_symbol(ui.ctx(), icons::CHEVRON_RIGHT) {
             icons::CHEVRON_RIGHT
         } else {
@@ -3772,7 +3782,7 @@ impl ThinodaApp {
             if let Some((label, _, enabled)) = submenu(self, entry) {
                 let opened = ui
                     .add_enabled_ui(enabled, |ui| {
-                        ui.add(egui::Button::new(label).right_text(chevron))
+                        ui.add(egui::Button::new(label).right_text(chevron).truncate())
                             .accessible_name(label)
                     })
                     .inner
@@ -3845,7 +3855,9 @@ impl ThinodaApp {
                 widgets::caption(ui, text);
             }
             MenuEntry::ClearRecent => {
-                if ui.button(t("Clear Recent")).clicked()
+                if ui
+                    .add(egui::Button::new(t("Clear Recent")).truncate())
+                    .clicked()
                     && widgets::touch_activation_allowed(ui.ctx())
                 {
                     self.settings.clear_recent();
@@ -7136,7 +7148,7 @@ impl ThinodaApp {
                     }
                     if *convertible
                         && ui
-                            .button(t(crate::markup_text::CONVERT))
+                            .add(egui::Button::new(t(crate::markup_text::CONVERT)).truncate())
                             .on_hover_text(t(crate::markup_text::CONVERT_HINT))
                             .clicked()
                         && widgets::touch_activation_allowed(ui.ctx())
@@ -8275,6 +8287,7 @@ impl ThinodaApp {
                             return;
                         }
                         scroll_menu(ui, |ui| {
+                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                             // Create, edit, clipboard, order, export, then the destructive row.
                             for group in [
                                 &[("New Sheet", Cmd::NewSheet)][..],

@@ -603,8 +603,12 @@ graph TD
   `format_list_bulleted`); sizes follow Microsoft ribbon and Fluent tiers
   (`SIZE_SMALL` 16 for menus, Quick Access and status bar, `SIZE_TOOLBAR` 20, `SIZE_MEDIUM` 24, `SIZE_LARGE` 32 points);
   icons inherit the text/semantic color, so Light and Dark need no separate
-  assets. Menu items show the same 16-point command icon in a reserved slot while
-  their accessible name stays the localized label. The font is registered as a fallback of the Proportional and Monospace
+  assets. Menu rows reserve the 16-point icon and shortcut on one line. The
+  popup keeps its measured width while scrolling so fractional display scaling
+  cannot repeatedly round it down. When space runs out, only the command label
+  is shortened; its full text remains available on hover and to assistive
+  technology. Explanatory captions can still wrap.
+  The font is registered as a fallback of the Proportional and Monospace
   families on native and web; `ensure_icon_font` installs it on demand for hosts
   and test harnesses that did not run `install_fallbacks`.
   Short viewports switch to a bounded Ribbon menu. Tab-strip scrollbars cannot

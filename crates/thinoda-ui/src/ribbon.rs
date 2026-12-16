@@ -119,7 +119,8 @@ pub fn menu_item(
     if let Some(shortcut) = shortcut {
         button = button.shortcut_text(shortcut);
     }
-    let response = button.atom_ui(ui);
+    // Only the label may shrink; the icon and accelerator keep their own slots.
+    let response = button.truncate().atom_ui(ui);
     if let (Some(icon), Some(rect)) = (icon, response.rect(slot)) {
         let color = if ui.is_enabled() {
             icon.tone.color(ui.visuals().dark_mode, true)
@@ -128,7 +129,15 @@ pub fn menu_item(
         };
         icon.paint(ui, rect, color);
     }
-    response.response
+    let row = response.response;
+    if row
+        .intrinsic_size()
+        .is_some_and(|size| size.x > row.rect.width())
+    {
+        row.on_hover_text(label).on_disabled_hover_text(label)
+    } else {
+        row
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -526,6 +535,37 @@ mod tests {
         for size in &sizes[1..] {
             assert!((*size - sizes[0]).abs() < 0.01, "{sizes:?}");
         }
+    }
+
+    #[test]
+    fn narrow_menu_elides_only_the_label_and_keeps_the_full_accessible_name() {
+        let label = "Duplicate the selected object and all its children";
+        let mut h = Harness::builder()
+            .with_size(vec2(200.0, 80.0))
+            .build_ui(|ui| {
+                menu_item(ui, None, label, Some("Ctrl+D".into()));
+            });
+        h.run_steps(3);
+        let row = h
+            .get_by_role_and_label(Role::Button, &format!("{label} Ctrl+D"))
+            .rect();
+        let text = |value: &str| {
+            h.output()
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == value => Some(text),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let title = text(label);
+        let hint = text("Ctrl+D");
+        assert_eq!(title.galley.rows.len(), 1);
+        assert!(title.galley.elided);
+        assert!(!hint.galley.elided);
+        assert!(title.pos.x + title.galley.size().x < hint.pos.x);
+        assert!(hint.pos.x + hint.galley.size().x <= row.right());
     }
 
     #[test]
