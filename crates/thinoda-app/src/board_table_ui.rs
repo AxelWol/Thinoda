@@ -87,86 +87,94 @@ impl ThinodaApp {
         let cell = table.cell(*selected).copied();
         let enabled = !canvas.is_locked(table_id) && !doc.view.has_active_canvas_gesture();
         let mut action = None;
-        ui.strong(t("Table"));
-        if let Some(cell) = cell {
-            for (label, next, available) in [
-                (
-                    "Insert row above",
-                    TableAction::Insert(TableAxis::Row, cell.start(TableAxis::Row)),
-                    rows < MAX_TABLE_TRACKS && (rows + 1) * columns <= MAX_TABLE_SLOTS,
-                ),
-                (
-                    "Insert row below",
-                    TableAction::Insert(
+        crate::ui::menu_button(ui, t("Table"), |ui| {
+            if let Some(cell) = cell {
+                for (label, next, available) in [
+                    (
+                        "Insert row above",
+                        TableAction::Insert(TableAxis::Row, cell.start(TableAxis::Row)),
+                        rows < MAX_TABLE_TRACKS && (rows + 1) * columns <= MAX_TABLE_SLOTS,
+                    ),
+                    (
+                        "Insert row below",
+                        TableAction::Insert(
+                            TableAxis::Row,
+                            cell.start(TableAxis::Row) + cell.span(TableAxis::Row),
+                        ),
+                        rows < MAX_TABLE_TRACKS && (rows + 1) * columns <= MAX_TABLE_SLOTS,
+                    ),
+                    (
+                        "Insert column left",
+                        TableAction::Insert(TableAxis::Column, cell.start(TableAxis::Column)),
+                        columns < MAX_TABLE_TRACKS && rows * (columns + 1) <= MAX_TABLE_SLOTS,
+                    ),
+                    (
+                        "Insert column right",
+                        TableAction::Insert(
+                            TableAxis::Column,
+                            cell.start(TableAxis::Column) + cell.span(TableAxis::Column),
+                        ),
+                        columns < MAX_TABLE_TRACKS && rows * (columns + 1) <= MAX_TABLE_SLOTS,
+                    ),
+                    (
+                        "Delete row",
+                        TableAction::Delete(TableAxis::Row, cell.start(TableAxis::Row)),
+                        rows > 1,
+                    ),
+                    (
+                        "Delete column",
+                        TableAction::Delete(TableAxis::Column, cell.start(TableAxis::Column)),
+                        columns > 1,
+                    ),
+                ] {
+                    if matches!(next, TableAction::Delete(TableAxis::Row, _)) {
+                        ui.separator();
+                    }
+                    if ui
+                        .add_enabled(enabled && available, egui::Button::new(t(label)))
+                        .clicked()
+                    {
+                        action = Some(next);
+                    }
+                }
+                if (cell.row_span > 1 || cell.column_span > 1)
+                    && ui
+                        .add_enabled(enabled, egui::Button::new(t("Unmerge cells")))
+                        .clicked()
+                {
+                    action = Some(TableAction::Unmerge(cell.id));
+                }
+            } else {
+                for (label, axis, index, available) in [
+                    (
+                        "Insert row below",
                         TableAxis::Row,
-                        cell.start(TableAxis::Row) + cell.span(TableAxis::Row),
+                        rows,
+                        rows < MAX_TABLE_TRACKS && (rows + 1) * columns <= MAX_TABLE_SLOTS,
                     ),
-                    rows < MAX_TABLE_TRACKS && (rows + 1) * columns <= MAX_TABLE_SLOTS,
-                ),
-                (
-                    "Insert column left",
-                    TableAction::Insert(TableAxis::Column, cell.start(TableAxis::Column)),
-                    columns < MAX_TABLE_TRACKS && rows * (columns + 1) <= MAX_TABLE_SLOTS,
-                ),
-                (
-                    "Insert column right",
-                    TableAction::Insert(
+                    (
+                        "Insert column right",
                         TableAxis::Column,
-                        cell.start(TableAxis::Column) + cell.span(TableAxis::Column),
+                        columns,
+                        columns < MAX_TABLE_TRACKS && rows * (columns + 1) <= MAX_TABLE_SLOTS,
                     ),
-                    columns < MAX_TABLE_TRACKS && rows * (columns + 1) <= MAX_TABLE_SLOTS,
-                ),
-                (
-                    "Delete row",
-                    TableAction::Delete(TableAxis::Row, cell.start(TableAxis::Row)),
-                    rows > 1,
-                ),
-                (
-                    "Delete column",
-                    TableAction::Delete(TableAxis::Column, cell.start(TableAxis::Column)),
-                    columns > 1,
-                ),
-            ] {
-                if ui
-                    .add_enabled(enabled && available, egui::Button::new(t(label)))
-                    .clicked()
-                {
-                    action = Some(next);
+                ] {
+                    if ui
+                        .add_enabled(enabled && available, egui::Button::new(t(label)))
+                        .clicked()
+                    {
+                        action = Some(TableAction::Insert(axis, index));
+                    }
                 }
             }
-            if (cell.row_span > 1 || cell.column_span > 1)
-                && ui
-                    .add_enabled(enabled, egui::Button::new(t("Unmerge cells")))
-                    .clicked()
-            {
-                action = Some(TableAction::Unmerge(cell.id));
+            if action.is_some() {
+                ui.close();
             }
-        } else {
-            for (label, axis, index, available) in [
-                (
-                    "Insert row below",
-                    TableAxis::Row,
-                    rows,
-                    rows < MAX_TABLE_TRACKS && (rows + 1) * columns <= MAX_TABLE_SLOTS,
-                ),
-                (
-                    "Insert column right",
-                    TableAxis::Column,
-                    columns,
-                    columns < MAX_TABLE_TRACKS && rows * (columns + 1) <= MAX_TABLE_SLOTS,
-                ),
-            ] {
-                if ui
-                    .add_enabled(enabled && available, egui::Button::new(t(label)))
-                    .clicked()
-                {
-                    action = Some(TableAction::Insert(axis, index));
-                }
-            }
-        }
-        if let Some(action) = action {
+        });
+        if let Some(action) = action
+            && widgets::touch_activation_allowed(ui.ctx())
+        {
             self.apply_table_action(table_id, action);
-            ui.close();
         }
         ui.separator();
         true

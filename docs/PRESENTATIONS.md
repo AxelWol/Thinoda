@@ -182,7 +182,7 @@ should be retained rather than reimplemented as new scope.
 
 ## Authoring and playback
 
-Open **View > Edit Presentation** and generate a draft or add the branch/Zone
+Open **View > Slides > Edit Presentation** and generate a draft or add the branch/Zone
 selected in the map. The slide strip becomes a vertical rail in a wide workspace
 and a horizontal strip in a narrow one. Select a thumbnail to edit that slide;
 use **Duplicate Slide**, **Move Up**, **Move Down** and **Remove Slide** to shape

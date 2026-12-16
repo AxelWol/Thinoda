@@ -1381,7 +1381,7 @@ fn topic_toolbar_measure_key(
     }
 }
 
-fn menu_button(
+pub(crate) fn menu_button(
     ui: &mut Ui,
     label: impl Into<egui::WidgetText>,
     content: impl FnOnce(&mut Ui),
@@ -1464,7 +1464,7 @@ pub(crate) fn guarded_menu_button(
     if !widgets::touch_activation_allowed(ui.ctx()) {
         menu.button = menu.button.sense(Sense::hover());
     }
-    if detached_menus(ui.ctx()) {
+    if detached_menus(ui.ctx()) || ui.ctx().content_rect().width() < 560.0 {
         return detached_menu(ui, menu.button, content);
     }
     let (response, inner) = menu.ui(ui, |ui| scroll_menu(ui, content));
@@ -1522,6 +1522,7 @@ fn detached_menu(
         .show(|ui| {
             ui.data_mut(|data| data.insert_temp(drill_path_key(), drill_path));
             scroll_menu(ui, content);
+            ui.data_mut(|data| data.remove::<egui::Id>(drill_path_key()));
         });
     egui::InnerResponse::new(inner.map(|inner| inner.inner), response)
 }
@@ -3341,18 +3342,9 @@ impl ThinodaApp {
             && self.launch.is_none()
             && !ctx.text_edit_focused()
         {
-            [
-                Key::Num1,
-                Key::Num2,
-                Key::Num3,
-                Key::Num4,
-                Key::Num5,
-                Key::Num6,
-                Key::Num7,
-                Key::Num8,
-            ]
-            .into_iter()
-            .position(|key| ctx.input_mut(|input| input.consume_key(Modifiers::ALT, key)))
+            crate::menus::MENU_ACCESS_KEYS
+                .into_iter()
+                .position(|key| ctx.input_mut(|input| input.consume_key(Modifiers::ALT, key)))
         } else {
             None
         };
@@ -3499,17 +3491,11 @@ impl ThinodaApp {
                                 .any(|f| self.command_available(&Cmd::Export(*f))),
                             |ui| {
                                 guarded_menu_button(ui, RichText::new(icons::EXPORT), |ui| {
-                                    for f in EXPORT_MENU {
-                                        if ui
-                                            .add_enabled(
-                                                self.command_available(&Cmd::Export(*f)),
-                                                egui::Button::new(t(f.label())),
-                                            )
-                                            .clicked()
-                                        {
-                                            cmd = Some(Cmd::Export(*f));
-                                        }
-                                    }
+                                    self.render_menu_entries(
+                                        ui,
+                                        &crate::menus::file_exports(),
+                                        &mut cmd,
+                                    );
                                 })
                                 .response
                                 .accessible_name(t("Export"))
@@ -3580,9 +3566,12 @@ impl ThinodaApp {
         entries: &[crate::menus::MenuEntry],
         cmd: &mut Option<Cmd>,
     ) {
-        ui.set_min_width(220.0);
-        if detached_menus(ui.ctx()) && egui::containers::menu::is_in_menu(ui) {
-            self.render_drill_menu_entries(ui, entries, cmd);
+        let width = (ui.ctx().content_rect().width() - 32.0).max(0.0);
+        ui.set_min_width(width.min(220.0));
+        if let Some(path_id) = ui.data(|data| data.get_temp::<egui::Id>(drill_path_key())) {
+            ui.set_width(width.min(340.0));
+            ui.spacing_mut().interact_size.y = 36.0;
+            self.render_drill_menu_entries(ui, path_id, entries, cmd);
             return;
         }
         for entry in entries {
@@ -3594,12 +3583,15 @@ impl ThinodaApp {
     fn render_drill_menu_entries(
         &mut self,
         ui: &mut Ui,
+        path_id: egui::Id,
         entries: &[crate::menus::MenuEntry],
         cmd: &mut Option<Cmd>,
     ) {
         use crate::menus::MenuEntry;
-        let Some(path_id) = ui.data(|data| data.get_temp::<egui::Id>(drill_path_key())) else {
-            return;
+        let chevron = if thinoda_ui::fonts::ensure_icon_symbol(ui.ctx(), icons::CHEVRON_RIGHT) {
+            icons::CHEVRON_RIGHT
+        } else {
+            ">"
         };
         let mut path: Vec<usize> = ui.data(|data| data.get_temp(path_id)).unwrap_or_default();
         let mut level = entries;
@@ -3619,22 +3611,25 @@ impl ThinodaApp {
         let touch_allowed = widgets::touch_activation_allowed(ui.ctx());
         let mut next = None;
         if let Some(heading) = heading {
-            if ui
-                .button(format!("{} {}", icons::ARROW_LEFT, t("Back")))
-                .accessible_name(t("Back"))
-                .clicked()
-                && touch_allowed
-            {
-                next = Some(path[..path.len() - 1].to_vec());
-            }
-            ui.label(RichText::new(heading).strong());
+            ui.horizontal(|ui| {
+                if ui
+                    .button(format!("{} {}", icons::ARROW_LEFT, t("Back")))
+                    .accessible_name(t("Back"))
+                    .clicked()
+                    && touch_allowed
+                {
+                    next = Some(path[..path.len() - 1].to_vec());
+                }
+                ui.add(egui::Label::new(RichText::new(heading).strong()).truncate())
+                    .on_hover_text(heading);
+            });
             ui.separator();
         }
         for (index, entry) in level.iter().enumerate() {
             if let MenuEntry::Submenu { label, entries } = entry {
                 let opened = ui
                     .add_enabled_ui(self.menu_entries_available(entries), |ui| {
-                        ui.add(egui::Button::new(label.as_str()).right_text(icons::CHEVRON_RIGHT))
+                        ui.add(egui::Button::new(label.as_str()).right_text(chevron))
                             .accessible_name(label.as_str())
                     })
                     .inner
@@ -3647,6 +3642,7 @@ impl ThinodaApp {
             }
         }
         if let Some(next) = next {
+            ui.scroll_to_rect(egui::Rect::from_pos(ui.min_rect().min), Some(Align::Min));
             ui.data_mut(|data| data.insert_temp(path_id, next));
             ui.ctx().request_repaint();
         }
@@ -3664,12 +3660,24 @@ impl ThinodaApp {
                 let shortcut = Self::shortcut_hint_for_mode(ui.ctx(), command, self.mode);
                 let response = ui
                     .add_enabled_ui(self.command_available(command), |ui| {
-                        thinoda_ui::ribbon::menu_item(
-                            ui,
-                            Some(crate::command_icons::command_glyph(command)),
-                            label,
-                            shortcut,
-                        )
+                        let mut glyph = crate::command_icons::command_glyph(command);
+                        let checked = self.menu_checked(ui.ctx(), command);
+                        if checked {
+                            glyph.symbol = icons::CHECK;
+                            glyph.badge = None;
+                        }
+                        let row = thinoda_ui::ribbon::menu_item(ui, Some(glyph), label, shortcut);
+                        if checked {
+                            row.widget_info(|| {
+                                egui::WidgetInfo::selected(
+                                    egui::Role::Button,
+                                    ui.is_enabled(),
+                                    true,
+                                    label,
+                                )
+                            });
+                        }
+                        row
                     })
                     .inner;
                 let response = if let Cmd::OpenPath(path) = command {
@@ -3699,6 +3707,7 @@ impl ThinodaApp {
                 {
                     self.settings.clear_recent();
                     self.save_settings();
+                    ui.close();
                 }
             }
         }
@@ -5555,19 +5564,37 @@ impl ThinodaApp {
     }
 
     pub(crate) fn selection_context_actions(&mut self, ui: &mut Ui) -> Option<Cmd> {
-        fn applicable(app: &ThinodaApp, entries: Vec<CtxEntry>) -> Vec<CtxEntry> {
+        fn applicable(app: &ThinodaApp, entries: Vec<CtxEntry>, topics: bool) -> Vec<CtxEntry> {
             entries
                 .into_iter()
                 .filter_map(|entry| match entry {
                     CtxEntry::Command { ref command, .. } => {
-                        app.command_available(command).then_some(entry)
+                        // The compact strip immediately above already exposes these commands.
+                        let direct = if topics {
+                            matches!(
+                                command,
+                                Cmd::Canvas(
+                                    Action::InsertChild
+                                        | Action::StartRelationship
+                                        | Action::ToggleTodo
+                                ) | Cmd::EditField(FocusField::Notes | FocusField::Hyperlink)
+                                    | Cmd::Labels
+                            )
+                        } else {
+                            matches!(
+                                command,
+                                Cmd::Canvas(Action::Copy | Action::Duplicate | Action::Delete)
+                                    | Cmd::EditSmartData
+                            )
+                        };
+                        (!direct && app.command_available(command)).then_some(entry)
                     }
                     CtxEntry::Submenu {
                         label,
                         icon,
                         entries,
                     } => {
-                        let entries = applicable(app, entries);
+                        let entries = applicable(app, entries, topics);
                         (!entries.is_empty()).then_some(CtxEntry::Submenu {
                             label,
                             icon,
@@ -5582,11 +5609,11 @@ impl ThinodaApp {
                 .collect()
         }
         let (_, entries) = self.canvas_context_menu();
-        let entries = applicable(self, entries);
         let mut picked = None;
         let topics = self.doc().is_some_and(|doc| {
             !doc.view.selection.is_empty() && doc.view.board_selection.is_empty()
         });
+        let entries = applicable(self, entries, topics);
         ui.horizontal_wrapped(|ui| {
             if topics {
                 for (icon, label, command) in [
@@ -6042,7 +6069,7 @@ impl ThinodaApp {
                 });
             });
             if ids.len() == 1 {
-                ui.menu_button(t("More style options"), |ui| {
+                menu_button(ui, t("More style options"), |ui| {
                     self.board_card_geometry_properties(ui)
                 });
             }
@@ -6895,7 +6922,7 @@ impl ThinodaApp {
                         .accessible_name(label)
                         .clicked()
                     };
-                    if clicked {
+                    if clicked && widgets::touch_activation_allowed(ui.ctx()) {
                         *cmd = Some(command.clone());
                         ui.close();
                     }
@@ -6909,6 +6936,7 @@ impl ThinodaApp {
                     if ui
                         .add_enabled(*available, egui::Checkbox::new(&mut value, t("Markdown")))
                         .clicked()
+                        && widgets::touch_activation_allowed(ui.ctx())
                     {
                         *toggle_markup = Some(crate::context_menus::MarkupMenuAction::Toggle);
                         ui.close();
@@ -6918,6 +6946,7 @@ impl ThinodaApp {
                             .button(t(crate::markup_text::CONVERT))
                             .on_hover_text(t(crate::markup_text::CONVERT_HINT))
                             .clicked()
+                        && widgets::touch_activation_allowed(ui.ctx())
                     {
                         *toggle_markup =
                             Some(crate::context_menus::MarkupMenuAction::ConvertFormatting);
@@ -7312,6 +7341,7 @@ impl ThinodaApp {
 
     pub(crate) fn outliner(&mut self, ui: &mut Ui, ribbon_only: bool) -> bool {
         let ctx = ui.ctx().clone();
+        let touch_actions_allowed = widgets::touch_activation_allowed(&ctx);
         let mut fim_record = None;
         let mut fim_node_request = None;
         if !ribbon_only
@@ -7322,22 +7352,22 @@ impl ThinodaApp {
             })
         {
             ui.horizontal_wrapped(|ui| {
-                if ui.button(t("Edit FIM node")).clicked() {
+                if ui.button(t("Edit FIM node")).clicked() && touch_actions_allowed {
                     fim_node_request = Some((record, None));
                 }
-                if ui.button(t("Add FIM child")).clicked() {
+                if ui.button(t("Add FIM child")).clicked() && touch_actions_allowed {
                     fim_node_request = Some((record, Some(crate::fim::FimInsertion::Child)));
                 }
                 if ui
                     .add_enabled(can_insert, egui::Button::new(t("Insert FIM node after")))
                     .clicked()
+                    && touch_actions_allowed
                 {
                     fim_node_request = Some((record, Some(crate::fim::FimInsertion::After)));
                 }
             });
         }
         let shortcuts = self.active_canvas_bindings(ctx.os());
-        let touch_actions_allowed = widgets::touch_activation_allowed(&ctx);
         let p = Palette::of_ui(ui);
         let show_toolbar = ribbon_only || self.zen || !self.ribbon_active();
         let Some(d) = self.docs.get_mut(self.active) else {
@@ -7899,7 +7929,9 @@ impl ThinodaApp {
                                             fim_record = Some(record.record);
                                         }
                                         response.context_menu(|ui| {
-                                            if ui.button(t("Edit FIM node")).clicked() {
+                                            if ui.button(t("Edit FIM node")).clicked()
+                                                && touch_actions_allowed
+                                            {
                                                 fim_node_request = Some((record.record, None));
                                                 ui.close();
                                             }
@@ -8264,15 +8296,25 @@ impl ThinodaApp {
                             presets.push(current);
                             presets.sort_unstable_by(|a, b| b.cmp(a));
                         }
-                        for percent in presets {
-                            if ui
-                                .selectable_label(current == percent, format!("{percent}%"))
-                                .clicked()
-                                && touch_allowed
-                            {
-                                d.view.set_zoom(percent as f32 / 100.0);
-                                ui.close();
-                            }
+                        for row in presets.chunks(3) {
+                            ui.horizontal(|ui| {
+                                for &percent in row {
+                                    if ui
+                                        .add_sized(
+                                            vec2(56.0, 30.0),
+                                            egui::Button::selectable(
+                                                current == percent,
+                                                format!("{percent}%"),
+                                            ),
+                                        )
+                                        .clicked()
+                                        && touch_allowed
+                                    {
+                                        d.view.set_zoom(percent as f32 / 100.0);
+                                        ui.close();
+                                    }
+                                }
+                            });
                         }
                         ui.separator();
                         if ui.button(t("Fit Map")).clicked() && touch_allowed {

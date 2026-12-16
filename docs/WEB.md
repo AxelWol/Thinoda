@@ -108,7 +108,7 @@ features work differently:
 | Show in folder, settings folder, cloud folder picker | Native folder actions are hidden. Settings > Cloud offers browser storage usage/persistence controls; API connections are unavailable in default builds during the provider-registration pause. See [CLOUD-STORAGE.md](CLOUD-STORAGE.md). |
 | Single instance, file associations, CLI `--convert` | Not applicable. Each tab is independent. |
 | Separate native Gantt window | **View > Gantt Chart** opens an in-app window over the same document instead of a separate OS window. |
-| Native Pitch window/fullscreen | **View > Pitch** opens an embedded player. **Expand Player** fills more of the tab, not the operating system's fullscreen mode. |
+| Native Pitch window/fullscreen | **View > Slides > Pitch** opens an embedded player. **Expand Player** fills more of the tab, not the operating system's fullscreen mode. |
 
 **Export > draw.io SVG (editable)** and **draw.io PNG (editable)** download an
 image containing an editable draw.io diagram for the current sheet only. The
@@ -574,8 +574,9 @@ establish every embedding provider's model or CORS compatibility.
 
 ### Guided map transformations
 
-The **AI** menu and topic context menu offer **Rewrite Topic**, **Translate Branch**,
-**Grow Ideas**, **Reorganize Branch** and **Refine Branch**. Choose topics, enter
+Choose **AI > Grow Ideas** or open **AI > Edit** for **Rewrite Topic**,
+**Translate Branch**, **Reorganize Branch** and **Refine Branch**. All five are
+also in the topic context menu. Choose topics, enter
 instructions (or the target language), inspect the context and server, then **Send**.
 Opening the dialog is offline. These commands include selected subtrees' complete
 titles/hierarchy, not notes or attachments, with the primary topic identified for
@@ -593,8 +594,8 @@ and at most 1024 bytes; transformed outlines are bounded to 64 KiB/500 lines.
 
 ## Zones
 
-Select one or more floating root topics and choose **Insert > Create Zone** or
-**Zones > Create Zone** in the context menu. Central-tree topics cannot become Zone
+Select one or more floating root topics and choose **Zone > Create Zone** or
+**Zones > Create Zone** in the board context menu. Central-tree topics cannot become Zone
 members. The frame initially includes the selected topics and their visible
 descendants. **Apply** saves the name and frame as one undoable change;
 **Cancel** discards the draft.
@@ -604,7 +605,7 @@ its topics together, or drag the lower-right handle to resize the frame (minimum
 100 by 100). Changes commit only when released inside the map; Escape, focus
 loss or an intervening document change cancels the gesture. Use **Edit Zone**
 in the context menu or Style inspector for precise position and size.
-**Tools > Zones** lists Zones in order with rename/edit, Move Up/Down and Remove
+**Zone > Manage Zones** lists Zones in order with rename/edit, Move Up/Down and Remove
 controls. Removing a Zone preserves its topics. Overlapping frames are allowed;
 the last Zone in the order is on top.
 
@@ -628,7 +629,7 @@ and 64 KiB of output; each suggested title is at most 256 UTF-8 bytes.
 
 ## Pitch and slide exports
 
-Choose **View > Edit Presentation**. **Generate Slides** replaces only the
+Choose **View > Slides > Edit Presentation**. **Generate Slides** replaces only the
 current draft with central-topic child branches in map order, then Zones in Zone
 order. Alternatively, select a branch or Zone before opening the editor and use
 **Add Selected Branch or Zone**. The vector slide workspace supports title,
@@ -639,7 +640,7 @@ Hiding a subtree never deletes it from the map. The preview and exports share
 the same semantic visibility rules. **Apply** saves all changes as
 one Undo entry; **Cancel** leaves the saved presentation unchanged.
 
-Choose **View > Pitch** to play the saved presentation, or **Presenter View** to
+Choose **View > Slides > Pitch** to play the saved presentation, or **Presenter View** to
 show the slide alongside its map and highlighted crop. If no slides exist, Pitch
 opens the editor first; apply the slides and choose Pitch again. Use the
 **Previous Slide** / **Next Slide** buttons, Left/Right, Page Up/Down or Space

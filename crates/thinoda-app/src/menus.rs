@@ -1,11 +1,30 @@
 //! Host-independent menu hierarchy. Native shells and compact menus share commands.
 
 use crate::{
-    app::{Cmd, EXPORT_MENU, FocusField, ThinodaApp},
+    app::{CenterMode, Cmd, EXPORT_MENU, FocusField, SidebarFamily, ThinodaApp},
     i18n::t,
 };
-use thinoda_canvas::{Action, BoardAction};
+use thinoda_canvas::{Action, BoardAction, BoardTool};
 use thinoda_core::{Vec2, templates};
+use thinoda_io::Format;
+
+pub(crate) const MENU_ACCESS_KEYS: [egui::Key; 8] = [
+    egui::Key::Num1,
+    egui::Key::Num2,
+    egui::Key::Num3,
+    egui::Key::Num4,
+    egui::Key::Num5,
+    egui::Key::Num6,
+    egui::Key::Num7,
+    egui::Key::Num8,
+];
+
+pub(crate) const PROJECT_FORMATS: [(Format, &str); 4] = [
+    (Format::XMind, "Maps and sheets"),
+    (Format::MindManager, "One map at a time"),
+    (Format::DrawIo, "Multi-page diagrams"),
+    (Format::PowerPoint, "Slide text to branches"),
+];
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuEntry {
@@ -37,7 +56,85 @@ fn items(commands: impl IntoIterator<Item = (&'static str, Cmd)>) -> Vec<MenuEnt
         .collect()
 }
 
+/// Studio adds the live sheet or slide scope to the four project destinations.
+pub(crate) fn export_entries(project: impl Fn(Format) -> MenuEntry) -> Vec<MenuEntry> {
+    let mut entries: Vec<_> = PROJECT_FORMATS
+        .into_iter()
+        .map(|(f, _)| project(f))
+        .collect();
+    let (mut images, mut documents, mut maps, mut data) = (vec![], vec![], vec![], vec![]);
+    entries.push(MenuEntry::Separator);
+    for &format in EXPORT_MENU {
+        let entry = item(format.label(), Cmd::Export(format));
+        match format {
+            Format::XMind | Format::MindManager | Format::DrawIo | Format::PowerPoint => continue,
+            Format::Pdf => entries.push(entry),
+            Format::Png | Format::Jpeg | Format::WebP | Format::Gif | Format::Svg => {
+                images.push(entry)
+            }
+            Format::Word | Format::Markdown | Format::TextBundle | Format::PlainText => {
+                documents.push(entry)
+            }
+            Format::DrawIoPng
+            | Format::DrawIoSvg
+            | Format::FreeMind
+            | Format::XMindMark
+            | Format::Opml => maps.push(entry),
+            _ => data.push(entry),
+        }
+    }
+    entries.extend([
+        submenu("Images", images),
+        submenu("Documents", documents),
+        submenu("More map formats", maps),
+        submenu("Data", data),
+    ]);
+    entries
+}
+
+pub(crate) fn file_exports() -> Vec<MenuEntry> {
+    export_entries(|format| item(format.label(), Cmd::Export(format)))
+}
+
+/// Keep the first choices visible; name subsequent ranges without dropping items.
+fn range_overflow(mut entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
+    const PAGE: usize = 10;
+    if entries.len() > PAGE {
+        let overflow = entries.split_off(PAGE);
+        for (i, page) in overflow.chunks(PAGE).enumerate() {
+            let start = (i + 1) * PAGE;
+            entries.push(MenuEntry::Submenu {
+                label: format!("{}–{}", start + 1, start + page.len()),
+                entries: page.to_vec(),
+            });
+        }
+    }
+    entries
+}
+
 impl ThinodaApp {
+    pub(crate) fn menu_checked(&self, ctx: &egui::Context, command: &Cmd) -> bool {
+        match command {
+            Cmd::ToggleOutliner => self.mode == CenterMode::Outliner,
+            Cmd::ToggleZen => self.zen,
+            Cmd::ToggleFormatPanel => {
+                self.inspector_visible(ctx) && self.sidebar_family == SidebarFamily::Format
+            }
+            Cmd::ToggleSymbolsPanel => {
+                self.inspector_visible(ctx) && self.sidebar_family == SidebarFamily::Symbols
+            }
+            Cmd::ToggleStatusBar => self.settings.show_status_bar,
+            Cmd::BoardLayers => self.doc().is_some_and(|doc| doc.show_layers),
+            Cmd::BoardMinimap => self.doc().is_some_and(|doc| doc.view.show_minimap),
+            Cmd::BoardTool(tool) => self.doc().is_some_and(|doc| doc.view.board_tool == *tool),
+            Cmd::BoardGrid(grid) => self
+                .doc()
+                .is_some_and(|doc| doc.doc.sheet().board.grid == *grid),
+            Cmd::BoardSnap => self.doc().is_some_and(|doc| doc.doc.sheet().board.snap),
+            _ => false,
+        }
+    }
+
     /// "Select by Tag" lists the tags of visible board objects on this sheet.
     pub(crate) fn select_by_tag_menu(&self) -> Option<MenuEntry> {
         const MAX_LISTED_TAGS: usize = 40;
@@ -54,6 +151,7 @@ impl ThinodaApp {
                 command: Cmd::SelectTag(tag),
             })
             .collect();
+        entries = range_overflow(entries);
         if more {
             entries.push(MenuEntry::Caption(
                 t("More tags exist; use Find to locate them.").into(),
@@ -90,20 +188,68 @@ impl ThinodaApp {
             .collect()
     }
 
-    pub(crate) fn menu_entries_available(&self, entries: &[MenuEntry]) -> bool {
-        // Preserve the disabled Export group without hiding discoverable editing
-        // groups whose individual actions depend on the current selection.
-        !entries.iter().all(|entry| {
-            matches!(
-                entry,
-                MenuEntry::Command {
-                    command: Cmd::Export(_),
-                    ..
+    fn board_menu_entries() -> Vec<MenuEntry> {
+        let mut tools = vec![];
+        let mut create = vec![];
+        let mut draw = vec![];
+        let mut selection = vec![];
+        let mut order = vec![];
+        let mut align = vec![];
+        let mut layout = vec![];
+        let mut grid = vec![];
+        let mut display = vec![];
+        let mut root = vec![];
+        for (command, label) in Self::board_menu_commands() {
+            let dest = match command {
+                Cmd::BoardTool(BoardTool::Select | BoardTool::Hand | BoardTool::Sticky) => {
+                    &mut tools
                 }
-            )
-        }) || entries.iter().any(|entry| {
-            matches!(entry,
-                MenuEntry::Command { command, .. } if self.command_available(command))
+                Cmd::BoardTool(
+                    BoardTool::Pen
+                    | BoardTool::Highlighter
+                    | BoardTool::ObjectEraser
+                    | BoardTool::PixelEraser
+                    | BoardTool::Lasso,
+                ) => &mut draw,
+                Cmd::BoardTool(_) | Cmd::BoardImage => &mut create,
+                Cmd::BoardAction(BoardAction::Arrange(_)) => &mut align,
+                Cmd::BoardAction(BoardAction::Layout(_)) => &mut layout,
+                Cmd::BoardAction(
+                    BoardAction::ZOrder(_) | BoardAction::SetBand(_) | BoardAction::Rotate(_),
+                ) => &mut order,
+                Cmd::BoardAction(_) => &mut selection,
+                Cmd::BoardGrid(_) | Cmd::BoardSnap => &mut grid,
+                Cmd::BoardRoot(_) => &mut root,
+                _ => &mut display,
+            };
+            dest.push(item(label, command));
+        }
+        tools.extend([
+            submenu("Create", create),
+            submenu("Draw", draw),
+            MenuEntry::Separator,
+            submenu("Selection", selection),
+            submenu("Arrange", order),
+            submenu("Align", align),
+            submenu("Layout", layout),
+            MenuEntry::Separator,
+            submenu("Grid", grid),
+            submenu("Canvas settings", display),
+        ]);
+        tools.extend(root);
+        tools
+    }
+
+    pub(crate) fn menu_entries_available(&self, entries: &[MenuEntry]) -> bool {
+        // Only export-only groups depend on selection. Keep editing groups discoverable.
+        entries.iter().any(|entry| match entry {
+            MenuEntry::Command {
+                command: command @ Cmd::Export(_),
+                ..
+            } => self.command_available(command),
+            MenuEntry::Submenu { entries, .. } => self.menu_entries_available(entries),
+            MenuEntry::Separator | MenuEntry::Caption(_) => false,
+            _ => true,
         })
     }
 
@@ -115,29 +261,39 @@ impl ThinodaApp {
                     || self.settings.enable_software_board_features
             })
             .map(|category| {
-                submenu(
-                    category.label(),
-                    templates::TEMPLATES
-                        .iter()
-                        .filter(|template| template.category == *category)
-                        .map(|template| item(template.name, Cmd::NewFromTemplate(template.id)))
-                        .collect(),
-                )
+                let mut entries = Vec::new();
+                let mut diagrams = Vec::new();
+                for template in templates::TEMPLATES
+                    .iter()
+                    .filter(|t| t.category == *category)
+                {
+                    let entry = item(template.name, Cmd::NewFromTemplate(template.id));
+                    match template.id {
+                        "flowchart" | "affinity-diagram" | "swimlane" | "venn-diagram"
+                        | "empathy-map" | "user-journey-map" => diagrams.push(entry),
+                        _ => entries.push(entry),
+                    }
+                }
+                if !diagrams.is_empty() {
+                    entries.push(submenu("Diagrams", diagrams));
+                }
+                submenu(category.label(), entries)
             })
             .collect();
-        let mut recent: Vec<_> = self
-            .settings
-            .existing_recent()
-            .into_iter()
-            .take(15)
-            .map(|recent| MenuEntry::Command {
-                label: recent.path.file_name().map_or_else(
-                    || recent.path.display().to_string(),
-                    |name| name.to_string_lossy().into_owned(),
-                ),
-                command: Cmd::OpenPath(recent.path.clone()),
-            })
-            .collect();
+        let mut recent = range_overflow(
+            self.settings
+                .existing_recent()
+                .into_iter()
+                .take(15)
+                .map(|recent| MenuEntry::Command {
+                    label: recent.path.file_name().map_or_else(
+                        || recent.path.display().to_string(),
+                        |name| name.to_string_lossy().into_owned(),
+                    ),
+                    command: Cmd::OpenPath(recent.path.clone()),
+                })
+                .collect(),
+        );
         if recent.is_empty() {
             recent.push(MenuEntry::Caption(t("No recent files").into()));
         }
@@ -166,54 +322,57 @@ impl ThinodaApp {
                     }
                 })
                 .collect();
-            file.push(submenu("Recovered browser documents", recovered));
+            file.push(submenu(
+                "Recovered browser documents",
+                range_overflow(recovered),
+            ));
         }
         file.push(MenuEntry::Separator);
         file.extend(items([
             ("Save", Cmd::Save),
             ("Save As…", Cmd::SaveAs),
             ("Save All", Cmd::SaveAll),
+        ]));
+        file.push(MenuEntry::Separator);
+        file.extend(items([
             ("Import", Cmd::Import),
             ("Import draw.io link…", Cmd::ImportDrawioLink),
         ]));
-        #[cfg(not(target_arch = "wasm32"))]
-        file.push(item("Move to New Window", Cmd::MoveToNewWindow));
-        file.push(submenu(
-            "Export",
-            EXPORT_MENU
-                .iter()
-                .map(|format| item(format.label(), Cmd::Export(*format)))
-                .collect(),
-        ));
+        file.push(submenu("Export", file_exports()));
         file.push(item("Print", Cmd::Print));
         #[cfg(not(target_arch = "wasm32"))]
-        if self.doc().is_some_and(|doc| doc.path.is_some()) {
-            file.push(item("Show in Folder", Cmd::ShowInFolder));
+        {
+            let mut window = vec![item("Move to New Window", Cmd::MoveToNewWindow)];
+            if self.doc().is_some_and(|doc| doc.path.is_some()) {
+                window.push(item("Show in Folder", Cmd::ShowInFolder));
+            }
+            window.push(item("Close Window", Cmd::CloseWindow));
+            file.extend([
+                MenuEntry::Separator,
+                submenu("Window", window),
+                item("Quit", Cmd::Quit),
+            ]);
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        file.extend([
-            MenuEntry::Separator,
-            item("Close Window", Cmd::CloseWindow),
-            item("Quit", Cmd::Quit),
-        ]);
         file
     }
 
     pub fn main_menu_entries(&self) -> Vec<MenuEntry> {
+        use crate::ai::AiCommand;
+        let ai = |action: AiCommand| item(action.label(), Cmd::Ai(action));
         let mut edit = items([
             ("Undo", Cmd::Canvas(Action::Undo)),
             ("Redo", Cmd::Canvas(Action::Redo)),
+        ]);
+        edit.push(MenuEntry::Separator);
+        edit.extend(items([
             ("Cut", Cmd::Canvas(Action::Cut)),
             ("Copy", Cmd::Canvas(Action::Copy)),
             ("Copy as draw.io", Cmd::CopyAsDrawio),
             ("Paste", Cmd::MenuPaste),
             ("Duplicate", Cmd::Canvas(Action::Duplicate)),
             ("Delete", Cmd::Canvas(Action::Delete)),
-            ("Select All", Cmd::Canvas(Action::SelectAll)),
-            ("Find…", Cmd::Find),
-            ("Find and Replace…", Cmd::FindReplace),
-            ("Command Palette…", Cmd::Palette),
-        ]);
+        ]));
+        edit.push(MenuEntry::Separator);
         edit.push(submenu(
             "Select",
             Self::selection_commands()
@@ -222,33 +381,50 @@ impl ThinodaApp {
                 .chain(self.select_by_tag_menu())
                 .collect(),
         ));
-        let mut arrange: Vec<_> = Self::arrangement_commands()
-            .into_iter()
-            .map(|(action, label)| item(label, Cmd::Canvas(action)))
-            .collect();
-        arrange.push(MenuEntry::Caption(
+        let mut arrange = items([
+            ("Indent", Cmd::Canvas(Action::Indent)),
+            ("Outdent", Cmd::Canvas(Action::Outdent)),
+        ]);
+        let mut align = Vec::new();
+        let mut matrix = Vec::new();
+        for (action, label) in Self::arrangement_commands() {
+            let group = match action {
+                Action::AlignFloating(a) if a.matrix_order().is_some() => &mut matrix,
+                Action::AlignFloating(_) => &mut align,
+                _ => &mut arrange,
+            };
+            group.push(item(label, Cmd::Canvas(action)));
+        }
+        align.push(MenuEntry::Caption(
             t("Alignment needs floating topics only; distribution spaces centers, not edges.")
                 .into(),
         ));
-        arrange.push(MenuEntry::Caption(
+        matrix.push(MenuEntry::Caption(
             t("Matrix: rows follow vertical order, columns horizontal order; move an item, then distribute again to reassign it.")
                 .into(),
         ));
+        arrange.extend([
+            MenuEntry::Separator,
+            submenu("Align", align),
+            submenu("Distribute as Matrix", matrix),
+        ]);
         edit.push(submenu("Arrange", arrange));
-        edit.push(MenuEntry::Separator);
-        edit.extend(items([
-            ("Indent", Cmd::Canvas(Action::Indent)),
-            ("Outdent", Cmd::Canvas(Action::Outdent)),
+        let mut styles = items([
             ("Copy Style", Cmd::CopyStyle),
             ("Paste Style", Cmd::PasteStyle),
             ("Reset Style", Cmd::ResetStyle),
             ("Save Quick Style…", Cmd::SaveQuickStyle),
-        ]));
-        edit.push(MenuEntry::Caption(
+        ]);
+        styles.push(MenuEntry::Caption(
             t("Copies explicit overrides; inherited theme styles stay automatic.").into(),
         ));
+        edit.push(submenu("Styles", styles));
         edit.push(MenuEntry::Separator);
-        edit.push(item("New Sheet from Topic", Cmd::NewSheetFromTopic));
+        edit.extend(items([
+            ("Find…", Cmd::Find),
+            ("Find and Replace…", Cmd::FindReplace),
+        ]));
+        edit.push(MenuEntry::Separator);
         edit.push(item("Settings…", Cmd::Settings));
         let mut help = items([
             ("Quick Start", Cmd::QuickStart),
@@ -266,6 +442,7 @@ impl ThinodaApp {
             submenu("Edit", edit),
             submenu("Sheet", items([
                 ("New Sheet", Cmd::NewSheet),
+                ("New Sheet from Topic", Cmd::NewSheetFromTopic),
                 ("Rename Sheet", Cmd::RenameSheet),
                 ("Copy Sheet", Cmd::CopySheet),
                 ("Paste Sheet", Cmd::PasteSheet),
@@ -273,36 +450,46 @@ impl ThinodaApp {
                 ("Save Sheet As…", Cmd::SaveSheetAs),
                 ("Delete Sheet", Cmd::DeleteSheet),
             ])),
-            submenu("Insert", items([
-                ("Topic", Cmd::Canvas(Action::InsertSibling)),
-                ("Subtopic", Cmd::Canvas(Action::InsertChild)),
-                ("Topic Before", Cmd::Canvas(Action::InsertSiblingBefore)),
-                ("Parent Topic", Cmd::Canvas(Action::InsertParent)),
-                ("Floating Topic", Cmd::Canvas(Action::InsertFloating(Vec2::new(0.0, -260.0)))),
-                ("Relationship", Cmd::Canvas(Action::StartRelationship)),
-                ("Summary", Cmd::Canvas(Action::AddSummary)),
-                ("Boundary", Cmd::Canvas(Action::AddBoundary)),
-                ("To-Do", Cmd::Canvas(Action::ToggleTodo)),
-                ("Task Planning", Cmd::TaskPlanning),
-                ("Notes", Cmd::EditField(FocusField::Notes)),
-                ("Hyperlink", Cmd::EditField(FocusField::Hyperlink)),
-                ("Labels", Cmd::Labels),
-                ("Local Image", Cmd::LocalImage),
-                ("Attachment", Cmd::Attachment),
-                ("Save/Download attachment", Cmd::SaveAttachment),
-                ("Add FIM child", Cmd::AddFimChild),
-                ("Insert FIM node before", Cmd::InsertFimBefore),
-                ("Insert FIM node after", Cmd::InsertFimAfter),
-            ])),
-            submenu("AI", std::iter::once(item("AI Chat", Cmd::AiChat))
-                .chain(std::iter::once(MenuEntry::Separator))
-                .chain(crate::ai::AiCommand::ALL.into_iter().map(|action| {
-                    item(action.label(), Cmd::Ai(action))
-                }))
-                .chain([MenuEntry::Separator, item("AI settings", Cmd::AiSettings)])
-                .collect()),
+            submenu("Insert", vec![
+                item("Topic", Cmd::Canvas(Action::InsertSibling)),
+                item("Subtopic", Cmd::Canvas(Action::InsertChild)),
+                submenu("More topics", items([
+                    ("Topic Before", Cmd::Canvas(Action::InsertSiblingBefore)),
+                    ("Parent Topic", Cmd::Canvas(Action::InsertParent)),
+                    ("Floating Topic", Cmd::Canvas(Action::InsertFloating(Vec2::new(0.0, -260.0)))),
+                ])),
+                MenuEntry::Separator,
+                item("Relationship", Cmd::Canvas(Action::StartRelationship)),
+                item("Summary", Cmd::Canvas(Action::AddSummary)),
+                item("Boundary", Cmd::Canvas(Action::AddBoundary)),
+                MenuEntry::Separator,
+                item("To-Do", Cmd::Canvas(Action::ToggleTodo)),
+                item("Task Planning", Cmd::TaskPlanning),
+                item("Notes", Cmd::EditField(FocusField::Notes)),
+                item("Hyperlink", Cmd::EditField(FocusField::Hyperlink)),
+                item("Labels", Cmd::Labels),
+                item("Local Image", Cmd::LocalImage),
+                item("Attachment", Cmd::Attachment),
+                submenu("FIM", items([
+                    ("Add FIM child", Cmd::AddFimChild),
+                    ("Insert FIM node before", Cmd::InsertFimBefore),
+                    ("Insert FIM node after", Cmd::InsertFimAfter),
+                ])),
+            ]),
+            submenu("AI", vec![
+                item("AI Chat", Cmd::AiChat),
+                submenu("Create", vec![ai(AiCommand::GenerateMap), ai(AiCommand::GenerateDiagram)]),
+                MenuEntry::Separator,
+                ai(AiCommand::Brainstorm), ai(AiCommand::Grow), ai(AiCommand::Breakdown),
+                submenu("Edit", vec![ai(AiCommand::Rewrite), ai(AiCommand::Translate), ai(AiCommand::Reorganize), ai(AiCommand::Refine)]),
+                ai(AiCommand::Explain), ai(AiCommand::Summarize),
+                MenuEntry::Separator, item("AI settings", Cmd::AiSettings),
+            ]),
             submenu("Tools", vec![
+                item("Command Palette…", Cmd::Palette),
+                MenuEntry::Separator,
                 item("Map Shot", Cmd::MapShot),
+                item("Save/Download attachment", Cmd::SaveAttachment),
                 item("Create Masked Copy…", Cmd::MaskedCopy),
                 item("Merge Map Files…", Cmd::MergeFiles),
                 MenuEntry::Caption(t(
@@ -312,34 +499,37 @@ impl ThinodaApp {
                 item("Work Calendar", Cmd::WorkCalendar),
                 item("Edit FIM node", Cmd::EditFimNode),
             ]),
-            submenu("Board", Self::board_menu_commands()
-                .into_iter()
-                .map(|(command, label)| item(label, command))
-                .collect()),
+            submenu("Board", Self::board_menu_entries()),
             submenu("Zone", Self::zone_menu_commands()
                 .into_iter()
                 .map(|(command, label)| item(label, command))
                 .collect()),
-            submenu("View", items([
-                ("Gantt Chart", Cmd::Gantt),
-                ("Pitch", Cmd::Pitch),
-                ("Presenter View", Cmd::PitchPresenter),
-                ("Edit Presentation", Cmd::EditPresentation),
-                ("Previous Sheet", Cmd::PreviousSheet),
-                ("Next Sheet", Cmd::NextSheet),
-                ("Outliner", Cmd::ToggleOutliner),
-                ("Zen Mode", Cmd::ToggleZen),
-                ("Format Panel", Cmd::ToggleFormatPanel),
-                ("Symbols", Cmd::ToggleSymbolsPanel),
-                ("Status Bar", Cmd::ToggleStatusBar),
-                ("Layers", Cmd::BoardLayers),
-                ("Zoom In", Cmd::Canvas(Action::ZoomIn)),
-                ("Zoom Out", Cmd::Canvas(Action::ZoomOut)),
-                ("Actual Size", Cmd::Canvas(Action::ZoomReset)),
-                ("Fit Map", Cmd::Canvas(Action::Fit)),
-                ("Expand All", Cmd::Canvas(Action::ExpandAll)),
-                ("Collapse All", Cmd::Canvas(Action::CollapseAll)),
-            ])),
+            submenu("View", vec![
+                item("Outliner", Cmd::ToggleOutliner),
+                item("Zen Mode", Cmd::ToggleZen),
+                item("Gantt Chart", Cmd::Gantt),
+                submenu("Slides", items([
+                    ("Edit Presentation", Cmd::EditPresentation),
+                    ("Pitch", Cmd::Pitch),
+                    ("Presenter View", Cmd::PitchPresenter),
+                ])),
+                submenu("Panels", items([
+                    ("Format Panel", Cmd::ToggleFormatPanel),
+                    ("Symbols", Cmd::ToggleSymbolsPanel),
+                    ("Layers", Cmd::BoardLayers),
+                    ("Status Bar", Cmd::ToggleStatusBar),
+                ])),
+                MenuEntry::Separator,
+                item("Previous Sheet", Cmd::PreviousSheet),
+                item("Next Sheet", Cmd::NextSheet),
+                item("Expand All", Cmd::Canvas(Action::ExpandAll)),
+                item("Collapse All", Cmd::Canvas(Action::CollapseAll)),
+                MenuEntry::Separator,
+                item("Zoom In", Cmd::Canvas(Action::ZoomIn)),
+                item("Zoom Out", Cmd::Canvas(Action::ZoomOut)),
+                item("Actual Size", Cmd::Canvas(Action::ZoomReset)),
+                item("Fit Map", Cmd::Canvas(Action::Fit)),
+            ]),
             submenu("Help", help),
         ]
     }
@@ -443,13 +633,55 @@ mod tests {
     }
 
     #[test]
-    fn main_board_menu_keeps_its_tool_commands() {
-        assert!(
-            ThinodaApp::board_menu_commands()
+    fn main_menus_bound_choices_and_keep_every_export_and_board_command_once() {
+        fn check(entries: &[MenuEntry]) {
+            let rows = entries
                 .iter()
-                .any(|(command, _)| matches!(command, Cmd::BoardTool(_))),
-            "the first-level Board menu keeps its existing tool commands"
-        );
+                .filter(|e| !matches!(e, MenuEntry::Separator | MenuEntry::Caption(_)))
+                .count();
+            assert!(rows <= 14, "{rows} choices: {entries:?}");
+            for entry in entries {
+                if let MenuEntry::Submenu { entries, .. } = entry {
+                    assert!(!entries.is_empty());
+                    check(entries);
+                }
+            }
+        }
+        let mut app = ThinodaApp::headless();
+        app.settings.enable_software_board_features = true;
+        check(&app.main_menu_entries());
+        let board = ThinodaApp::board_menu_entries();
+        assert!(matches!(
+            board.first(),
+            Some(MenuEntry::Command {
+                command: Cmd::BoardTool(BoardTool::Select),
+                ..
+            })
+        ));
+        for (command, label) in ThinodaApp::board_menu_commands() {
+            assert_eq!(
+                commands(&board).iter().filter(|c| **c == &command).count(),
+                1,
+                "{label}"
+            );
+        }
+        let exports = file_exports();
+        let choices = commands(&exports);
+        assert_eq!(choices.len(), EXPORT_MENU.len());
+        for format in EXPORT_MENU {
+            assert!(choices.contains(&&Cmd::Export(*format)), "{format:?}");
+        }
+    }
+
+    fn commands(entries: &[MenuEntry]) -> Vec<&Cmd> {
+        entries
+            .iter()
+            .flat_map(|e| match e {
+                MenuEntry::Submenu { entries, .. } => commands(entries),
+                MenuEntry::Command { command, .. } => vec![command],
+                _ => vec![],
+            })
+            .collect()
     }
 
     #[test]
@@ -512,8 +744,15 @@ mod tests {
                 _ => None,
             })
             .expect("recovery submenu");
-        assert_eq!(entries.len(), conflicts.len());
-        for (entry, conflict) in entries.iter().zip(&conflicts) {
+        let mut all = vec![];
+        for entry in entries {
+            match entry {
+                MenuEntry::Submenu { entries, .. } => all.extend(entries),
+                _ => all.push(entry),
+            }
+        }
+        assert_eq!(all.len(), conflicts.len());
+        for (entry, conflict) in all.into_iter().zip(&conflicts) {
             assert!(matches!(
                 entry,
                 MenuEntry::Command { label, command: Cmd::OpenPath(path) }
@@ -598,6 +837,12 @@ mod tests {
         harness
             .get_by_role_and_label(Role::Button, "Recovered browser documents")
             .click();
+        harness.run_steps(3);
+        harness
+            .get_by_role_and_label(Role::Button, "21–24")
+            .scroll_to_me();
+        harness.run_steps(6);
+        harness.get_by_role_and_label(Role::Button, "21–24").click();
         harness.run_steps(3);
         harness
             .get_by_role_and_label(Role::Button, &last)

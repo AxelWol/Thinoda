@@ -434,19 +434,26 @@ those system-owned controls. WinGet publishing remains paused.
   between handles and Enter/Space activates them. Deletion keeps at least one
   row and one column, shrinks merged cells that span the deleted track, selects
   the neighbouring cell and is one undo step; locked tables show no handles.
-- Open **Layers** from the View or Board menu or the board toolbar. Drag the
+- Open **Layers** from **View > Panels**, **Board > Canvas settings** or the board toolbar. Drag the
   panel's title or empty background to move it; its last position is remembered.
   At least six layer rows fit when the window has room, with scrolling in
   smaller windows.
-- The canvas context menu adapts to what you right-click. Topics show
-  Topic/Subtopic/Parent Topic, the clipboard and Collapse/Expand first, then the
-  Add, Structure, Format, Arrange, Select, Zones, AI and View submenus,
-  **Command Palette…** and Delete last. Board objects show the clipboard, Format,
-  Group/Ungroup and Lock/Unlock directly, plus Arrange, Layers, Zones and View.
-  Blank canvas offers Floating Topic (at the clicked point), Paste, Add, Draw,
-  Select, View and AI: Generate Map. Unavailable actions stay visible but
-  disabled so items keep their place. The main menu and command palette list
-  every command unchanged.
+- Main Menu keeps ten familiar categories. **Edit > Arrange** groups hierarchy,
+  alignment and matrix actions. **Edit > Styles** holds style transfers.
+  **Board** separates creation, drawing, selection, ordering, alignment, layout,
+  grid and canvas settings. **View > Slides** groups editing and playback.
+  **Tools** includes the command palette and attachment download. On phones,
+  **Back** returns one level without closing the menu.
+- In **Export**, the four project formats and PDF are direct choices. Find
+  other destinations in Images, Documents, More map formats and Data. Choose
+  More map formats for PNG/SVG with embedded draw.io data, not plain images.
+- Right-click a topic for Topic/Subtopic, clipboard and editing actions.
+  **Structure** includes Parent Topic, Select, Collapse / Expand and FIM when
+  applicable. **Board** holds drawing tools, Grid, Align and Zones. On a board
+  object, Align and Zones are direct groups; Board includes layout, locking
+  and layer order. Right-click a cell and choose **Table** for row and column
+  operations. Blank canvas keeps Floating Topic at the clicked point, Paste
+  and Tools up front. Destructive commands stay separate at the end.
 - Settings > Editor > **Menu usage** can optionally count context-menu use on
   desktop. It is off by default; counts stay in the local `menu_usage.json`,
   are never uploaded and never reorder menus. Show or clear them there. Native

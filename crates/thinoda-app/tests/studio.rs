@@ -51,6 +51,29 @@ fn english() -> Settings {
 }
 
 #[test]
+fn phone_menu_replaces_the_current_level_and_back_keeps_the_document() {
+    let _guard = LOCALE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = editor(english(), Services::default(), vec2(360.0, 740.0));
+    h.get_by_role_and_label(Role::Button, "Mind Map").click();
+    h.run_steps(4);
+    let before = h.state().doc().unwrap().doc.workbook().clone();
+    for label in ["Main Menu", "Board", "Grid", "Back", "Back"] {
+        let entry = h.get_by_role_and_label(Role::Button, label);
+        assert!(h.ctx.content_rect().contains_rect(entry.rect()), "{label}");
+        entry.click();
+        h.run_steps(5);
+        if label == "Grid" {
+            h.get_by_role_and_label(Role::Button, "Dot grid");
+            assert!(h.query_by_role_and_label(Role::Button, "Layout").is_none());
+        }
+    }
+    h.get_by_role_and_label(Role::Button, "File");
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
+}
+
+#[test]
 fn create_a_live_deck_by_keyboard_and_review_a_copy_without_saving() {
     let _guard = LOCALE.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = editor(english(), Services::default(), vec2(1280.0, 840.0));

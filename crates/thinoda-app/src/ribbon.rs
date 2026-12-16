@@ -543,9 +543,16 @@ impl ThinodaApp {
         let snapshot = self.prepare_ribbon(&ctx);
         let mut groups = self.main_menu_entries();
         for group in &mut groups {
-            if let MenuEntry::Submenu { label, .. } = group {
+            if let MenuEntry::Submenu { label, entries } = group {
                 if label == t("Edit") {
                     *label = t("Home").into();
+                    // The ribbon already gives styles their own labelled group.
+                    if let Some(index) = entries.iter().position(
+                        |entry| matches!(entry, MenuEntry::Submenu { label, .. } if label == t("Styles")),
+                    ) && let MenuEntry::Submenu { entries: styles, .. } = entries.remove(index)
+                    {
+                        entries.splice(index..index, styles);
+                    }
                 } else if label == t("Tools") {
                     *label = t("Capture").into();
                 }
@@ -562,19 +569,7 @@ impl ThinodaApp {
                 self.toggle_ribbon_collapse();
             }
 
-            for (index, key) in [
-                Key::Num1,
-                Key::Num2,
-                Key::Num3,
-                Key::Num4,
-                Key::Num5,
-                Key::Num6,
-                Key::Num7,
-                Key::Num8,
-            ]
-            .into_iter()
-            .enumerate()
-            {
+            for (index, key) in crate::menus::MENU_ACCESS_KEYS.into_iter().enumerate() {
                 if ctx.input_mut(|input| input.consume_key(Modifiers::ALT, key)) {
                     selected = Some(index);
                 }
@@ -727,8 +722,15 @@ impl ThinodaApp {
                                                     egui::Key::Space,
                                                 )
                                             });
-                                        let response =
-                                            response.on_hover_text(format!("Alt+{}", index + 1));
+                                        let response = if let Some(key) =
+                                            crate::menus::MENU_ACCESS_KEYS.get(index)
+                                        {
+                                            response.on_hover_text(ctx.format_shortcut(
+                                                &egui::KeyboardShortcut::new(Modifiers::ALT, *key),
+                                            ))
+                                        } else {
+                                            response
+                                        };
                                         if response.has_focus() && self.ribbon.tab != index {
                                             self.ribbon.tab = index;
                                             self.ribbon.temporary = self.settings.ribbon_collapsed;

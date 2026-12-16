@@ -1,4 +1,12 @@
 # Studio workspace.
+Images|Imágenes|Images|Billeder|Afbeeldingen|Imagens|Immagini|Obrazy
+Diagrams|Diagramas|Diagrammes|Diagrammer|Diagrammen|Diagramas|Diagrammi|Diagramy
+Documents|Documentos|Documents|Dokumenter|Documenten|Documentos|Documenti|Dokumenty
+More map formats|Más formatos de mapa|Autres formats de carte|Flere kortformater|Meer kaartindelingen|Mais formatos de mapa|Altri formati di mappa|Więcej formatów map
+More topics|Más temas|Autres sujets|Flere emner|Meer onderwerpen|Mais tópicos|Altri argomenti|Więcej tematów
+Distribute as Matrix|Distribuir como matriz|Répartir en matrice|Fordel som matrix|Als matrix verdelen|Distribuir como matriz|Distribuisci come matrice|Rozłóż jako macierz
+Panels|Paneles|Panneaux|Paneler|Panelen|Painéis|Pannelli|Panele
+FIM|FIM|FIM|FIM|FIM|FIM|FIM|FIM
 Sheets losing task schedules or calendars|Hojas que pierden programaciones de tareas o calendarios|Feuilles dont les plannings de tâches ou les calendriers seront perdus|Ark, der mister opgaveplaner eller kalendere|Bladen die taakplanningen of agenda’s verliezen|Folhas que perdem agendamentos de tarefas ou calendários|Fogli che perdono pianificazioni delle attività o calendari|Arkusze, które utracą harmonogramy zadań lub kalendarze
 Studio workspace|Espacio de trabajo Studio|Espace de travail Studio|Studio-arbejdsområde|Studio-werkruimte|Espaço de trabalho Studio|Area di lavoro Studio|Obszar roboczy Studio
 New presentation|Nueva presentación|Nouvelle présentation|Ny præsentation|Nieuwe presentatie|Nova apresentação|Nuova presentazione|Nowa prezentacja

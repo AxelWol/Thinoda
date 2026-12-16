@@ -520,7 +520,7 @@ impl ThinodaApp {
                     );
                     ui.horizontal_wrapped(|ui| {
                         if compact {
-                            let alignment = ui.menu_button(t("Alignment"), |ui| {
+                            let alignment = crate::ui::menu_button(ui, t("Alignment"), |ui| {
                                 for (value, label) in ALIGNMENTS {
                                     if ui
                                         .selectable_label(style.align == value, t(label))
@@ -531,11 +531,12 @@ impl ThinodaApp {
                                 }
                             });
                             popups.push(egui::Popup::menu(&alignment.response).get_id());
-                            let advanced = ui.menu_button(t("More text options"), |ui| {
-                                if let Some(next) = label_advanced_controls(ui, owner, &style) {
-                                    change = Some(next);
-                                }
-                            });
+                            let advanced =
+                                crate::ui::menu_button(ui, t("More text options"), |ui| {
+                                    if let Some(next) = label_advanced_controls(ui, owner, &style) {
+                                        change = Some(next);
+                                    }
+                                });
                             popups.push(egui::Popup::menu(&advanced.response).get_id());
                         }
                         let (popup, color) = crate::board_ui::text_color_popup(

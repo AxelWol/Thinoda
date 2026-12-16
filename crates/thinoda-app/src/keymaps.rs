@@ -196,18 +196,7 @@ pub fn reserved(shortcut: KeyboardShortcut, os: OperatingSystem, web: bool) -> b
     let m = physical(shortcut.modifiers, os);
     shortcut.logical_key == Key::Escape
         || (m.ctrl && shortcut.logical_key == Key::F1)
-        || (m.alt
-            && matches!(
-                shortcut.logical_key,
-                Key::Num1
-                    | Key::Num2
-                    | Key::Num3
-                    | Key::Num4
-                    | Key::Num5
-                    | Key::Num6
-                    | Key::Num7
-                    | Key::Num8
-            ))
+        || (m.alt && crate::menus::MENU_ACCESS_KEYS.contains(&shortcut.logical_key))
         || (m.alt && shortcut.logical_key == Key::F4)
         || (m.command && shortcut.logical_key == Key::Space)
         || (os == OperatingSystem::Mac

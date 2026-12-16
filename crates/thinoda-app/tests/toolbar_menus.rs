@@ -156,8 +156,11 @@ fn toolbar_menus_remain_bounded_and_operable_in_short_windows() {
                 let selection = h.state().doc().unwrap().view.selection.clone();
 
                 open(&mut h, "Export");
-                reveal(&mut h, t(EXPORT_MENU.last().unwrap().label()));
                 reveal(&mut h, t(EXPORT_MENU.first().unwrap().label()));
+                reveal(&mut h, t("Data"));
+                h.get_by_role_and_label(Role::Button, t("Data")).click();
+                h.run_steps(4);
+                reveal(&mut h, t(EXPORT_MENU.last().unwrap().label()));
                 dismiss(&mut h);
 
                 open(&mut h, "More actions");

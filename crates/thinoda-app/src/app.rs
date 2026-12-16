@@ -4486,8 +4486,8 @@ impl ThinodaApp {
             (Cmd::Labels, "Labels", "", "Insert"),
             (Cmd::LocalImage, "Local Image", "", "Insert"),
             (Cmd::Attachment, "Attachment", "", "Insert"),
-            (Cmd::SaveAttachment, "Save/Download attachment", "", "File"),
-            (Cmd::NewSheetFromTopic, "New Sheet from Topic", "", "Edit"),
+            (Cmd::SaveAttachment, "Save/Download attachment", "", "Tools"),
+            (Cmd::NewSheetFromTopic, "New Sheet from Topic", "", "Sheet"),
             (Cmd::AiChat, "AI Chat", "", "AI"),
             (Cmd::AiSettings, "AI settings", "", "AI"),
             (
@@ -4646,7 +4646,7 @@ impl ThinodaApp {
         v.extend([
             (Cmd::CloseTab(0), "Close Tab", "", "File"),
             (Cmd::NextDoc, "Next Document", "", "View"),
-            (Cmd::Palette, "Command Palette…", "", "Edit"),
+            (Cmd::Palette, "Command Palette…", "", "Tools"),
         ]);
         #[cfg(not(target_arch = "wasm32"))]
         v.push((Cmd::CloseWindow, "Close Window", "", "Window"));

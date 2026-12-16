@@ -1698,9 +1698,13 @@ impl ThinodaApp {
                                             }
                                         });
                                         if matches!(context, BoardObjectContext::Shape(_)) {
-                                            ui.menu_button(t("More style options"), |ui| {
-                                                self.board_shape_style_properties(ui);
-                                            });
+                                            crate::ui::menu_button(
+                                                ui,
+                                                t("More style options"),
+                                                |ui| {
+                                                    self.board_shape_style_properties(ui);
+                                                },
+                                            );
                                         }
                                     }
                                 }

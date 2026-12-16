@@ -1291,13 +1291,7 @@ impl ThinodaApp {
         let dark = ui.visuals().dark_mode;
 
         let mut search = std::mem::take(&mut self.stencils.search);
-        let width = ui.available_width();
-        ui.add(
-            egui::TextEdit::singleline(&mut search)
-                .hint_text(t("Search stencils"))
-                .desired_width(width),
-        )
-        .accessible_name(t("Search stencils"));
+        widgets::search_field(ui, &mut search, t("Search stencils"));
         self.stencils.search = search;
         if available {
             widgets::caption(ui, t("Click to insert or drag onto the board"));
@@ -1388,34 +1382,51 @@ impl ThinodaApp {
         ui.add_space(8.0);
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            ui.menu_button(t("More shapes…"), |ui| {
+            crate::ui::menu_button(ui, t("More shapes…"), |ui| {
+                let allowed = widgets::touch_activation_allowed(ui.ctx());
                 for library in drawio_library::builtin_libraries() {
                     let mut visible = !self.stencils.state.hidden_builtin.contains(&library.id);
                     if ui
                         .checkbox(&mut visible, builtin_title(&library.title))
                         .changed()
+                        && allowed
                     {
                         self.stencils.set_builtin_visible(&library.id, visible);
                         self.save_stencils();
                     }
                 }
                 ui.separator();
-                widgets::caption(ui, t("draw.io shapes"));
-                for family in drawio_bundle::FAMILIES {
-                    let mut visible = self
-                        .stencils
-                        .state
-                        .shown_drawio
-                        .iter()
-                        .any(|id| id == family);
-                    if ui
-                        .checkbox(&mut visible, drawio_family_title(family))
-                        .changed()
-                    {
-                        self.stencils.set_drawio_visible(family, visible);
-                        self.save_stencils();
-                    }
-                }
+                crate::ui::menu_button(ui, t("draw.io shapes"), |ui| {
+                    let columns = if ui.ctx().content_rect().width() >= 440.0 {
+                        2
+                    } else {
+                        1
+                    };
+                    ui.set_width(
+                        (ui.ctx().content_rect().width() - 40.0)
+                            .clamp(120.0, columns as f32 * 188.0),
+                    );
+                    ui.columns(columns, |panes| {
+                        let rows = drawio_bundle::FAMILIES.len().div_ceil(columns);
+                        for (index, family) in drawio_bundle::FAMILIES.into_iter().enumerate() {
+                            let ui = &mut panes[index / rows];
+                            let mut visible = self
+                                .stencils
+                                .state
+                                .shown_drawio
+                                .iter()
+                                .any(|id| id == family);
+                            if ui
+                                .checkbox(&mut visible, drawio_family_title(family))
+                                .changed()
+                                && allowed
+                            {
+                                self.stencils.set_drawio_visible(family, visible);
+                                self.save_stencils();
+                            }
+                        }
+                    });
+                });
             });
             if ui.button(t("Import library…")).clicked()
                 && widgets::touch_activation_allowed(ui.ctx())
@@ -1560,7 +1571,9 @@ impl ThinodaApp {
         }
         if section.removable() {
             header.context_menu(|ui| {
-                if ui.button(t("Remove library")).clicked() {
+                if ui.button(t("Remove library")).clicked()
+                    && widgets::touch_activation_allowed(ui.ctx())
+                {
                     out.remove_library = Some(section.id.clone());
                     ui.close();
                 }
@@ -1875,7 +1888,7 @@ fn stencil_tile(
     });
     if removable {
         response.context_menu(|ui| {
-            if ui.button(t("Remove from scratchpad")).clicked() {
+            if ui.button(t("Remove from scratchpad")).clicked() && touch_allowed {
                 ui.close();
                 // Handled below through the returned action.
                 ui.ctx()

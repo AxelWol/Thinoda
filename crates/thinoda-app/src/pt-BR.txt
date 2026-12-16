@@ -1,4 +1,12 @@
 # Regional wording overrides.
+Images|Imagens
+Diagrams|Diagramas
+Documents|Documentos
+More map formats|Mais formatos de mapa
+More topics|Mais tópicos
+Distribute as Matrix|Distribuir como matriz
+Panels|Painéis
+FIM|FIM
 Sheets losing task schedules or calendars|Planilhas que perdem cronogramas de tarefas ou calendários
 Not saved yet|Ainda não salvo
 Save as .thinoda to keep the complete project.|Salve como .thinoda para manter o projeto completo.

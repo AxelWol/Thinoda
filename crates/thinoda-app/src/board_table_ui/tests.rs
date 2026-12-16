@@ -164,6 +164,7 @@ fn table_context_actions_target_the_selected_cell_and_are_undoable() {
             app,
         );
     harness.run_steps(3);
+    click(&mut harness, "Table");
     click(&mut harness, "Insert row above");
     let result = table(harness.state(), id);
     assert_eq!(result.rows.len(), 3);
@@ -197,6 +198,7 @@ fn table_context_prevents_deleting_the_last_track() {
             app,
         );
     harness.run_steps(3);
+    click(&mut harness, "Table");
     assert!(
         harness
             .get_by_label("Delete row")
@@ -233,6 +235,7 @@ fn table_context_inserts_after_merged_cell_span() {
             app,
         );
     harness.run_steps(3);
+    click(&mut harness, "Table");
     click(&mut harness, "Insert column right");
     let result = table(harness.state(), id);
     assert_eq!(result.columns.len(), 3);
@@ -259,6 +262,7 @@ fn table_context_disables_actions_when_table_is_locked() {
             app,
         );
     harness.run_steps(3);
+    click(&mut harness, "Table");
     for label in [
         "Insert row above",
         "Insert column right",
@@ -302,6 +306,7 @@ fn right_clicking_a_cell_opens_table_actions_on_the_canvas() {
         harness.run_steps(1);
     }
     harness.run_steps(4);
+    click(&mut harness, "Table");
     click(&mut harness, "Insert row above");
     assert_eq!(table(harness.state(), id).rows.len(), 3);
 }

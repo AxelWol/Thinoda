@@ -114,7 +114,7 @@ fn compact_root_menu_and_grouped_actions_preserve_localized_navigation() {
                         "Board",
                         "Select tool",
                         Cmd::BoardTool(thinoda_canvas::BoardTool::Select),
-                        "Distribute Vertical Centers",
+                        "Layout",
                     ),
                     ("View", "Previous Sheet", Cmd::PreviousSheet, "Collapse All"),
                     ("Help", "Quick Start", Cmd::QuickStart, "About Thinoda"),
@@ -161,6 +161,9 @@ fn compact_root_menu_and_grouped_actions_preserve_localized_navigation() {
                 h.run_steps(3);
                 reveal(&mut h, t("Arrange"));
                 h.get_by_role_and_label(Role::Button, t("Arrange")).click();
+                h.run_steps(3);
+                reveal(&mut h, t("Align"));
+                menu_action(&h, t("Align")).click();
                 h.run_steps(3);
                 for label in ["Distribute Vertical Centers", "Align Left"] {
                     reveal(&mut h, t(label));
