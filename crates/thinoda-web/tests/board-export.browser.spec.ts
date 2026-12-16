@@ -6,7 +6,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { inflateSync } from "node:zlib";
-import { colorBounds, command, drag, frames, saveAs, withPdfViewer, zipEntry } from "./board-browser-helpers";
+import { colorBounds, command, dialogAction, drag, frames, saveAs, withPdfViewer, zipEntry } from "./board-browser-helpers";
 
 test.use({
     viewport: { width: 1252, height: 1278 },
@@ -98,28 +98,6 @@ async function startSvgPreflight(page: Page) {
     await expect(page.locator("input[type='text']")).not.toBeFocused();
 }
 
-async function confirmVisualPreflight(page: Page) {
-    // egui paints this dialog into the canvas, without DOM button nodes.
-    // At the fixed viewport above, Confirm is the right-hand action in the
-    // centered board-loss dialog; require its interactive cursor before clicking.
-    await page.mouse.move(865, 715);
-    await expect.poll(() => page.locator("#thinoda_canvas").evaluate(
-        (canvas) => (canvas as HTMLCanvasElement).style.cursor,
-    )).toBe("pointer");
-    await page.mouse.click(865, 715);
-    await frames(page);
-}
-
-async function confirmEditableImagePreflight(page: Page) {
-    // The mandatory disclosure is painted by egui rather than exposed as DOM buttons.
-    await page.mouse.move(865, 740);
-    await expect.poll(() => page.locator("#thinoda_canvas").evaluate(
-        (canvas) => (canvas as HTMLCanvasElement).style.cursor,
-    )).toBe("pointer");
-    await page.mouse.click(865, 740);
-    await frames(page);
-}
-
 for (const image of [
     { extension: "svg", mime: "image/svg+xml", input: "editable.svg", name: "editable.drawio.svg" },
     { extension: "png", mime: "image/png", input: "editable.PNG", name: "editable.drawio.png" },
@@ -164,7 +142,7 @@ for (const image of [
 
         await setExportPrompt(page, null);
         await command(page, label);
-        await confirmEditableImagePreflight(page);
+        await dialogAction(page, "preflight");
         await expect.poll(async () => (await exportPrompts(page)).length).toBe(1);
         expect(await exportPrompts(page)).toEqual([{
             message: "File name",
@@ -175,7 +153,7 @@ for (const image of [
         await setExportPrompt(page, image.input);
         await command(page, label);
         const pending = page.waitForEvent("download", { timeout: 30_000 });
-        await confirmEditableImagePreflight(page);
+        await dialogAction(page, "preflight");
         const download = await pending;
         expect(download.suggestedFilename()).toBe(image.name);
         expect(downloads).toEqual([image.name]);
@@ -242,13 +220,7 @@ for (const image of [
         await command(page, "Open");
         await (await chooser).setFiles({ name: image.name, mimeType: image.mime, buffer: bytes });
         // The import reports approximated formatting and requires explicit consent.
-        // Its egui dialog is painted on the canvas, without DOM button nodes.
-        await page.mouse.move(670, 907);
-        await expect.poll(() => page.locator("#thinoda_canvas").evaluate(
-            (canvas) => (canvas as HTMLCanvasElement).style.cursor,
-        ), { timeout: 30_000 }).toBe("pointer");
-        await page.mouse.click(670, 907);
-        await frames(page);
+        await dialogAction(page, "import");
         await expect.poll(shapePixels, { timeout: 30_000 }).toBeGreaterThan(2_000);
         const reopened = sheetFrom(await saveAs(page, `editable-${image.extension}-reopened.thinoda`));
         expect(reopened.root_mode).toBe("hidden");
@@ -354,7 +326,7 @@ test("mixed rootless board SVG, PNG, JPEG, WebP and GIF exports require consent 
     // Consent followed by canceling the filename prompt also must not download.
     await setExportPrompt(page, null);
     await startSvgPreflight(page);
-    await confirmVisualPreflight(page);
+    await dialogAction(page, "preflight");
     await expect.poll(async () => (await exportPrompts(page)).length).toBe(1);
     expect(await exportPrompts(page)).toEqual([{
         message: "File name",
@@ -366,7 +338,7 @@ test("mixed rootless board SVG, PNG, JPEG, WebP and GIF exports require consent 
     await setExportPrompt(page, "f6-rootless-board.svg");
     await startSvgPreflight(page);
     const pending = page.waitForEvent("download", { timeout: 30_000 });
-    await confirmVisualPreflight(page);
+    await dialogAction(page, "preflight");
     const download = await pending;
     expect(download.suggestedFilename()).toBe("f6-rootless-board.svg");
     expect(await exportPrompts(page)).toHaveLength(1);
@@ -506,7 +478,7 @@ test("mixed rootless board SVG, PNG, JPEG, WebP and GIF exports require consent 
     await page.waitForTimeout(300);
     expect(await exportPrompts(page)).toEqual([]);
     const pendingPng = page.waitForEvent("download", { timeout: 30_000 });
-    await confirmVisualPreflight(page);
+    await dialogAction(page, "preflight");
     const pngDownload = await pendingPng;
     expect(pngDownload.suggestedFilename()).toBe("f6-rootless-board.png");
     expect(await exportPrompts(page)).toEqual([{
@@ -531,7 +503,7 @@ test("mixed rootless board SVG, PNG, JPEG, WebP and GIF exports require consent 
     await page.waitForTimeout(300);
     expect(await exportPrompts(page)).toEqual([]);
     const pendingJpeg = page.waitForEvent("download", { timeout: 30_000 });
-    await confirmVisualPreflight(page);
+    await dialogAction(page, "preflight");
     const jpegDownload = await pendingJpeg;
     expect(jpegDownload.suggestedFilename()).toBe("f6-rootless-board.jpg");
     expect(await exportPrompts(page)).toEqual([{
@@ -557,7 +529,7 @@ test("mixed rootless board SVG, PNG, JPEG, WebP and GIF exports require consent 
     await page.waitForTimeout(300);
     expect(await exportPrompts(page)).toEqual([]);
     const pendingWebp = page.waitForEvent("download", { timeout: 30_000 });
-    await confirmVisualPreflight(page);
+    await dialogAction(page, "preflight");
     const webpDownload = await pendingWebp;
     expect(webpDownload.suggestedFilename()).toBe("f6-rootless-board.webp");
     expect(await exportPrompts(page)).toEqual([{
@@ -583,7 +555,7 @@ test("mixed rootless board SVG, PNG, JPEG, WebP and GIF exports require consent 
     await page.waitForTimeout(300);
     expect(await exportPrompts(page)).toEqual([]);
     const pendingGif = page.waitForEvent("download", { timeout: 30_000 });
-    await confirmVisualPreflight(page);
+    await dialogAction(page, "preflight");
     const gifDownload = await pendingGif;
     expect(gifDownload.suggestedFilename()).toBe("f6-rootless-board.gif");
     expect(await exportPrompts(page)).toEqual([{
@@ -926,7 +898,7 @@ test.describe("PDF export", () => {
         await page.waitForTimeout(300);
         expect(await exportPrompts(page)).toEqual([]);
         const pending = page.waitForEvent("download", { timeout: 30_000 });
-        await confirmVisualPreflight(page); // PDF uses the same grid-loss dialog.
+        await dialogAction(page, "preflight"); // PDF uses the same grid-loss dialog.
         const download = await pending;
         expect(download.suggestedFilename()).toBe("f6-rootless-board.pdf");
         expect(await exportPrompts(page)).toEqual([{

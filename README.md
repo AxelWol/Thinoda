@@ -188,10 +188,10 @@ those system-owned controls. WinGet publishing remains paused.
   waypoints or markers. Layout is basic, without crossing minimization. The color
   legend is inspector-only; exports retain numeric labels. Physical touch/pen,
   high-DPI devices and external-viewer appearance still require exploratory QA.
-- **Smart Objects and Timelines (v1):** Insert > Smart Objects adds bounded,
+- **Smart Objects and Timelines (v1):** **Smart Objects** on the board toolbar adds bounded,
   editable chart and event-timeline views to a board. Each object owns a typed
   table. The Format Panel’s **Data** tab contains the chart or timeline settings.
-  Choose **Edit data…** there, under **Data** in the right-click menu, or under
+  Choose **Edit data…** there, directly in the right-click menu, or under
   **Actions** in the floating selection menu. The resizable editor supports cell
   edits, row/column changes, role bindings, diagnostics and a live draft preview.
   Chart definitions are versioned and pinned in the document; timeline events
@@ -443,13 +443,16 @@ those system-owned controls. WinGet publishing remains paused.
   **Board** separates creation, drawing, selection, ordering, alignment, layout,
   grid and canvas settings. **View > Slides** groups editing and playback.
   **Tools** includes the command palette and attachment download. On phones,
-  **Back** returns one level without closing the menu.
+  **Back** returns one level without closing the main or canvas context menu.
 - In **Export**, the four project formats and PDF are direct choices. Find
   other destinations in Images, Documents, More map formats and Data. Choose
   More map formats for PNG/SVG with embedded draw.io data, not plain images.
 - Right-click a topic for Topic/Subtopic, clipboard and editing actions.
-  **Structure** includes Parent Topic, Select, Collapse / Expand and FIM when
-  applicable. **Board** holds drawing tools, Grid, Align and Zones. On a board
+  **Collapse / Expand** appears on branches. FIM nodes offer **Edit FIM node**
+  and **Add FIM child** directly. **Structure** has Parent Topic, Select,
+  branch moves and sorting. **Add** contains notes, links, tasks and attachments.
+  **View** includes the command palette. **Board** holds drawing tools, Grid,
+  Align and Zones. On a board
   object, Align and Zones are direct groups; Board includes layout, locking
   and layer order. Right-click a cell and choose **Table** for row and column
   operations. Blank canvas keeps Floating Topic at the clicked point, Paste
@@ -470,7 +473,7 @@ those system-owned controls. WinGet publishing remains paused.
   topics, cards and shapes in one undo step, or use the command palette. The
   existing Shape/Text color controls also work with supported board objects;
   locked and unsupported items are skipped, and the custom fill-color picker
-  remains available. Save from Style, Edit or the topic context menu; Remove
+  remains available. Save from Style, **Edit > Styles** or **Styles** in the topic context menu; Remove
   requires confirmation. The local profile holds up to 32 unique names (1-80
   characters); duplicate names are rejected, not silently replaced. Reset Style
   restores automatic theme inheritance.
@@ -486,7 +489,7 @@ those system-owned controls. WinGet publishing remains paused.
   Native files and unchanged Thinoda XMind snapshots preserve authoring data.
   Public XMind export materializes supported light-mode topic properties, not an
   editable XMind theme registry or verified native visual parity.
-- Indent/Outdent in Edit, the topic context menu and command palette moves one topic
+- Indent/Outdent in **Edit > Arrange**, the topic's **Structure** menu and the command palette moves one topic
   under its previous sibling or after its parent while retaining its annotations.
   The Outliner also exposes sibling/child insertion, topic editing, move/reparent,
   and both subtree or topic-only deletion controls; these use the same undoable
@@ -495,8 +498,8 @@ those system-owned controls. WinGet publishing remains paused.
   Ctrl+F1 collapse preference; the full menu and Quick Access remain available.
   Alt+1 through Alt+8 opens the matching command category without leaving Outliner.
   Studio, web and Zen views keep the inline outline controls. Format and
-  Symbols are available from the View menu; the Notes/Hyperlink shortcuts open
-  their Map inspector.
+  Symbols are available from **View > Panels**; the Notes/Hyperlink shortcuts open
+  the Data inspector.
 - Insert > Notes / Hyperlink opens the selected topic's inspector field using the
   existing Ctrl+Shift+N / Ctrl+K shortcuts. These commands require one selected
   topic; they commit an in-progress topic-title edit before switching views.
@@ -576,8 +579,10 @@ those system-owned controls. WinGet publishing remains paused.
 - Sheet menu and sheet-tab context menu offer Copy/Paste of complete sheets through
   the OS clipboard (including across Thinoda instances), and Save Sheet As for a
   separate `.thinoda`/`.xmind` copy without changing the source save state.
-  New Sheet from Topic copies a branch with its owned annotations and internal
+  **Sheet > New Sheet from Topic** (also under **Structure** on a topic) copies a branch with its owned annotations and internal
   relationships; relationships to topics outside the branch remain in the original sheet.
+  **Settings > General > Confirm sheet deletion** asks before removing a sheet.
+  Closing the question or switching the target leaves the sheet intact.
 - Select submenu offers visible siblings, descendants, inversion and central-topic
   navigation. Arrange offers natural child-title sorting and floating-topic edge/
   center alignment or equal center spacing, each in one undo step.
@@ -706,8 +711,8 @@ those system-owned controls. WinGet publishing remains paused.
   nonmodal windows with minimize/maximize/restore/close headers. Notes keeps the
   existing formatting and preview tools; enlarging an equation retains its scratch
   source. The ordinary editor is disabled while its enlarged editor is active.
-  **Apply notes** / **Apply notes equation** commits one undoable edit; Cancel or
-  the header Close discards the staged changes. Save/recovery includes applied
+  **Apply notes** / **Apply notes equation** commits one undoable edit. Cancel
+  discards staged changes; closing a changed draft asks first. Save/recovery includes applied
   changes only, not unapplied dialog scratch. Leaving Data, changing selection or
   changing the source document/revision invalidates the staged editor without
   applying elsewhere. The map remains interactive; use Apply before other edits.
@@ -749,10 +754,14 @@ those system-owned controls. WinGet publishing remains paused.
 - New-map Clarity theme: plain bold center, colored main topics, pale subtopics and
   thin connectors inspired by the supplied visual references; existing saved themes
   and per-topic style overrides remain unchanged.
-- Light/dark theme following the system, English and German UI, personal settings
-- Every dialog shares one frame: a title row with icon, Minimize/Expand,
-  Maximize/Restore and Close Window buttons, resizing from all four edges and
-  corners, and content that fits the window width with vertical scrolling when long.
+- Dialogs share the Projects title strip, named controls, scrollable content
+  and wrapping actions. Resizable tools offer Maximize/Restore. Nonmodal tools
+  can also minimize. A changed slide, calendar, task, Zone, custom theme,
+  saved prompt or keyboard profile asks **Keep editing** or **Discard draft**
+  on implicit dismissal; explicit Cancel discards the edit.
+- Close **Recover Unsaved Work** to leave copies for later. **Discard All**
+  requires a separate confirmation. When some storage cannot be checked,
+  Thinoda offers **Keep recovery data** instead.
 - Task Planning start/due dates and Work Calendar exceptions have localized calendar
   pickers alongside typed `YYYY-MM-DD` input. Scheduling calendars disable non-working
   dates and honor dated exceptions. Arrow keys move between available days, Page
@@ -761,10 +770,10 @@ those system-owned controls. WinGet publishing remains paused.
 - Settings icon tabs for General, Editor, AI and Cloud. Editor preferences independently
   control the topic toolbar and add buttons, set initial map zoom and optionally reuse
   the last structure/theme for new blank maps without changing named templates.
-  Settings stays inside short/narrow windows with both-axis scrolling and focus
-  reveal; API-key actions and long cloud-folder paths no longer push actions offscreen.
-  Keyboard Shortcuts in Settings opens the existing searchable reference; closing
-  it returns to the same preferences category. Shortcut rebinding is not yet available.
+  The navigation rail becomes wrapping tabs in short or narrow windows.
+  **Keyboard Shortcuts** opens a searchable reference with **Edit mappings**.
+  **Work Calendar** edits the current sheet. Closing either returns to the
+  previous Settings page.
   Settings switches, segmented choices and color swatches reject canceled or
   multitouch releases, including delayed synthesized clicks. Ordinary clicks and
   keyboard activation remain available.

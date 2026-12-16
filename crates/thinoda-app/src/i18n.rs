@@ -476,6 +476,24 @@ const DE: &[(&str, &str)] = &[
     ("New maps", "Neue Mindmaps"),
     ("Copy version info", "Versionsinfo kopieren"),
     (
+        "Discard your unapplied changes?",
+        "Nicht übernommene Änderungen verwerfen?",
+    ),
+    ("Capture current view", "Aktuelle Ansicht aufnehmen"),
+    ("Open a map first.", "Öffne zuerst eine Mindmap."),
+    (
+        "No other scheduled tasks on this sheet.",
+        "Keine weiteren geplanten Aufgaben auf diesem Blatt.",
+    ),
+    (
+        "Offline setup failed. Check your connection and reload.",
+        "Offline-Einrichtung fehlgeschlagen. Prüfe die Verbindung und lade die Seite neu.",
+    ),
+    (
+        "Installation failed. Try the browser menu.",
+        "Installation fehlgeschlagen. Versuche es über das Browsermenü.",
+    ),
+    (
         "Permanently delete all recovery copies? This cannot be undone.",
         "Alle Wiederherstellungskopien endgültig löschen? Dies lässt sich nicht rückgängig machen.",
     ),
@@ -1169,6 +1187,10 @@ const DE: &[(&str, &str)] = &[
     ("Moved selection to layer", "Auswahl auf Ebene verschoben"),
     ("Insert table", "Tabelle einfügen"),
     ("Smart Objects", "Intelligente Objekte"),
+    (
+        "Choose Smart Objects on the board toolbar to add a chart or timeline. Right-click it and choose Edit data to preview changes. Apply saves them as one undoable edit.",
+        "Wähle in der Board-Werkzeugleiste „Intelligente Objekte“ für ein Diagramm oder eine Zeitleiste. Öffne per Rechtsklick „Daten bearbeiten“ für die Vorschau. „Übernehmen“ speichert alles in einem rückgängig machbaren Schritt.",
+    ),
     ("Smart chart", "Intelligentes Diagramm"),
     ("Column chart", "Säulendiagramm"),
     ("Bar chart", "Balkendiagramm"),
@@ -1861,7 +1883,7 @@ const DE: &[(&str, &str)] = &[
         "Save your work, then close all app windows and reopen to apply the update.",
         "Speichern Sie Ihre Arbeit, schließen Sie alle App-Fenster und öffnen Sie die App erneut, um das Update anzuwenden.",
     ),
-    ("PowerPoint slide size", "PowerPoint-Folienformat"),
+    ("Export to PowerPoint", "Als PowerPoint exportieren"),
     (
         "Include full-sheet visuals",
         "Darstellung des gesamten Blatts einschließen",
@@ -2814,8 +2836,16 @@ const DE: &[(&str, &str)] = &[
         "Labels ordnen Themen ohne Titeländerung. Notizen und Hyperlinks sind in der Seitenleiste verfügbar. Strg+F sucht; Strg+H öffnet das Ersetzen, wahlweise über alle Blätter.",
     ),
     (
-        "Sheet tabs support rename, duplicate, copy, paste, delete and separate save. New Sheet from Topic copies a branch; external relationships stay in the original sheet.",
-        "Blattregister erlauben Umbenennen, Duplizieren, Kopieren, Einfügen, Löschen und separates Speichern. Neues Blatt aus Thema kopiert einen Zweig; externe Beziehungen bleiben im Ursprungsblatt.",
+        "Right-click a sheet tab to rename, duplicate, copy, paste, delete or save it separately. Sheet > New Sheet from Topic copies a branch. External relationships stay on the original sheet.",
+        "Per Rechtsklick auf ein Blattregister kannst du das Blatt umbenennen, duplizieren, kopieren, einfügen, löschen oder separat speichern. Blatt > Neues Blatt aus Thema kopiert einen Zweig. Externe Beziehungen bleiben im Ursprungsblatt.",
+    ),
+    (
+        "Right-click a topic for Add, Structure, Styles and Board. On narrow screens, Back returns to the previous menu.",
+        "Ein Rechtsklick auf ein Thema öffnet Hinzufügen, Struktur, Stile und Board. Auf schmalen Bildschirmen führt Zurück zum vorherigen Menü.",
+    ),
+    (
+        "File > Export lists XMind, MindManager, draw.io, PowerPoint and PDF first. For PNG or SVG with editable draw.io data, choose More map formats instead of Images.",
+        "Datei > Exportieren zeigt zuerst XMind, MindManager, draw.io, PowerPoint und PDF. Für PNG oder SVG mit bearbeitbaren draw.io-Daten wähle Weitere Map-Formate statt Bilder.",
     ),
     (
         "Topic styles override map and theme defaults. Reset Style removes explicit topic overrides. Copy/Paste Style transfers appearance, not text or hierarchy.",
@@ -4533,8 +4563,8 @@ const DE: &[(&str, &str)] = &[
     ),
     ("File changed on disk", "Datei wurde extern geändert"),
     (
-        "The file was modified by another application or a sync client. Overwrite it?",
-        "Die Datei wurde von einer anderen Anwendung oder einem Sync-Client geändert. Überschreiben?",
+        "Another application changed this file. Save a copy to keep both versions.",
+        "Eine andere Anwendung hat die Datei geändert. Speichere eine Kopie, um beide Versionen zu behalten.",
     ),
     ("Overwrite", "Überschreiben"),
     ("Save As Copy", "Als Kopie speichern"),
@@ -4553,7 +4583,7 @@ const DE: &[(&str, &str)] = &[
     ("Autosave interval (s)", "Autosave-Intervall (s)"),
     ("Keep backup on save", "Sicherungskopie beim Speichern"),
     ("Smooth zoom", "Weiches Zoomen"),
-    ("Confirm before deleting", "Löschen bestätigen"),
+    ("Confirm sheet deletion", "Löschen von Blättern bestätigen"),
     ("Detected cloud folders", "Erkannte Cloud-Ordner"),
     ("No cloud folders detected", "Keine Cloud-Ordner gefunden"),
     ("Default save folder", "Standard-Speicherordner"),
@@ -5611,10 +5641,6 @@ const DE: &[(&str, &str)] = &[
         "Zeigerinteraktion des Smart Objects entfällt",
     ),
     ("Today marker fixed to", "Heutiger Marker fixiert auf"),
-    (
-        "On a board, Insert > Smart Objects adds a chart or data-bound timeline. Select it and choose Edit data to change its table, bindings and rows/columns; the preview updates in the draft and Apply commits one undoable edit.",
-        "Auf einem Board fügt Einfügen > Smart Objects ein Diagramm oder eine datenbasierte Zeitachse ein. Wähle das Objekt und dann Daten bearbeiten, um Tabelle, Zuordnungen und Zeilen/Spalten zu ändern; die Vorschau wird im Entwurf aktualisiert und Anwenden übernimmt eine einzelne rückgängig machbare Änderung.",
-    ),
     (
         "Smart Object tables accept typed text, numbers, dates, date-times, booleans and links. Copy and paste TSV ranges; ambiguous numbers ask whether to use the interface locale or canonical decimal notation. Unsupported or invalid values stay visible for correction.",
         "Smart-Object-Tabellen unterstützen Text, Zahlen, Datums- und Zeitwerte, Wahrheitswerte und Links. Bereiche lassen sich als TSV kopieren und einfügen; bei mehrdeutigen Zahlen wird nach Gebietsschema oder kanonischer Dezimalschreibweise gefragt. Nicht unterstützte oder ungültige Werte bleiben zur Korrektur sichtbar.",

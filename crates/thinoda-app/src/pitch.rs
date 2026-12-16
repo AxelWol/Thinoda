@@ -67,6 +67,7 @@ struct PitchEditor {
     viewport_frame: Rect,
     selected: usize,
     generation: u64,
+    confirm_discard: bool,
     next_slide_id: Option<thinoda_core::SlideId>,
     preview: SlidePreview,
     error: Option<String>,
@@ -127,6 +128,7 @@ impl ThinodaApp {
             viewport_frame,
             selected: 0,
             generation: 0,
+            confirm_discard: false,
             next_slide_id: doc
                 .doc
                 .sheet()
@@ -268,12 +270,13 @@ impl ThinodaApp {
         let mut add = false;
         let mut capture_view = false;
         let mut export = None;
+        let has_slides = !editor.sheet.presentation.slides.is_empty();
         let labels = crate::i18n::dialog_labels();
         let response = thinoda_ui::Dialog::new(egui::Id::unique("presentation-editor"), t("Edit Presentation"))
             .icon(thinoda_ui::icons::EDIT_PRESENTATION)
             .labels(&labels)
             .modal(true)
-            .close_on_backdrop(true)
+            .enabled(!editor.confirm_discard)
             .default_width(1060.0)
             .default_height(700.0)
             .min_size(egui::vec2(280.0, 240.0))
@@ -283,7 +286,7 @@ impl ThinodaApp {
             // Using the screen height here can place actions outside the
             // dialog's interactive clip, even when they appear on-screen.
             let body_height = (ui.available_height()
-                - presentation_footer_height(ui)
+                - widgets::action_row_height(ui, &[t("Apply"), t("Cancel"), t("Export a copy")])
                 - ui.spacing().item_spacing.y)
                 .max(0.0);
             egui::ScrollArea::vertical()
@@ -291,35 +294,59 @@ impl ThinodaApp {
                 .max_height(body_height)
                 .show_viewport(ui, |ui, viewport| {
                 let content_top = ui.cursor().top();
-                ui.label(&editor.sheet.title);
-                ui.label(t("Generate replaces the slide draft. Apply saves one undoable change; Cancel keeps the saved presentation."));
+                ui.strong(&editor.sheet.title);
+                if has_slides {
+                    widgets::caption(ui, t("Generate replaces the slide draft. Apply saves one undoable change; Cancel keeps the saved presentation."));
+                } else {
+                    ui.label(t("No slides yet. Generate branch and Zone slides, or add the selected branch."));
+                }
                 ui.horizontal_wrapped(|ui| {
-                    generate = ui.button(t("Generate Slides")).clicked() && touch;
+                    let start = if has_slides {
+                        ui.button(t("Generate Slides"))
+                    } else {
+                        widgets::primary_button(ui, t("Generate Slides"))
+                    };
+                    generate = start.clicked() && touch;
                     add = ui.add_enabled(source.is_some(), egui::Button::new(t("Add Selected Branch or Zone"))).clicked() && touch;
-                    ui.label(t("View"));
-                    capture_view = ui.button(t("Capture")).clicked() && touch;
+                    capture_view = ui.button(t("Capture current view")).clicked() && touch;
                 });
-                let filmstrip_height = (viewport.height() - (ui.cursor().top() - content_top)).max(0.0);
-                editor.workspace_with_height(ui, touch && !ime && !editor.composing, filmstrip_height);
+                if has_slides {
+                    let filmstrip_height = (viewport.height() - (ui.cursor().top() - content_top)).max(0.0);
+                    editor.workspace_with_height(ui, touch && !ime && !editor.composing, filmstrip_height);
+                } else {
+                    widgets::section_heading(ui, t("Map"));
+                    let size = egui::vec2(ui.available_width(), (viewport.height() - 140.0).clamp(96.0, 360.0));
+                    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                    thinoda_canvas::paint_thumbnail(ui.painter(), &editor.sheet, &editor.layout, rect, ui.visuals().dark_mode);
+                }
                 if let Some(error) = &editor.error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
                 let ai_touch = touch && !ime && !editor.composing;
                 self.pitch_ai_panel(ui, &mut editor, ai_touch);
+                crate::ui::reveal_changed_focus(ui);
+            });
+            widgets::action_row(ui, |ui| {
+                apply = ui.add_enabled(
+                    !editor.sheet.presentation.slides.is_empty() || editor.generation != 0,
+                    widgets::primary(ui, t("Apply")),
+                ).clicked() && touch;
+                cancel = widgets::secondary_button(ui, t("Cancel")).clicked() && touch;
                 ui.add_enabled_ui(self.pitch.output.is_none() && !editor.sheet.presentation.slides.is_empty(), |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.button(t("Export PDF")).clicked() && touch { export = Some(false); }
-                        if ui.button(t("Export Slide Images")).clicked() && touch { export = Some(true); }
+                    crate::ui::guarded_menu_button(ui, t("Export a copy"), |ui| {
+                        for (label, images) in [("Export PDF", false), ("Export Slide Images", true)] {
+                            if ui.button(t(label)).clicked() && touch {
+                                export = Some(images);
+                                ui.close();
+                            }
+                        }
+                        ui.separator();
+                        if ui.button(t("Apply and export PowerPoint")).clicked() && touch {
+                            powerpoint = true;
+                            ui.close();
+                        }
                     });
                 });
-            });
-            ui.horizontal_wrapped(|ui| {
-                apply = ui.button(t("Apply")).clicked() && touch;
-                cancel = ui.button(t("Cancel")).clicked() && touch;
-                powerpoint = ui.add_enabled(
-                    self.pitch.output.is_none() && !editor.sheet.presentation.slides.is_empty(),
-                    egui::Button::new(t("Apply and export PowerPoint")),
-                ).clicked() && touch;
             });
         });
         if !ime && !editor.composing {
@@ -414,7 +441,23 @@ impl ThinodaApp {
                 }
             }
         }
-        if !(cancel || response.close_requested) || ime || editor.composing {
+        if ime
+            || editor.composing
+            || (!cancel
+                && !crate::ui::dismiss_draft(
+                    ctx,
+                    t("Edit Presentation"),
+                    &mut editor.confirm_discard,
+                    response.close_requested && touch,
+                    || {
+                        self.docs
+                            .iter()
+                            .find(|doc| doc.key == editor.owner.document)
+                            .and_then(|doc| doc.doc.workbook().sheets.get(editor.owner.sheet))
+                            .is_none_or(|sheet| sheet.presentation != editor.sheet.presentation)
+                    },
+                ))
+        {
             self.pitch.editor = Some(editor);
         }
     }
@@ -508,35 +551,6 @@ impl ThinodaApp {
                 .error(format!("{}: {error}", t("Export failed"))),
         };
     }
-}
-
-/// Height of the wrapped action row at the dialog's current width and font size.
-fn presentation_footer_height(ui: &egui::Ui) -> f32 {
-    let width = ui.available_width().max(1.0);
-    let spacing = ui.spacing().item_spacing;
-    let padding = ui.spacing().button_padding * 2.0;
-    let mut height = 0.0;
-    let mut row_width = 0.0;
-    let mut row_height = 0.0_f32;
-    for label in ["Apply", "Cancel", "Apply and export PowerPoint"] {
-        let text = egui::WidgetText::from(t(label)).into_galley(
-            ui,
-            Some(egui::TextWrapMode::Wrap),
-            (width - padding.x).max(1.0),
-            egui::TextStyle::Button,
-        );
-        let size = (text.size() + padding).max(ui.spacing().interact_size);
-        let next_width = row_width + if row_width > 0.0 { spacing.x } else { 0.0 } + size.x;
-        if row_width > 0.0 && next_width > width {
-            height += row_height + spacing.y;
-            row_width = size.x;
-            row_height = size.y;
-        } else {
-            row_width = next_width;
-            row_height = row_height.max(size.y);
-        }
-    }
-    height + row_height
 }
 
 /// Converts the last painted canvas rectangle through the same camera as the map.

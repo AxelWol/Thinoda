@@ -425,19 +425,28 @@ impl ThinodaApp {
     pub(crate) fn cloud_change_dialogs(&mut self, ctx: &egui::Context) {
         use thinoda_ui::{DialogButton, confirm_dialog_with_labels as confirm_dialog};
         let labels = crate::i18n::dialog_labels();
+        let touch = thinoda_ui::widgets::touch_activation_allowed(ctx);
         if let Some(loading) = &self.cloud_changes.loading {
             let response = thinoda_ui::Dialog::new(
                 egui::Id::unique("thinoda_change_loading"),
                 t("Opening file:"),
             )
             .labels(&labels)
-            .show(ctx, |ui| {
-                ui.label(loading.path.display().to_string());
-                ui.spinner();
-                if ui.button(t("Cancel")).clicked() {
-                    loading.cancel.cancel();
-                }
-            });
+            .modal(true)
+            .icon(thinoda_ui::icons::OPEN)
+            .show_with_footer(
+                ctx,
+                &[t("Cancel")],
+                |ui| {
+                    ui.spinner();
+                    ui.add(egui::Label::new(loading.path.display().to_string()).wrap());
+                },
+                |ui, ()| {
+                    if thinoda_ui::widgets::secondary_button(ui, t("Cancel")).clicked() && touch {
+                        loading.cancel.cancel();
+                    }
+                },
+            );
             if response.close_requested {
                 loading.cancel.cancel();
             }
@@ -450,11 +459,22 @@ impl ThinodaApp {
                 (t("Keep my edits"), DialogButton::Secondary),
                 (t("Compare"), DialogButton::Secondary),
             ];
+            let notice =
+                t("Reload the changed file? Your current content remains available through Undo.");
+            let message = self
+                .docs
+                .iter()
+                .find(|doc| doc.key == key)
+                .and_then(|doc| doc.path.as_ref())
+                .map_or_else(
+                    || notice.to_owned(),
+                    |path| format!("{}\n\n{notice}", path.display()),
+                );
             if let Some(action) = confirm_dialog(
                 ctx,
                 "thinoda_external",
-                t("File changed on disk"),
-                t("Reload the changed file? Your current content remains available through Undo."),
+                t("Reload file"),
+                &message,
                 &buttons,
                 &crate::i18n::dialog_labels(),
             ) {
@@ -483,17 +503,21 @@ impl ThinodaApp {
                 t("Sync conflict copies"),
             )
             .labels(&labels)
+            .icon(thinoda_ui::icons::CLOUD)
+            .modal(true)
             .show(ctx, |ui| {
                 ui.label(t(
                     "These files are kept by your sync client. Thinoda never deletes them.",
                 ));
                 for path in copies {
+                    ui.separator();
+                    ui.strong(crate::startup::display_name(&path));
+                    ui.add(egui::Label::new(path.display().to_string()).wrap());
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(path.display().to_string());
-                        if ui.button(t("Open")).clicked() {
+                        if ui.button(t("Open")).clicked() && touch {
                             action = Some((path.clone(), false));
                         }
-                        if ui.button(t("Compare")).clicked() {
+                        if ui.button(t("Compare")).clicked() && touch {
                             action = Some((path, true));
                         }
                     });
@@ -511,15 +535,22 @@ impl ThinodaApp {
             }
         }
         if let Some(diff) = &self.cloud_changes.comparison {
-            let response = thinoda_ui::Dialog::new(egui::Id::unique("thinoda_compare"), t("Compare")).labels(&labels).show(ctx, |ui| {
+            let response = thinoda_ui::Dialog::new(egui::Id::unique("thinoda_compare"), t("Compare"))
+                .labels(&labels).icon(thinoda_ui::icons::CLOUD).modal(true)
+                .show_with_footer(ctx, &[t("Back")], |ui| {
                 for (key, count) in [
                     ("Sheets added", diff.sheets_added), ("Sheets removed", diff.sheets_removed),
                     ("Sheets changed", diff.sheets_changed), ("Topics added", diff.topics_added),
                     ("Topics removed", diff.topics_removed), ("Topics changed", diff.topics_changed),
-                ] { ui.label(format!("{}: {count}", t(key))); }
-                ui.label(t("Sheet positions and topic IDs are compared; this summary does not merge content."));
+                ] {
+                    thinoda_ui::widgets::property_row(ui, t(key), |ui| ui.strong(count.to_string()));
+                }
+                ui.separator();
+                thinoda_ui::widgets::caption(ui, t("Sheet positions and topic IDs are compared; this summary does not merge content."));
+            }, |ui, ()| {
+                thinoda_ui::widgets::secondary_button(ui, t("Back")).clicked() && touch
             });
-            if response.close_requested {
+            if response.close_requested || response.inner == Some(true) {
                 self.cloud_changes.comparison = None;
             }
         }

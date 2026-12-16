@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use egui::{Align2, Context, Id, RichText, vec2};
+use egui::{Context, Id, RichText, vec2};
 use serde::{Deserialize, Serialize};
 use thinoda_canvas::{
     ink_controller::{
@@ -409,14 +409,15 @@ impl ThinodaApp {
             && !doc.view.pending_ink_has_rejected_input()
             && doc.view.pending_ink_recovery_block().is_none();
         let mut copied = false;
-        egui::Window::new(t("Pending ink gesture"))
-            .id(Id::unique(("pending_ink", &doc.key, ctx.viewport_id())))
-            .anchor(Align2::RIGHT_TOP, vec2(-16.0, 100.0))
+        let touch = thinoda_ui::widgets::touch_activation_allowed(ctx);
+        thinoda_ui::Dialog::new(Id::unique(("pending_ink", &doc.key, ctx.viewport_id())), t("Pending ink gesture"))
+            .labels(&crate::i18n::dialog_labels())
+            .icon(thinoda_ui::icons::WARNING)
+            .default_pos(ctx.content_rect().right_top() + vec2(-396.0, 100.0))
             .default_width(380.0)
-            .collapsible(false)
-            .resizable(true)
+            .closable(false)
             .show(ctx, |ui| {
-                ui.label(t("Pending ink is not in the saved file. Crash recovery may miss recent samples."));
+                ui.strong(t("Pending ink is not in the saved file. Crash recovery may miss recent samples."));
                 if doc.view.pending_ink_was_recovered() {
                     ui.label(t("Recovered ink may be incomplete. Review it before retrying."));
                 }
@@ -448,7 +449,7 @@ impl ThinodaApp {
                         Some(InkMode::Pen | InkMode::Highlighter)
                     )
                 {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(t("Simplification tolerance"));
                         ui.add(
                             egui::DragValue::new(&mut doc.view.ink_settings.finish.tolerance)
@@ -478,24 +479,25 @@ impl ThinodaApp {
                 ui.horizontal_wrapped(|ui| {
                     if pending
                         && ui
-                            .add_enabled(retryable, egui::Button::new(t("Retry ink")))
-                            .clicked()
+                            .add_enabled(retryable, thinoda_ui::widgets::primary(ui, t("Retry ink")))
+                            .clicked() && touch
                     {
                         let _ = doc.retry_pending_ink();
                     }
-                    if ui.button(t("Copy ink samples")).clicked() {
+                    if thinoda_ui::widgets::secondary_button(ui, t("Copy ink samples")).clicked() && touch {
                         ctx.copy_text(doc.ink_samples_text());
                         copied = true;
                     }
                     let discard = if pending {
-                        "Discard ink"
+                        thinoda_ui::widgets::danger_button(ui, t("Discard ink"))
                     } else {
-                        "Dismiss ink feedback"
+                        thinoda_ui::widgets::secondary_button(ui, t("Dismiss ink feedback"))
                     };
-                    if ui.button(t(discard)).clicked() {
+                    if discard.clicked() && touch {
                         doc.discard_pending_ink();
                     }
                 });
+                crate::ui::reveal_changed_focus(ui);
             });
         if copied {
             self.toasts.info(t("Ink samples copied"));

@@ -23,6 +23,8 @@ struct ZoneEditor {
     revision: u64,
     id: Option<ZoneId>,
     name: String,
+    original: (String, Rect, Option<Color>, Option<Color>),
+    confirm_discard: bool,
     roots: Vec<TopicId>,
     objects: Vec<CanvasObjectId>,
     frame: Rect,
@@ -349,6 +351,8 @@ impl ThinodaApp {
             },
             revision: doc.doc.state_id(),
             id,
+            original: (name.clone(), frame, frame_color, background_color),
+            confirm_discard: false,
             name,
             roots,
             objects,
@@ -580,6 +584,7 @@ impl ThinodaApp {
             .icon(thinoda_ui::icons::ZONES)
             .labels(&labels)
             .modal(true)
+            .enabled(!editor.confirm_discard)
             .default_width(420.0)
             .default_height(500.0)
             .min_size(egui::vec2(300.0, 240.0))
@@ -670,7 +675,25 @@ impl ThinodaApp {
                 }
             }
         }
-        if !(cancel || response.close_requested) || ime || editor.composing {
+        if ime
+            || editor.composing
+            || (!cancel
+                && !crate::ui::dismiss_draft(
+                    ctx,
+                    t(title),
+                    &mut editor.confirm_discard,
+                    response.close_requested && touch,
+                    || {
+                        editor.original
+                            != (
+                                editor.name.clone(),
+                                editor.frame,
+                                editor.frame_color,
+                                editor.background_color,
+                            )
+                    },
+                ))
+        {
             self.zones.editor = Some(editor);
         }
     }

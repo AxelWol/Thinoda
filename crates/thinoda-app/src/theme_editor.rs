@@ -30,6 +30,8 @@ pub(crate) enum ThemeDialog {
 pub(crate) struct ThemeDraft {
     source: (String, usize, u64),
     theme: CustomTheme,
+    original: CustomTheme,
+    confirm_discard: bool,
     role: usize,
     error: Option<String>,
     gesture: Option<ThemeGesture>,
@@ -74,6 +76,8 @@ impl ThinodaApp {
         let source = (doc.key.clone(), doc.doc.active_index(), doc.doc.state_id());
         self.theme_dialog = Some(ThemeDialog::Edit(Box::new(ThemeDraft {
             source,
+            original: theme.clone(),
+            confirm_discard: false,
             theme,
             role: 0,
             error: None,
@@ -230,11 +234,6 @@ impl ThinodaApp {
         let Some(mut dialog) = self.theme_dialog.take() else {
             return;
         };
-        if !egui::Popup::is_any_open(ctx)
-            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-        {
-            return;
-        }
         let mut keep = true;
         match &mut dialog {
             ThemeDialog::Remove(name) => {
@@ -330,6 +329,7 @@ impl ThinodaApp {
                 .icon(thinoda_ui::icons::THEME)
                 .labels(&labels)
                 .modal(true)
+                .enabled(!draft.confirm_discard)
                 .default_width(660.0)
                 .default_height(700.0)
                 .min_size(egui::vec2(400.0, 360.0))
@@ -369,12 +369,15 @@ impl ThinodaApp {
                         edit_color(ui, t("Light background"), &mut draft.theme.light_background);
                         edit_color(ui, t("Dark background"), &mut draft.theme.dark_background);
                         let columns = ((ui.available_width() / 180.0).floor() as usize).max(1);
+                        let cell_width = (ui.available_width()
+                            - ui.spacing().item_spacing.x * (columns - 1) as f32)
+                            / columns as f32;
                         egui::Grid::new("theme_palette")
                             .num_columns(columns)
                             .show(ui, |ui| {
                                 for (index, color) in draft.theme.palette.iter_mut().enumerate() {
                                     ui.vertical(|ui| {
-                                        ui.set_width(170.0);
+                                        ui.set_width(cell_width.min(170.0));
                                         edit_color(
                                             ui,
                                             &format!("{} {}", t("Palette color"), index + 1),
@@ -486,7 +489,13 @@ impl ThinodaApp {
                 if !pointer_down {
                     draft.gesture = None;
                 }
-                if response.close_requested && activation_allowed {
+                if crate::ui::dismiss_draft(
+                    ctx,
+                    t("Custom Theme Editor"),
+                    &mut draft.confirm_discard,
+                    response.close_requested && activation_allowed,
+                    || draft.theme != draft.original,
+                ) {
                     keep = false;
                 }
                 if keep && (apply || save) {
@@ -498,6 +507,7 @@ impl ThinodaApp {
                         themes.push(draft.theme.clone());
                         match self.store_custom_themes(themes) {
                             Ok(()) => {
+                                draft.original = draft.theme.clone();
                                 draft.error = None;
                                 self.toasts.success(if self.services.paths.is_some() {
                                     t("Theme saved")

@@ -11,6 +11,7 @@ pub struct KeymapEditor {
     capture: Option<String>,
     error: Option<String>,
     confirm_delete: bool,
+    confirm_discard: bool,
     composing: bool,
 }
 
@@ -24,6 +25,7 @@ impl KeymapEditor {
             capture: None,
             error: None,
             confirm_delete: false,
+            confirm_discard: false,
             composing: false,
         }
     }
@@ -150,6 +152,7 @@ impl ThinodaApp {
             .icon(thinoda_ui::icons::KEYBOARD)
             .labels(&labels)
             .modal(true)
+            .enabled(!editor.confirm_discard)
             .close_on_backdrop(editor.draft == editor.original && editor.capture.is_none())
             .default_width(720.0)
             .default_height(700.0)
@@ -314,7 +317,15 @@ impl ThinodaApp {
                 }
             }
         }
-        if !cancel && !(response.close_requested && touch && !editor.composing && !ime_event) {
+        if !cancel
+            && !crate::ui::dismiss_draft(
+                ctx,
+                t("Keyboard mappings"),
+                &mut editor.confirm_discard,
+                response.close_requested && touch && !editor.composing && !ime_event,
+                || editor.draft != editor.original || !editor.name.is_empty(),
+            )
+        {
             self.dialogs.shortcut_browser.editor = Some(editor);
         }
     }

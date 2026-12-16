@@ -13,6 +13,8 @@ pub struct Palette {
     /// Alternative surface (hover, inputs, segmented track).
     pub surface_alt: Color32,
     pub border: Color32,
+    /// A field boundary conveys interaction, unlike a decorative separator.
+    pub control_border: Color32,
     pub text: Color32,
     pub text_muted: Color32,
     pub accent: Color32,
@@ -56,6 +58,7 @@ impl Palette {
             surface: Color32::WHITE,
             surface_alt: Color32::from_rgb(0xEE, 0xF0, 0xF3),
             border: Color32::from_rgb(0xE1, 0xE4, 0xE8),
+            control_border: Color32::from_rgb(0x75, 0x82, 0x8F),
             text: Color32::from_rgb(0x1F, 0x23, 0x28),
             text_muted: Color32::from_rgb(0x48, 0x5D, 0x6B),
             accent,
@@ -76,6 +79,7 @@ impl Palette {
             surface: Color32::from_rgb(0x24, 0x24, 0x28),
             surface_alt: Color32::from_rgb(0x2E, 0x2E, 0x33),
             border: Color32::from_rgb(0x3A, 0x3A, 0x40),
+            control_border: Color32::from_rgb(0x82, 0x90, 0x9C),
             text: Color32::from_rgb(0xEC, 0xEC, 0xEF),
             text_muted: Color32::from_rgb(0xB2, 0xC3, 0xCE),
             accent,
@@ -110,6 +114,17 @@ impl Palette {
 
     pub fn primary(self) -> (Color32, Color32) {
         if self.dark { (MINT, INK) } else { (INK, PAPER) }
+    }
+
+    /// Keep the accent tint even when a custom accent is too faint for an outline.
+    pub fn selection_edge(self) -> Color32 {
+        let a = luminance(self.accent) + 0.05;
+        let b = luminance(self.surface_alt) + 0.05;
+        if a.max(b) >= 3.0 * a.min(b) {
+            self.accent
+        } else {
+            self.text_muted
+        }
     }
 }
 
@@ -160,6 +175,11 @@ mod tests {
                 let (fill, text) = p.primary();
                 check(text, fill);
                 for surface in [p.bg, p.surface, p.surface_alt] {
+                    for edge in [p.control_border, p.selection_edge()] {
+                        let a = luminance(edge) + 0.05;
+                        let b = luminance(surface) + 0.05;
+                        assert!(a.max(b) / a.min(b) >= 3.0, "{edge:?} on {surface:?}");
+                    }
                     check(p.text, surface);
                     check(p.text_muted, surface);
                     check(p.danger, surface);

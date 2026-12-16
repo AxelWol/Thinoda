@@ -88,6 +88,10 @@ impl ChatState {
     pub(crate) fn is_busy(&self) -> bool {
         self.pending.is_some()
     }
+
+    pub(crate) fn confirming_history(&self) -> bool {
+        self.open && self.history.confirming()
+    }
 }
 
 fn mode_label(mode: AiResponseMode) -> &'static str {
@@ -356,11 +360,19 @@ impl ThinodaApp {
     }
 
     pub(crate) fn ai_chat_panel(&mut self, ui: &mut Ui) {
+        if widgets::panel_header(ui, t("AI Chat"), t("Close")) {
+            self.ai.chat.open = false;
+            return;
+        }
         let height = ui.available_height();
         egui::ScrollArea::vertical()
             .id_salt("ai_chat_panel")
+            .min_scrolled_height(0.0)
             .auto_shrink([false, false])
-            .show(ui, |ui| self.ai_chat_contents(ui, height));
+            .show(ui, |ui| {
+                self.ai_chat_contents(ui, height);
+                crate::ui::reveal_changed_focus(ui);
+            });
     }
 
     fn ai_chat_contents(&mut self, ui: &mut Ui, height: f32) {
@@ -368,12 +380,6 @@ impl ThinodaApp {
         let Some(key) = self.doc().map(|doc| doc.key.clone()) else {
             return;
         };
-        ui.horizontal(|ui| {
-            ui.heading(t("AI Chat"));
-            if ui.button(t("Close")).clicked() && widgets::touch_activation_allowed(ui.ctx()) {
-                self.ai.chat.open = false;
-            }
-        });
         self.chat_history_controls(ui, &key);
         self.semantic_panel(ui);
         if !self.ai.chat.threads.contains_key(&key)
@@ -539,15 +545,57 @@ impl ThinodaApp {
             && thread.replacement.is_none()
             && !thread.draft.trim().is_empty()
             && thread.draft.len() <= MAX_PROMPT_BYTES;
-        let input = ui.add_enabled(
-            !pending_here,
-            egui::TextEdit::multiline(&mut thread.draft)
-                .id(egui::Id::unique("thinoda_ai_chat_input").with(&key))
-                .hint_text(t("Ask about this map"))
-                .desired_rows(if height < 350.0 { 2 } else { 3 })
-                .desired_width(f32::INFINITY)
-                .char_limit(MAX_PROMPT_BYTES),
-        );
+        let rows = if height < 350.0 { 2 } else { 3 };
+        let input_height = ui.text_style_height(&egui::TextStyle::Body) * rows as f32 + 16.0;
+        let remaining = height - (ui.cursor().min.y - top) - input_height;
+        let message_height =
+            (remaining - if thread.confirm_clear { 126.0 } else { 58.0 }).max(88.0);
+        if !thread.messages.is_empty() || pending_here {
+            ui.separator();
+            egui::ScrollArea::vertical()
+                .id_salt(("ai_chat_history", &key))
+                .min_scrolled_height(0.0)
+                .max_height(message_height)
+                .auto_shrink([false, false])
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    for message in &thread.messages {
+                        widgets::section_heading(
+                            ui,
+                            t(if message.role == "assistant" {
+                                "Assistant"
+                            } else {
+                                "You"
+                            }),
+                        );
+                        ui.add(egui::Label::new(&message.content).selectable(true).wrap());
+                    }
+                    if let Some(pending) = &self.ai.chat.pending
+                        && pending.doc_key == key
+                    {
+                        ui.spinner();
+                        ui.add(egui::Label::new(&pending.preview).selectable(true).wrap());
+                    }
+                });
+        }
+        ui.separator();
+        let input = egui::ScrollArea::vertical()
+            .id_salt(("ai_chat_draft", &key))
+            .min_scrolled_height(0.0)
+            .max_height(input_height)
+            .show(ui, |ui| {
+                ui.add_enabled(
+                    !pending_here,
+                    egui::TextEdit::multiline(&mut thread.draft)
+                        .id(egui::Id::unique("thinoda_ai_chat_input").with(&key))
+                        .hint_text(t("Ask about this map"))
+                        .desired_rows(rows)
+                        .desired_width(f32::INFINITY)
+                        .char_limit(MAX_PROMPT_BYTES),
+                )
+                .accessible_name(t("Ask about this map"))
+            })
+            .inner;
         if thread.draft.len() > MAX_PROMPT_BYTES {
             ui.label(t("Enter a prompt of at most 8192 bytes."));
         }
@@ -557,7 +605,7 @@ impl ThinodaApp {
         let mut send = false;
         ui.horizontal_wrapped(|ui| {
             send = ui
-                .add_enabled(send_allowed, egui::Button::new(t("Send")))
+                .add_enabled(send_allowed, widgets::primary(ui, t("Send")))
                 .clicked()
                 || (send_key && send_allowed);
             if pending_here && ui.button(t("Cancel AI Request")).clicked() && allowed {
@@ -575,7 +623,7 @@ impl ThinodaApp {
         if thread.confirm_clear {
             ui.label(t("Clear this conversation?"));
             ui.horizontal_wrapped(|ui| {
-                if ui.button(t("Confirm Clear")).clicked() && allowed {
+                if widgets::danger_button(ui, t("Confirm Clear")).clicked() && allowed {
                     if pending_here {
                         self.cancel_ai_chat();
                     }
@@ -596,32 +644,6 @@ impl ThinodaApp {
         {
             self.send_ai_chat(&key, &mut thread, scope_context);
         }
-        egui::ScrollArea::vertical()
-            .id_salt(("ai_chat_history", &key))
-            .max_height((height - (ui.cursor().min.y - top)).max(20.0))
-            .stick_to_bottom(true)
-            .show(ui, |ui| {
-                for message in &thread.messages {
-                    ui.strong(t(if message.role == "assistant" {
-                        "Assistant"
-                    } else {
-                        "You"
-                    }));
-                    ui.add(
-                        egui::TextEdit::multiline(&mut message.content.as_str())
-                            .desired_width(f32::INFINITY),
-                    );
-                }
-                if let Some(pending) = &self.ai.chat.pending
-                    && pending.doc_key == key
-                {
-                    ui.spinner();
-                    ui.add(
-                        egui::TextEdit::multiline(&mut pending.preview.as_str())
-                            .desired_width(f32::INFINITY),
-                    );
-                }
-            });
         if thread.needs_storage() {
             self.ai.chat.threads.insert(key, thread);
         }

@@ -33,6 +33,8 @@ pub fn install_app(
     instructions: &str,
     storage: &str,
     unavailable: &str,
+    offline_error: &str,
+    install_error: &str,
 ) -> Result<(), String> {
     use wasm_bindgen::prelude::*;
     #[wasm_bindgen(inline_js = "
@@ -49,10 +51,20 @@ pub fn install_app(
             instructions: &str,
             storage: &str,
             unavailable: &str,
+            offline_error: &str,
+            install_error: &str,
         ) -> Result<(), JsValue>;
     }
-    thinoda_install_panel(title, close, instructions, storage, unavailable)
-        .map_err(|error| format!("{error:?}"))
+    thinoda_install_panel(
+        title,
+        close,
+        instructions,
+        storage,
+        unavailable,
+        offline_error,
+        install_error,
+    )
+    .map_err(|error| format!("{error:?}"))
 }
 
 /// Escape text for HTML element content and double-quoted attributes.

@@ -89,7 +89,7 @@ fn visuals(p: &Palette) -> Visuals {
     v.faint_bg_color = p.surface_alt;
     v.hyperlink_color = p.accent;
     v.selection.bg_fill = p.accent_soft;
-    v.selection.stroke = Stroke::new(1.0, p.accent);
+    v.selection.stroke = Stroke::new(1.0, p.selection_edge());
     v.warn_fg_color = p.warning;
     v.error_fg_color = p.danger;
     v.override_text_color = None;
@@ -103,20 +103,20 @@ fn visuals(p: &Palette) -> Visuals {
 
     w.inactive.bg_fill = p.surface_alt;
     w.inactive.weak_bg_fill = p.surface_alt;
-    w.inactive.bg_stroke = Stroke::NONE;
+    w.inactive.bg_stroke = Stroke::new(1.0, p.control_border);
     w.inactive.fg_stroke = Stroke::new(1.0, p.text);
     w.inactive.corner_radius = r;
 
     w.hovered.bg_fill = p.border;
     w.hovered.weak_bg_fill = p.border;
-    w.hovered.bg_stroke = Stroke::NONE;
+    w.hovered.bg_stroke = Stroke::new(1.0, p.text_muted);
     w.hovered.fg_stroke = Stroke::new(1.5, p.text);
     w.hovered.corner_radius = r;
     w.hovered.expansion = 0.0;
 
     w.active.bg_fill = p.accent_soft;
     w.active.weak_bg_fill = p.accent_soft;
-    w.active.bg_stroke = Stroke::new(1.0, p.accent);
+    w.active.bg_stroke = Stroke::new(1.0, p.selection_edge());
     w.active.fg_stroke = Stroke::new(1.5, p.text);
     w.active.corner_radius = r;
     w.active.expansion = 0.0;

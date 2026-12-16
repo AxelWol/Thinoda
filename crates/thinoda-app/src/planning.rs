@@ -24,11 +24,14 @@ struct PlanningEditor {
     sheet: usize,
     revision: u64,
     draft: PlanningDraft,
+    original: Option<PlanningDraft>,
+    confirm_discard: bool,
     predecessor_query: String,
     error: Option<String>,
     composing: bool,
 }
 
+#[derive(Clone, PartialEq)]
 enum PlanningDraft {
     Task {
         topic: TopicId,
@@ -65,6 +68,8 @@ impl ThinodaApp {
             .ok_or_else(|| t("The document changed. Try again.").to_string())?;
         let editor = PlanningEditor {
             predecessor_query: String::new(),
+            original: None,
+            confirm_discard: false,
             viewport: ctx.viewport_id(),
             document: doc.key.clone(),
             sheet: doc.doc.active_index(),
@@ -132,6 +137,8 @@ impl ThinodaApp {
         };
         self.planning.editor = Some(PlanningEditor {
             predecessor_query: String::new(),
+            original: Some(draft.clone()),
+            confirm_discard: false,
             viewport: ctx.viewport_id(),
             document: doc.key.clone(),
             sheet: doc.doc.active_index(),
@@ -327,6 +334,7 @@ impl ThinodaApp {
             .icon(icon)
             .labels(&labels)
             .modal(true)
+            .enabled(!editor.confirm_discard)
             .default_width(512.0_f32.min(bounds.width()))
             .default_height(560.0)
             .min_size(egui::vec2(320.0, 260.0))
@@ -460,14 +468,20 @@ impl ThinodaApp {
                                     }
                                 }
                             }
-                            if matches == 0 && !query.is_empty() {
-                                widgets::caption(ui, t("No results"));
+                            if matches == 0 {
+                                widgets::caption(ui, t(if query.is_empty() {
+                                    "No other scheduled tasks on this sheet."
+                                } else {
+                                    "No results"
+                                }));
                             }
-                            ui.separator();
-                            widgets::caption(ui, t(
-                            "Removing a task also removes its dependencies. To-Do stays unchanged.",
-                        ));
-                            remove = widgets::danger_button(ui, t("Remove Task")).clicked() && touch;
+                            if sheet.scheduling.tasks.contains_key(topic) {
+                                ui.separator();
+                                widgets::caption(ui, t(
+                                    "Removing a task also removes its dependencies. To-Do stays unchanged.",
+                                ));
+                                remove = widgets::danger_button(ui, t("Remove Task")).clicked() && touch;
+                            }
                         }
                         PlanningDraft::Calendar {
                             calendar,
@@ -558,7 +572,17 @@ impl ThinodaApp {
                 }
             }
         }
-        if !(cancel || response.close_requested) || ime_event || editor.composing {
+        if ime_event
+            || editor.composing
+            || (!cancel
+                && !crate::ui::dismiss_draft(
+                    ctx,
+                    t(title),
+                    &mut editor.confirm_discard,
+                    response.close_requested && touch,
+                    || editor.original.as_ref() != Some(&editor.draft),
+                ))
+        {
             self.planning.editor = Some(editor);
         }
     }

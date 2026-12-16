@@ -4,7 +4,7 @@
     let installed = false;
     let panel;
     let refreshPanel = () => {};
-    let startupError = "";
+    let offlineFailed = false;
     let updateListener;
     const notices = [];
     const emit = notice => {
@@ -41,7 +41,9 @@
             updateListener = callback;
             for (const notice of notices.splice(0)) callback(notice);
         },
-        open(title, close, instructions, storage, unavailable) {
+        open(title, close, instructions, storage, unavailable,
+            offlineError = "Offline setup failed. Check your connection and reload.",
+            installError = "Installation failed. Try the browser menu.") {
             if (panel?.open) return;
             panel?.remove();
             panel = document.createElement("dialog");
@@ -55,6 +57,7 @@
             const help = document.createElement("p");
             help.textContent = instructions;
             const warning = document.createElement("p");
+            warning.className = "storage-notice";
             warning.textContent = storage;
             const status = document.createElement("p");
             status.setAttribute("role", "status");
@@ -65,9 +68,8 @@
             dismiss.addEventListener("click", () => panel.close());
             refreshPanel = () => {
                 install.disabled = !pendingInstall || standalone();
-                status.textContent = startupError
-                    ? `${unavailable}\n${startupError}`
-                    : (install.disabled ? unavailable : "");
+                status.textContent = [install.disabled && unavailable, offlineFailed && offlineError]
+                    .filter(Boolean).join("\n");
             };
             install.addEventListener("click", async () => {
                 const event = pendingInstall;
@@ -79,7 +81,7 @@
                     await event.userChoice;
                 } catch (error) {
                     console.error("Thinoda PWA installation failed", error);
-                    status.textContent = `${unavailable}\n${String(error)}`;
+                    status.textContent = installError;
                 }
             });
             panel.append(heading, help, warning, status, install, dismiss);
@@ -171,8 +173,8 @@
                         const worker = registration.installing;
                         worker?.addEventListener("statechange", () => {
                             if (worker.state === "redundant") {
-                                startupError = "Offline shell installation failed.";
-                                console.error(startupError);
+                                offlineFailed = true;
+                                console.error("Thinoda offline shell installation failed");
                                 refreshPanel();
                             }
                             if (worker.state === "installed") ready();
@@ -185,7 +187,7 @@
                 })
                 .catch(error => {
                     console.error("Thinoda offline setup failed", error);
-                    startupError = String(error);
+                    offlineFailed = true;
                     refreshPanel();
                 });
         };

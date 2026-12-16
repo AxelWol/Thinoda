@@ -2,8 +2,8 @@
 //! ([`tab_bar`]) and small confirmation prompts ([`confirm_dialog`]).
 //!
 //! Every Thinoda dialog uses [`Dialog`] so About, Help, Settings, Gantt and the other
-//! tools look and behave the same: a title row with an optional icon, Hide (collapse
-//! to the title row), Maximize/Restore (also by double-clicking the title) and Close
+//! tools look and behave the same: a title row with an optional icon, Hide for
+//! non-modal tools, Maximize/Restore (also by double-clicking the title) and Close
 //! buttons, resizing from all four edges and corners with a visible lower-right
 //! grip, a vertical scrollbar when content is taller than the window and bounds that
 //! keep the dialog inside the app window.
@@ -186,9 +186,11 @@ pub struct Dialog<'a> {
     modal: bool,
     close_on_backdrop: bool,
     default_size: Vec2,
+    default_pos: Option<Pos2>,
     fit_content_height: bool,
     min_size: Vec2,
     resizable: bool,
+    closable: bool,
     scroll: bool,
     hscroll: bool,
     enabled: bool,
@@ -208,9 +210,11 @@ impl<'a> Dialog<'a> {
             modal: false,
             close_on_backdrop: false,
             default_size: vec2(480.0, 0.0),
+            default_pos: None,
             fit_content_height: true,
             min_size: vec2(240.0, 96.0),
             resizable: true,
+            closable: true,
             scroll: true,
             hscroll: false,
             enabled: true,
@@ -262,6 +266,12 @@ impl<'a> Dialog<'a> {
         self
     }
 
+    /// Initial position for nonmodal tools that should leave the canvas centre clear.
+    pub fn default_pos(mut self, pos: Pos2) -> Self {
+        self.default_pos = Some(pos);
+        self
+    }
+
     /// Initial outer height; zero uses the minimum height.
     pub fn default_height(mut self, height: f32) -> Self {
         self.default_size.y = height;
@@ -283,6 +293,12 @@ impl<'a> Dialog<'a> {
     /// Allow resizing from the edges and corners (default `true`).
     pub fn resizable(mut self, resizable: bool) -> Self {
         self.resizable = resizable;
+        self
+    }
+
+    /// Persistent tools such as pending ink must be resolved explicitly, not dismissed.
+    pub fn closable(mut self, closable: bool) -> Self {
+        self.closable = closable;
         self
     }
 
@@ -346,6 +362,9 @@ impl<'a> Dialog<'a> {
             |rect| Self::bounds(ctx).intersect(rect),
         );
         let mut state = DialogState::load(ctx, self.id);
+        if self.modal || !self.resizable {
+            state.hidden = false;
+        }
         if let Some(maximized) = self.maximized
             && maximized != state.maximized
         {
@@ -356,7 +375,10 @@ impl<'a> Dialog<'a> {
             }
             state.maximized = maximized;
         }
-        let order = if self.modal {
+        // A disabled parent must not bring itself back in front of a reopened
+        // confirmation, or create a second keyboard trap and backdrop.
+        let active_modal = self.modal && self.enabled;
+        let order = if active_modal {
             Order::Foreground
         } else {
             Order::Middle
@@ -369,7 +391,7 @@ impl<'a> Dialog<'a> {
         let layer = LayerId::new(order, window_id);
         let mut close = false;
 
-        if self.modal {
+        if active_modal {
             let backdrop = egui::Area::new(self.id.with("backdrop"))
                 .order(Order::Foreground)
                 .fixed_pos(ctx.content_rect().min)
@@ -385,6 +407,7 @@ impl<'a> Dialog<'a> {
                 .inner;
             if backdrop.clicked()
                 && self.close_on_backdrop
+                && self.closable
                 && touch_allowed
                 && !egui::Popup::is_any_open(ctx)
             {
@@ -395,7 +418,7 @@ impl<'a> Dialog<'a> {
                 memory.top_modal_layer() == Some(layer)
             });
             if is_top
-                && self.enabled
+                && self.closable
                 && !egui::Popup::is_any_open(ctx)
                 && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape))
             {
@@ -430,7 +453,10 @@ impl<'a> Dialog<'a> {
             window = window
                 .min_size(self.min_size.min(bounds.size()))
                 .default_size(default_size)
-                .default_pos(bounds.center() - default_size / 2.0)
+                .default_pos(
+                    self.default_pos
+                        .unwrap_or(bounds.center() - default_size / 2.0),
+                )
                 .resizable(self.resizable);
             if state.restore_pending
                 && let Some(rect) = state.restore
@@ -535,7 +561,7 @@ impl<'a> Dialog<'a> {
             if !state.maximized {
                 state.rect = Some(rect);
             }
-            if self.modal && !egui::Popup::is_any_open(ctx) {
+            if active_modal && !egui::Popup::is_any_open(ctx) {
                 ctx.move_to_top(layer);
             }
         }
@@ -593,7 +619,8 @@ impl<'a> Dialog<'a> {
         touch_allowed: bool,
     ) -> TitleActions {
         let mut actions = TitleActions::default();
-        let close_only = self.modal && !self.resizable;
+        let can_hide = self.resizable && !self.modal;
+        let can_maximize = self.resizable && !state.hidden;
         let row = Rect::from_min_size(
             ui.cursor().min,
             vec2(ui.available_width(), TITLE_ROW_HEIGHT),
@@ -625,34 +652,48 @@ impl<'a> Dialog<'a> {
             vec2(ui.available_width(), TITLE_ROW_HEIGHT),
             Layout::left_to_right(Align::Center),
             |ui| {
-                let caption_width = if close_only {
-                    Tokens::ICON_BUTTON
-                } else if state.hidden {
-                    2.0 * Tokens::ICON_BUTTON + Tokens::SPACE_XS
-                } else {
-                    3.0 * Tokens::ICON_BUTTON + 2.0 * Tokens::SPACE_XS
-                };
+                let count =
+                    usize::from(self.closable) + usize::from(can_hide) + usize::from(can_maximize);
+                let caption_width = count as f32 * Tokens::ICON_BUTTON
+                    + count.saturating_sub(1) as f32 * Tokens::SPACE_XS;
+                let width =
+                    (ui.available_width() - caption_width - ui.spacing().item_spacing.x).max(0.0);
+                // The Window already exposes its title. Avoid a second title and
+                // an unpronounceable icon in the accessibility tree.
+                let (rect, hover) =
+                    ui.allocate_exact_size(vec2(width, TITLE_ROW_HEIGHT), Sense::hover());
+                let mut left = rect.left();
                 if let Some(icon) = self.icon
-                    && ui.available_width() > caption_width + 110.0
-                    && crate::fonts::ensure_icon_symbol(ui.ctx(), icon)
+                    && width > 110.0
                 {
-                    ui.label(
-                        RichText::new(icon)
-                            .font(FontId::proportional(20.0))
-                            .color(MINT),
-                    );
+                    if crate::fonts::ensure_icon_symbol(ui.ctx(), icon) {
+                        ui.painter().text(
+                            rect.left_center(),
+                            Align2::LEFT_CENTER,
+                            icon,
+                            FontId::proportional(20.0),
+                            MINT,
+                        );
+                    }
+                    left += 28.0;
                 }
-                ui.add_sized(
-                    vec2(
-                        (ui.available_width() - caption_width - ui.spacing().item_spacing.x)
-                            .max(0.0),
-                        TITLE_ROW_HEIGHT,
-                    ),
-                    egui::Label::new(RichText::new(self.title).strong().size(17.0).color(PAPER))
-                        .truncate()
-                        .selectable(false),
+                let text = egui::WidgetText::from(
+                    RichText::new(self.title).strong().size(17.0).color(PAPER),
                 )
-                .on_hover_text(self.title);
+                .into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Truncate),
+                    rect.right() - left,
+                    egui::TextStyle::Heading,
+                );
+                if text.elided {
+                    hover.on_hover_text(self.title);
+                }
+                ui.painter().galley(
+                    Pos2::new(left, rect.center().y - text.size().y / 2.0),
+                    text,
+                    PAPER,
+                );
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = Tokens::SPACE_XS;
                     ui.add_space((ui.available_width() - caption_width).max(0.0));
@@ -661,11 +702,11 @@ impl<'a> Dialog<'a> {
                     } else {
                         (crate::icons::MINIMIZE, &labels.hide)
                     };
-                    if !close_only {
+                    if can_hide {
                         actions.toggle_hidden =
                             chrome_button(ui, icon, label, false).clicked() && touch_allowed;
                     }
-                    if !state.hidden && !close_only {
+                    if can_maximize {
                         let (icon, label) = if state.maximized {
                             (crate::icons::RESTORE, &labels.restore)
                         } else {
@@ -674,13 +715,15 @@ impl<'a> Dialog<'a> {
                         actions.toggle_maximized =
                             chrome_button(ui, icon, label, false).clicked() && touch_allowed;
                     }
-                    actions.close = chrome_button(ui, crate::icons::CLOSE, &labels.close, true)
-                        .clicked()
-                        && touch_allowed;
+                    if self.closable {
+                        actions.close = chrome_button(ui, crate::icons::CLOSE, &labels.close, true)
+                            .clicked()
+                            && touch_allowed;
+                    }
                 });
             },
         );
-        if !close_only && title_click.double_clicked() && touch_allowed {
+        if self.resizable && title_click.double_clicked() && touch_allowed {
             if state.hidden {
                 actions.toggle_hidden = true;
             } else {
@@ -754,7 +797,6 @@ fn tabs_ui<T: PartialEq + Copy>(
     let touch_allowed = crate::widgets::touch_activation_allowed(ui.ctx());
     let mut changed = false;
     let width = ui.available_width();
-    let (selected_fill, selected_text) = p.primary();
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = Tokens::SPACE_XS;
         for (tab, icon, label) in tabs {
@@ -784,29 +826,31 @@ fn tabs_ui<T: PartialEq + Copy>(
             if ui.is_rect_visible(rect) {
                 let hovered = response.hovered() && ui.is_enabled();
                 if selected || hovered {
-                    ui.painter().rect_filled(
+                    ui.painter().rect(
                         rect,
                         CornerRadius::same(Tokens::RADIUS_M),
                         if selected {
-                            selected_fill
+                            p.accent_soft
                         } else {
                             p.surface_alt
                         },
+                        if selected {
+                            Stroke::new(1.0, p.selection_edge())
+                        } else {
+                            Stroke::NONE
+                        },
+                        StrokeKind::Inside,
                     );
                 }
                 if response.has_focus() {
                     ui.painter().rect_stroke(
                         rect,
                         CornerRadius::same(Tokens::RADIUS_M),
-                        Stroke::new(2.0, if selected { selected_text } else { p.text }),
+                        Stroke::new(2.0, p.text),
                         StrokeKind::Inside,
                     );
                 }
-                let icon_color = if selected {
-                    selected_text
-                } else {
-                    p.text_muted
-                };
+                let icon_color = if selected { p.text } else { p.text_muted };
                 let left = rect.left() + Tokens::SPACE_M;
                 if crate::fonts::ensure_icon_symbol(ui.ctx(), icon) {
                     ui.painter().text(
@@ -829,7 +873,7 @@ fn tabs_ui<T: PartialEq + Copy>(
                         rect.center().y - text.size().y / 2.0,
                     ),
                     text,
-                    if selected { selected_text } else { p.text },
+                    p.text,
                 );
             }
             response.on_hover_text(*label);

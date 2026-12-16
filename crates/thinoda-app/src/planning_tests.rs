@@ -65,6 +65,65 @@ fn due_date_uses_new_predecessors_without_materializing_their_computed_start() {
 }
 
 #[test]
+fn new_task_explains_empty_dependencies_and_protects_an_unapplied_draft() {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(660.0, 700.0))
+        .build_ui_state(
+            |ui, app: &mut ThinodaApp| app.draw(ui),
+            ThinodaApp::headless(),
+        );
+    let ctx = h.ctx.clone();
+    h.state_mut().exec(&ctx, Cmd::TaskPlanning);
+    h.run_steps(4);
+    h.get_by_label(t("No other scheduled tasks on this sheet."));
+    assert!(h.query_by_label(t("Remove Task")).is_none());
+    let Some(PlanningEditor {
+        draft: PlanningDraft::Task { start, .. },
+        ..
+    }) = &mut h.state_mut().planning.editor
+    else {
+        panic!("task editor")
+    };
+    *start = "2026-10-26".into();
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    h.get_by_label(t("Keep editing")).click();
+    h.run_steps(4);
+    assert!(h.query_by_label(t("Discard draft")).is_none());
+    assert!(matches!(
+        &h.state().planning.editor.as_ref().unwrap().draft,
+        PlanningDraft::Task { start, .. } if start == "2026-10-26"
+    ));
+    h.get_by_label(t("Close Window")).click();
+    h.run_steps(4);
+    let discard = h.get_by_label(t("Discard draft"));
+    let button = discard.rect();
+    let layer = ctx.layer_id_at(button.center());
+    assert!(ctx.content_rect().contains_rect(button), "{button:?}");
+    discard.click();
+    h.run_steps(4);
+    assert!(
+        !h.state().planning.editing(),
+        "Discard at {button:?} on {layer:?}, still confirming: {:?}",
+        h.state()
+            .planning
+            .editor
+            .as_ref()
+            .map(|e| e.confirm_discard)
+    );
+    assert!(
+        h.state()
+            .doc()
+            .unwrap()
+            .doc
+            .sheet()
+            .scheduling
+            .tasks
+            .is_empty()
+    );
+}
+
+#[test]
 fn exception_picker_accepts_nonworking_days_and_escape_only_closes_calendar() {
     let app = ThinodaApp::headless();
     let mut h = Harness::builder()

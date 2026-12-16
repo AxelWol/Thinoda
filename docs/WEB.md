@@ -317,7 +317,8 @@ An older copy is never silently substituted for a newer saved version.
 
 When copies exist, a sticky notice points to **File > Recovered browser
 documents**, which lists every preserved version by its original path and a
-content identifier. The menu remains available if the notice is dismissed.
+content identifier. After the first ten, numbered groups lead to the remaining
+copies. The menu remains available if the notice is dismissed.
 Opening one creates an unsaved editable document; saving it
 chooses a separate destination and does not change the preserved source. During
 migration, a conflicting or unverifiable recovery-copy destination blocks
@@ -632,7 +633,8 @@ and 64 KiB of output; each suggested title is at most 256 UTF-8 bytes.
 Choose **View > Slides > Edit Presentation**. **Generate Slides** replaces only the
 current draft with central-topic child branches in map order, then Zones in Zone
 order. Alternatively, select a branch or Zone before opening the editor and use
-**Add Selected Branch or Zone**. The vector slide workspace supports title,
+**Add Selected Branch or Zone**. **Capture current view** uses the canvas
+position and zoom at the time the editor opened. The slide workspace supports title,
 order, visibility and framing edits. New slides isolate their source branch or
 Zone; legacy slides retain contextual framing until changed. Automatic framing
 tracks current visible content; manual framing preserves the saved viewport.
@@ -653,10 +655,12 @@ ends playback with an explanation instead of showing unrelated content.
 Pitch/editor/presenter entry commands can be rebound in keyboard settings;
 playback arrows are local, not global map shortcuts.
 
+Choose **Export a copy** in the editor footer or **Export** in the player.
 **Export PDF** produces a multipage vector presentation. **Export Slide Images**
 produces a ZIP with ordered `slides/slide-001.png` files. The editor exports its
 current draft without applying it; the player exports its current saved
-presentation. Neither changes the map. The browser downloads these outputs;
+presentation. Neither changes the map. **Apply and export PowerPoint**, in
+contrast, commits the draft before choosing slide size. The browser downloads these outputs;
 native builds use a save dialog. Oversized frames/outputs fail visibly rather
 than being truncated. **File > Export > PowerPoint** offers 16:9/4:3 and native
 editable text, vector shapes and connecting paths; original photos remain
@@ -677,8 +681,8 @@ topic headings. Markdown preview stays in Notes; Equation is a separate group.
 Notes and notes equations offer explicit **Enlarge** actions using the same
 resizable nonmodal dialog as desktop (translated header, minimize/maximize,
 restore and close). Enlarging an equation transfers its scratch source.
-**Apply notes** / **Apply notes equation** commits one undoable change; Cancel
-or Close discards scratch. Unapplied dialog edits are not included in save or
+**Apply notes** / **Apply notes equation** commits one undoable change. Cancel
+discards scratch; closing a changed editor asks first. Unapplied dialog edits are not included in save or
 recovery. Switching tabs/selection/document or editing the source revision
 invalidates scratch rather than applying it elsewhere. The map stays interactive.
 

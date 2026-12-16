@@ -149,7 +149,7 @@ impl ThinodaApp {
                 .min_size(egui::vec2(360.0, 280.0))
                 .scroll(false)
                 .show(ctx, |ui| {
-                    ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    ui.with_layout(egui::Layout::bottom_up(egui::Align::Max), |ui| {
                         let close_label = egui::WidgetText::from(t("Close"));
                         let close_text = close_label.clone().into_galley(
                             ui,
@@ -158,7 +158,7 @@ impl ThinodaApp {
                             egui::TextStyle::Button,
                         );
                         let close_size = (close_text.size() + ui.spacing().button_padding * 2.0)
-                            .max(ui.spacing().interact_size);
+                            .max(egui::vec2(80.0, 32.0));
                         // Reserve the footer first, but register its button last for natural Tab order.
                         let (_, close_rect) = ui.allocate_space(close_size);
                         ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -254,23 +254,24 @@ impl ThinodaApp {
                                         }
                                         ui.horizontal(|ui| {
                                             if wide {
-                                                ui.add_sized(
+                                                ui.allocate_ui_with_layout(
                                                     egui::vec2(ui.available_width() * 0.45, 24.0),
-                                                    egui::Label::new(&command.title)
-                                                        .wrap()
-                                                        .halign(egui::Align::Min),
+                                                    egui::Layout::top_down(egui::Align::Min),
+                                                    |ui| {
+                                                        ui.set_width(ui.available_width());
+                                                        ui.add(
+                                                            egui::Label::new(&command.title).wrap(),
+                                                        );
+                                                    },
                                                 );
                                             }
-                                            let hint = command
-                                                .shortcut
-                                                .as_deref()
-                                                .unwrap_or(t("Unassigned"));
-                                            ui.add(
-                                                egui::Label::new(
-                                                    egui::RichText::new(hint).monospace(),
-                                                )
-                                                .wrap(),
-                                            );
+                                            let hint = match command.shortcut.as_deref() {
+                                                Some(keys) => egui::RichText::new(keys).monospace(),
+                                                None => egui::RichText::new(t("Unassigned")).color(
+                                                    thinoda_ui::Palette::of_ui(ui).text_muted,
+                                                ),
+                                            };
+                                            ui.add(egui::Label::new(hint).wrap());
                                             if let Some(category) = &command.category {
                                                 ui.add(
                                                     egui::Label::new(

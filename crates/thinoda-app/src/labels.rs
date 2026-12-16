@@ -130,14 +130,20 @@ impl ThinodaApp {
             .gap(10.0)
             .show(|ui| {
                 ui.set_width(width);
-                ui.heading(t("Labels"));
+                thinoda_ui::widgets::section_heading(ui, t("Labels"));
                 egui::ScrollArea::vertical()
-                    .max_height((ctx.content_rect().height() * 0.45).min(320.0))
-                    .show(ui, |ui| label_fields(ui, &mut editor, &suggestions));
+                    .min_scrolled_height(0.0)
+                    .max_height((ctx.content_rect().height() - 132.0).clamp(0.0, 320.0))
+                    .show(ui, |ui| {
+                        label_fields(ui, &mut editor, &suggestions);
+                        crate::ui::reveal_changed_focus(ui);
+                    });
                 ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    cancel = ui.button(t("Cancel")).clicked() && touch_allowed;
-                    apply = ui.button(t("Apply")).clicked() && touch_allowed;
+                thinoda_ui::widgets::action_row(ui, |ui| {
+                    apply = thinoda_ui::widgets::primary_button(ui, t("Apply")).clicked()
+                        && touch_allowed;
+                    cancel = thinoda_ui::widgets::secondary_button(ui, t("Cancel")).clicked()
+                        && touch_allowed;
                 });
             });
         if let Some(popup) = popup
@@ -245,7 +251,7 @@ fn label_fields(ui: &mut egui::Ui, editor: &mut LabelEditor, suggestions: &BTree
         .filter(|label| query.is_empty() || label.to_lowercase().contains(&query))
         .collect();
     if !available.is_empty() {
-        ui.label(t("Labels on this sheet"));
+        thinoda_ui::widgets::section_heading(ui, t("Labels on this sheet"));
         ui.horizontal_wrapped(|ui| {
             for label in available {
                 if ui

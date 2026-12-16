@@ -328,8 +328,8 @@ test("user can open and save a recovered browser document without replacing its 
         return conflict.preserved as string;
     }, { moduleUrl, childId });
     const canvas = page.locator("#thinoda_canvas");
-    // The menu is rendered inside the canvas, without DOM buttons.
-    for (const [x, y] of [[26, 22], [28, 57], [310, 185], [600, 185]]) {
+    // Canvas: Main Menu > File > Recovered browser documents > preserved copy.
+    for (const [x, y] of [[30, 28], [30, 76], [316, 237], [560, 237]]) {
         await canvas.click({ position: { x, y } });
         await frames(page);
     }

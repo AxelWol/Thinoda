@@ -36,6 +36,33 @@ export async function frames(page: Page) {
     }));
 }
 
+// eframe paints these controls inside the canvas. Undimmed Studio ink spans
+// the title bar; the primary action below it uses ink or mint by theme.
+// Wait for the expected dialog, not a stale one, before using the footer row.
+export async function dialogAction(
+    page: Page,
+    dialog: "import" | "preflight" | "presentation" | "powerpoint",
+    action: "primary" | "cancel" | "hover" = "primary",
+) {
+    const width = { import: 576, preflight: 560, presentation: 1060, powerpoint: 620 }[dialog];
+    const canvas = page.locator("#thinoda_canvas");
+    await expect.poll(async () => {
+        const [ink, mint] = await colorBounds(page, await page.screenshot({ scale: "css" }), [[18, 45, 63], [108, 235, 198]], 2);
+        const bottom = Math.max(ink.maxY, mint.maxY);
+        const viewport = page.viewportSize();
+        const expected = viewport ? Math.min(width, viewport.width - 16) : width;
+        if (Math.abs(ink.maxX - ink.minX + 1 - expected) > 5 || bottom - ink.minY < 96) return false;
+        await page.mouse.move(ink.maxX - (action === "cancel" ? 140 : 52), bottom - 15);
+        await frames(page);
+        return canvas.evaluate(element => (element as HTMLCanvasElement).style.cursor === "pointer");
+    }, { timeout: 30_000, message: `${dialog} ${action} action must be visible and clickable` }).toBe(true);
+    if (action !== "hover") {
+        await page.mouse.down();
+        await page.mouse.up();
+        await frames(page);
+    }
+}
+
 export async function drag(
     page: Page,
     from: [number, number],
@@ -139,6 +166,23 @@ export async function command(page: Page, name: string) {
     // Let egui update palette matches before submitting.
     await page.waitForTimeout(300);
     await input.press("Enter");
+    await frames(page);
+}
+
+// Gallery fixtures use an English 1280 × 800 canvas. Search by name instead
+// of depending on category order or the template's row in a long gallery.
+export async function createFromGallery(page: Page, name: string) {
+    const canvas = page.locator("#thinoda_canvas");
+    await canvas.click({ position: { x: 180, y: 402 } }); // Browse templates
+    await frames(page);
+    await canvas.click({ position: { x: 140, y: 137 } }); // Search templates
+    const input = page.locator("input[type='text']");
+    await expect(input).toBeFocused();
+    await input.pressSequentially(name);
+    await frames(page);
+    await canvas.click({ position: { x: 115, y: 252 } });
+    await frames(page);
+    await canvas.click({ position: { x: 70, y: 730 } }); // Create
     await frames(page);
 }
 

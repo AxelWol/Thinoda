@@ -124,7 +124,7 @@ fn every_settings_category_is_reachable_in_short_narrow_windows() {
                 let book = h.state().doc().unwrap().doc.workbook().clone();
                 let state = h.state().doc().unwrap().doc.state_id();
                 assert_frame(&h);
-                reveal(&mut h, Role::Switch, "Confirm before deleting");
+                reveal(&mut h, Role::Switch, "Confirm sheet deletion");
                 reveal(&mut h, Role::ComboBox, "Language");
                 category(&mut h, "Editor");
                 if size.x == 1280.0 {

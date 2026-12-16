@@ -13,6 +13,7 @@ colors:
   light-surface: "#FFFFFF"
   light-surface-alt: "#EEF0F3"
   light-border: "#E1E4E8"
+  light-control-border: "#75828F"
   light-text: "#1F2328"
   light-text-muted: "#485D6B"
   light-canvas: "#FFFFFF"
@@ -20,6 +21,7 @@ colors:
   dark-surface: "#242428"
   dark-surface-alt: "#2E2E33"
   dark-border: "#3A3A40"
+  dark-control-border: "#82909C"
   dark-text: "#ECECEF"
   dark-text-muted: "#B2C3CE"
   dark-canvas: "#1E1E1E"
@@ -114,7 +116,11 @@ authoritative. CSS in `.impeccable/design.json` only illustrates egui states.
 - **Theme neutrals** separate the page (`bg`), controls and panels (`surface`,
   `surface_alt`) and canvas. Use `text_muted` for paths and format notes.
 - **User accent** drives links and selection. Use `accent_soft` for the fill
-  and `accent` for the stroke. The default blue is not a fixed brand color.
+  and `selection_edge()` for the stroke. If a chosen accent would disappear
+  against the controls, use the theme's contrasting edge. The default blue
+  is not a fixed brand color.
+- **Control edges** communicate that an empty field, checkbox or radio is
+  interactive. Use `control_border` (3:1 or better), not the faint divider.
 
 **The Document Rule.** Changing the interface theme must not restyle the artwork.
 
@@ -176,6 +182,37 @@ and stacked slides distinguish the three actions without relying on color.
   menu when space is tight. Optional commands remain in Main Menu.
 - **Export** distinguishes the converted source, the `.thinoda` working copy
   and the export scope: current sheet, all sheets or slides.
+
+### Dialogs and panels
+
+- **Title:** carry the Projects ink strip into the window, with a mint glyph
+  and paper title. Expose the title once. Use localized names for icon buttons.
+  Minimize belongs to nonmodal tools only. Never collapse a modal over a
+  blocked workspace. Keep Maximize/Restore on resizable editors.
+- **Body:** put the object or file and the decision first. Use ruled headings
+  between groups, not a stack of boxes. Use a side rail for Settings when
+  at least 620 × 340 points are available; wrap tabs on smaller surfaces.
+  Distinguish a link to another tool from a page selection.
+- **Actions:** reserve solid ink or mint for the primary decision, not the
+  selected tab. Measure actual translated labels. Right-align the primary,
+  keep Cancel adjacent and separate destructive actions. Keep the footer
+  outside the scroll area unless it would leave no useful body.
+- **Dismissal:** never treat closing a warning as consent. In a changed
+  staged editor, distinguish a request to close from an explicit Cancel.
+  Closing a discard prompt means keep editing. Recheck the document and
+  revision before applying a decision.
+
+### Menus
+
+Desktop, ribbon, native and Studio menus share command data. Keep the ten
+root names and their order. Put common commands first and group the rest by
+task. Keep static lists to 14 choices per level, and target-specific canvas
+menus to 16 at the root with at most two nested groups. Use labeled ranges
+for long lists of recovered documents. Below 560 points and in detached
+menus on iOS, show one level of the command tree with **Back**, not a chain
+of hover targets. Show the current tool or toggle and the active shortcut.
+The [surface review](docs/THINODA-STUDIO.md#dialog-panel-and-menu-review)
+records which controls stay direct and why.
 
 ## Do's and Don'ts
 

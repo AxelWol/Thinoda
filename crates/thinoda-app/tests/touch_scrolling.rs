@@ -602,7 +602,7 @@ fn settings_touch_targets_remain_reachable_above_notifications() {
             h.run_steps(8);
             let original = h.state().settings.clone();
             if notification_after_open {
-                h.get_by_role_and_label(Role::Switch, "Confirm before deleting")
+                h.get_by_role_and_label(Role::Switch, "Confirm sheet deletion")
                     .scroll_to_me();
                 h.run_steps(1);
                 h.state_mut()
@@ -611,7 +611,7 @@ fn settings_touch_targets_remain_reachable_above_notifications() {
             }
 
             for (contacts, cancel) in [(1, true), (2, false), (3, false)] {
-                for label in ["Autosave", "Keep backup on save", "Confirm before deleting"] {
+                for label in ["Autosave", "Keep backup on save", "Confirm sheet deletion"] {
                     let pos = settings_control_center(&mut h, Role::Switch, label);
                     rejected_tap(&mut h, pos, contacts, cancel);
                     assert_eq!(h.state().settings, original, "{label}");
@@ -628,8 +628,8 @@ fn settings_touch_targets_remain_reachable_above_notifications() {
                     assert!(!h.state().dialogs.shortcuts);
                 }
             }
-            settings_control_center(&mut h, Role::Switch, "Confirm before deleting");
-            h.get_by_role_and_label(Role::Switch, "Confirm before deleting")
+            settings_control_center(&mut h, Role::Switch, "Confirm sheet deletion");
+            h.get_by_role_and_label(Role::Switch, "Confirm sheet deletion")
                 .click();
             h.run_steps(4);
             assert_ne!(
@@ -671,7 +671,7 @@ fn rejected_settings_actions_preserve_profile_and_network_drafts() {
         let original = h.state().settings.clone();
         let persisted = Settings::load(&paths).unwrap();
         for (contacts, cancel) in [(1, true), (2, false), (3, false)] {
-            for label in ["Autosave", "Keep backup on save", "Confirm before deleting"] {
+            for label in ["Autosave", "Keep backup on save", "Confirm sheet deletion"] {
                 let pos = settings_control_center(&mut h, Role::Switch, label);
                 rejected_tap(&mut h, pos, contacts, cancel);
                 assert_eq!(h.state().settings, original, "{label}");
@@ -1073,11 +1073,11 @@ fn first_touch_swipes_scroll_menus_and_settings_without_activating_controls() {
             assert!(h.state().dialogs.settings);
             assert!(h.state().settings.confirm_on_delete);
             assert!(h.state().ai.test.is_none());
-            h.get_by_role_and_label(Role::Switch, t("Confirm before deleting"))
+            h.get_by_role_and_label(Role::Switch, t("Confirm sheet deletion"))
                 .scroll_to_me();
             h.run_steps(8);
             let toggle = h
-                .get_by_role_and_label(Role::Switch, t("Confirm before deleting"))
+                .get_by_role_and_label(Role::Switch, t("Confirm sheet deletion"))
                 .rect()
                 .center();
             for (contacts, cancel) in [(1, true), (2, false), (3, false)] {
@@ -1087,7 +1087,7 @@ fn first_touch_swipes_scroll_menus_and_settings_without_activating_controls() {
                     "canceled/multitouch release must not change a Settings switch"
                 );
             }
-            h.get_by_role_and_label(Role::Switch, t("Confirm before deleting"))
+            h.get_by_role_and_label(Role::Switch, t("Confirm sheet deletion"))
                 .click();
             h.run_steps(4);
             assert!(!h.state().settings.confirm_on_delete);

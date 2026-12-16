@@ -1759,6 +1759,7 @@ fn presentation_apply_and_export_powerpoint_warns_before_the_picker() {
     let ctx = h.ctx.clone();
     h.state_mut().exec(&ctx, Cmd::EditPresentation);
     h.run_steps(4);
+    click(&mut h, t("Export a copy"));
     let export = h
         .query_all(
             By::new()
@@ -1856,6 +1857,7 @@ fn maximized_powerpoint_options_still_warn_before_export() {
     let ctx = h.ctx.clone();
     h.state_mut().exec(&ctx, Cmd::EditPresentation);
     h.run_steps(4);
+    click(&mut h, t("Export a copy"));
     click(&mut h, t("Apply and export PowerPoint"));
     assert!(h.state().dialogs.powerpoint_export);
 
@@ -1939,6 +1941,7 @@ fn presentation_pdf_and_slide_images_offer_cancelable_preflight() {
     h.state_mut().exec(&ctx, Cmd::EditPresentation);
     h.run_steps(4);
     for label in ["Export PDF", "Export Slide Images"] {
+        click(&mut h, t("Export a copy"));
         h.query_all(By::new().role(Role::Button).label(t(label)))
             .find(|node| !node.accesskit_node().is_disabled())
             .unwrap()

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { colorBounds, command, frames, saveAs, zipEntry } from "./board-browser-helpers";
+import { colorBounds, command, dialogAction, frames, saveAs, zipEntry } from "./board-browser-helpers";
 
 test.use({
     viewport: { width: 1000, height: 800 },
@@ -192,13 +192,7 @@ test("double-ellipse crosses create persistent connectors with an elliptic draw.
     await page.evaluate(() => { window.prompt = () => "double-ellipses-export.drawio"; });
     const pending = page.waitForEvent("download", { timeout: 30_000 });
     await command(page, "Export draw.io");
-    // The canvas-painted loss dialog has no DOM buttons; confirm at this viewport.
-    await page.mouse.move(727, 483);
-    await expect.poll(() => canvas.evaluate(
-        element => (element as HTMLCanvasElement).style.cursor,
-    )).toBe("pointer");
-    await page.mouse.click(727, 483);
-    await frames(page);
+    await dialogAction(page, "preflight");
     const exported = (await readFile(await (await pending).path())).toString("utf8");
     expect(exported.match(/shape=doubleEllipse;perimeter=ellipsePerimeter;/g)).toHaveLength(2);
     expect(exported).toContain("exitX=1;exitY=1;");

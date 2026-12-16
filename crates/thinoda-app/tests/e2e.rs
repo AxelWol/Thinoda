@@ -631,6 +631,34 @@ fn style_shortcuts_and_context_actions_share_availability() {
 }
 
 #[test]
+fn sheet_deletion_is_cancelable_and_cannot_follow_a_switch() {
+    let mut h = harness(ThinodaApp::headless());
+    let ctx = h.ctx.clone();
+    h.state_mut().exec(&ctx, Cmd::NewSheet);
+    let before = h.state().doc().unwrap().doc.workbook().clone();
+    h.state_mut().exec(&ctx, Cmd::DeleteSheet);
+    h.run_steps(4);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
+    h.state_mut().exec(&ctx, Cmd::DeleteSheet);
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Confirm deletion")
+        .click();
+    h.state_mut().switch_sheet(0);
+    h.run_steps(4);
+    assert!(h.query_by_label("Confirm deletion").is_none());
+    assert_eq!(
+        h.state().doc().unwrap().doc.workbook().sheets,
+        before.sheets
+    );
+    h.state_mut().settings.confirm_on_delete = false;
+    h.state_mut().exec(&ctx, Cmd::DeleteSheet);
+    let doc = h.state().doc().unwrap();
+    assert_eq!(doc.doc.workbook().sheets, before.sheets[1..]);
+}
+
+#[test]
 fn sheet_shortcuts_commit_title_edits_wrap_and_preserve_last_sheet() {
     let mut h = harness(ThinodaApp::headless());
     let ctx = h.ctx.clone();
@@ -658,6 +686,11 @@ fn sheet_shortcuts_commit_title_edits_wrap_and_preserve_last_sheet() {
     h.run_steps(3);
     assert_eq!(h.state().doc().unwrap().doc.active_index(), 1);
     h.state_mut().exec(&ctx, Cmd::DeleteSheet);
+    h.run_steps(4);
+    assert_eq!(h.state().doc().unwrap().doc.workbook().sheets.len(), 2);
+    h.get_by_role_and_label(Role::Button, "Confirm deletion")
+        .click();
+    h.run_steps(4);
     h.state_mut().exec(&ctx, Cmd::DeleteSheet);
     assert_eq!(h.state().doc().unwrap().doc.workbook().sheets.len(), 1);
     assert!(

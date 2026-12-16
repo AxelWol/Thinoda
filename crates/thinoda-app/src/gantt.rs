@@ -201,14 +201,16 @@ impl ThinodaApp {
         let mut interaction_error = None;
         let revision = self.docs[index].doc.state_id();
         ui.add_enabled_ui(!blocked, |ui| {
+            let doc = &self.docs[index];
+            let sheet = &doc.doc.workbook().sheets[sheet_index];
+            ui.heading(&sheet.title);
             ui.horizontal_wrapped(|ui| {
-                ui.heading(t("Gantt Chart"));
                 calendar = ui.button(t("Work Calendar")).clicked() && touch;
-                undo = ui.button(t("Undo")).clicked() && touch;
-                redo = ui.button(t("Redo")).clicked() && touch;
+                undo = widgets::icon_button(ui, thinoda_ui::icons::UNDO, t("Undo"), false).clicked() && touch;
+                redo = widgets::icon_button(ui, thinoda_ui::icons::REDO, t("Redo"), false).clicked() && touch;
                 print = ui.button(t("Print")).clicked() && touch;
                 ui.add_enabled_ui(self.gantt.output.is_none(), |ui| {
-                    ui.menu_button(t("Export"), |ui| {
+                    crate::ui::menu_button(ui, t("Export"), |ui| {
                         for extension in ["svg", "png", "pdf", "csv"] {
                             if ui.button(extension.to_uppercase()).clicked() && touch {
                                 export = Some(extension);
@@ -221,14 +223,12 @@ impl ThinodaApp {
                 ui.add(egui::Slider::new(&mut self.gantt.day_width, 4.0..=48.0))
                     .labelled_by(label.id);
             });
-            let doc = &self.docs[index];
-            let sheet = &doc.doc.workbook().sheets[sheet_index];
-            ui.label(&sheet.title);
-            ui.label(t("Select a task to edit dates, progress and dependencies. Changes update the map and Undo history."));
+            ui.separator();
             if sheet.scheduling.tasks.is_empty() {
                 ui.label(t("No scheduled tasks yet. Select a topic in the map and choose Insert > Task Planning."));
                 return;
             }
+            widgets::caption(ui, t("Select a task to edit dates, progress and dependencies. Changes update the map and Undo history."));
             if sheet.scheduling.tasks.len() > 1000 {
                 ui.colored_label(ui.visuals().error_fg_color, t("Too many tasks for the interactive chart. Use Gantt export."));
                 return;

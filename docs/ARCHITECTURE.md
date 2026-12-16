@@ -19,6 +19,14 @@ compact inspector keeps its right rail. Presentation preview state is
 transient, keyed by document, sheet, revision, slide, overview, aspect ratio,
 theme and pixel density. A new export does not inherit overview consent.
 
+`menus.rs` supplies the shared main tree and export groups. `context_menus.rs`
+resolves the selection before building the canvas tree. Native menus consume
+the same command state as the in-app menus. The compact renderer navigates
+one level at a time using a path owned by the popup, not the document.
+`thinoda_ui::Dialog` measures translated footer actions outside the scrolling
+body. A disabled parent yields its modal layer to the active confirmation.
+See [the interaction review](THINODA-STUDIO.md#dialog-panel-and-menu-review).
+
 `thinoda_io::export_losses` and its visual-context variant own the itemized
 report for both the CLI and GUI. The GUI localizes rows and rechecks the
 owner before writing; it does not count viewport conversions separately.
@@ -125,8 +133,9 @@ graph TD
   and response-ID-owned copy; formatting, inert preview and equation tools are
   shared, not reimplemented. Enlarging an equation retains the same `Draft` and
   TextEdit ID/undo buffer, only changing the rendering surface. The original
-  editor is disabled while enlarged. Cancel/Close discard scratch; explicit
-  Apply passes through the existing `InspectorEdit` conflict check/undo.
+  editor is disabled while enlarged. Cancel discards scratch. A caption close
+  on changed scratch asks before discarding; explicit Apply passes through
+  the existing `InspectorEdit` conflict check/undo.
   Staged dialog edits are not saved/recovered until Apply. Owner/revision or
   visible-frame discontinuity invalidates scratch, so changing tabs, selection,
   documents or the map cannot apply it to a different source. Minimizing keeps

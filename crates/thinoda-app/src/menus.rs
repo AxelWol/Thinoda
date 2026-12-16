@@ -99,15 +99,27 @@ pub(crate) fn file_exports() -> Vec<MenuEntry> {
 /// Keep the first choices visible; name subsequent ranges without dropping items.
 fn range_overflow(mut entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
     const PAGE: usize = 10;
+    fn ranges(items: &[MenuEntry], offset: usize, limit: usize) -> Vec<MenuEntry> {
+        let size = items.len().div_ceil(limit).next_multiple_of(PAGE);
+        items
+            .chunks(size)
+            .enumerate()
+            .map(|(i, page)| {
+                let start = offset + i * size;
+                MenuEntry::Submenu {
+                    label: format!("{}–{}", start + 1, start + page.len()),
+                    entries: if page.len() <= PAGE {
+                        page.to_vec()
+                    } else {
+                        ranges(page, start, PAGE)
+                    },
+                }
+            })
+            .collect()
+    }
     if entries.len() > PAGE {
         let overflow = entries.split_off(PAGE);
-        for (i, page) in overflow.chunks(PAGE).enumerate() {
-            let start = (i + 1) * PAGE;
-            entries.push(MenuEntry::Submenu {
-                label: format!("{}–{}", start + 1, start + page.len()),
-                entries: page.to_vec(),
-            });
-        }
+        entries.extend(ranges(&overflow, PAGE, 4));
     }
     entries
 }
@@ -188,7 +200,7 @@ impl ThinodaApp {
             .collect()
     }
 
-    fn board_menu_entries() -> Vec<MenuEntry> {
+    fn board_menu_entries(&self) -> Vec<MenuEntry> {
         let mut tools = vec![];
         let mut create = vec![];
         let mut draw = vec![];
@@ -219,7 +231,12 @@ impl ThinodaApp {
                 ) => &mut order,
                 Cmd::BoardAction(_) => &mut selection,
                 Cmd::BoardGrid(_) | Cmd::BoardSnap => &mut grid,
-                Cmd::BoardRoot(_) => &mut root,
+                Cmd::BoardRoot(mode)
+                    if self.doc().is_some_and(|d| d.doc.sheet().root_mode == mode) =>
+                {
+                    continue;
+                }
+                Cmd::BoardZoomSelection | Cmd::BoardRoot(_) => &mut root,
                 _ => &mut display,
             };
             dest.push(item(label, command));
@@ -499,7 +516,7 @@ impl ThinodaApp {
                 item("Work Calendar", Cmd::WorkCalendar),
                 item("Edit FIM node", Cmd::EditFimNode),
             ]),
-            submenu("Board", Self::board_menu_entries()),
+            submenu("Board", self.board_menu_entries()),
             submenu("Zone", Self::zone_menu_commands()
                 .into_iter()
                 .map(|(command, label)| item(label, command))
@@ -633,6 +650,32 @@ mod tests {
     }
 
     #[test]
+    fn long_recovery_ranges_bound_every_level_without_dropping_or_reordering_copies() {
+        fn check(entries: &[MenuEntry]) {
+            assert!(entries.len() <= 14);
+            for entry in entries {
+                if let MenuEntry::Submenu { entries, .. } = entry {
+                    check(entries);
+                }
+            }
+        }
+        for count in [10, 11, 24, 50, 51, 4097] {
+            let expected: Vec<_> = (0..count)
+                .map(|i| Cmd::OpenPath(format!("Recovered-{i}").into()))
+                .collect();
+            let pages = range_overflow(
+                expected
+                    .iter()
+                    .cloned()
+                    .map(|cmd| item("Open…", cmd))
+                    .collect(),
+            );
+            check(&pages);
+            assert_eq!(commands(&pages), expected.iter().collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
     fn main_menus_bound_choices_and_keep_every_export_and_board_command_once() {
         fn check(entries: &[MenuEntry]) {
             let rows = entries
@@ -650,7 +693,7 @@ mod tests {
         let mut app = ThinodaApp::headless();
         app.settings.enable_software_board_features = true;
         check(&app.main_menu_entries());
-        let board = ThinodaApp::board_menu_entries();
+        let board = app.board_menu_entries();
         assert!(matches!(
             board.first(),
             Some(MenuEntry::Command {
@@ -658,12 +701,18 @@ mod tests {
                 ..
             })
         ));
-        for (command, label) in ThinodaApp::board_menu_commands() {
-            assert_eq!(
-                commands(&board).iter().filter(|c| **c == &command).count(),
-                1,
-                "{label}"
-            );
+        for template in ["mind-map", "blank-canvas"] {
+            app.new_doc(templates::instantiate(template));
+            let board = app.board_menu_entries();
+            check(&board);
+            for (command, label) in ThinodaApp::board_menu_commands() {
+                let current = matches!(command, Cmd::BoardRoot(mode) if app.doc().unwrap().doc.sheet().root_mode == mode);
+                assert_eq!(
+                    commands(&board).iter().filter(|c| **c == &command).count(),
+                    usize::from(!current),
+                    "{template}: {label}"
+                );
+            }
         }
         let exports = file_exports();
         let choices = commands(&exports);

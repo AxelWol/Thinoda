@@ -264,8 +264,21 @@ impl ThinodaApp {
                 .len()
                 .max(1);
         let step = player.playback.step.min(steps);
+        let compact = ui.available_width() < 760.0;
         ui.add_enabled_ui(!blocked, |ui| {
             ui.horizontal_wrapped(|ui| {
+                let nav = |ui: &mut egui::Ui, enabled, label: &'static str, icon| {
+                    if compact {
+                        ui.add_enabled_ui(enabled, |ui| {
+                            widgets::icon_button(ui, icon, t(label), false)
+                        })
+                        .inner
+                        .clicked()
+                    } else {
+                        ui.add_enabled(enabled, egui::Button::new(t(label)))
+                            .clicked()
+                    }
+                };
                 first = ui
                     .add_enabled(
                         player.selected > 0 || step > 1 && player.playback.build_topics,
@@ -273,20 +286,18 @@ impl ThinodaApp {
                     )
                     .clicked()
                     && touch;
-                previous = ui
-                    .add_enabled(
-                        player.selected > 0 || player.playback.build_topics && step > 1,
-                        egui::Button::new(t("Previous Slide")),
-                    )
-                    .clicked()
-                    && touch;
-                next = ui
-                    .add_enabled(
-                        player.selected + 1 < count || player.playback.build_topics && step < steps,
-                        egui::Button::new(t("Next Slide")),
-                    )
-                    .clicked()
-                    && touch;
+                previous = nav(
+                    ui,
+                    player.selected > 0 || player.playback.build_topics && step > 1,
+                    "Previous Slide",
+                    thinoda_ui::icons::ARROW_LEFT,
+                ) && touch;
+                next = nav(
+                    ui,
+                    player.selected + 1 < count || player.playback.build_topics && step < steps,
+                    "Next Slide",
+                    thinoda_ui::icons::ARROW_RIGHT,
+                ) && touch;
                 last = ui
                     .add_enabled(
                         player.selected + 1 < count || player.playback.build_topics && step < steps,
@@ -312,7 +323,7 @@ impl ThinodaApp {
                 fullscreen = ui.button(t(label)).clicked() && touch;
                 exit = ui.button(t("Exit Pitch")).clicked() && touch;
                 ui.add_enabled_ui(self.pitch.output.is_none(), |ui| {
-                    ui.menu_button(t("Export"), |ui| {
+                    crate::ui::menu_button(ui, t("Export"), |ui| {
                         if ui.button(t("Export PDF")).clicked() && touch {
                             export = Some(false);
                             ui.close();
@@ -431,15 +442,18 @@ impl ThinodaApp {
             ));
             return !exit;
         }
-        ui.label(format!(
+        ui.strong(format!(
             "{} / {} · {}",
             player.selected + 1,
             count,
             player.sheet.presentation.slides[player.selected].title
         ));
-        ui.label(t(
-            "Right / Space: next · Left: previous · Home / End: first / last · Escape: exit",
-        ));
+        if !compact {
+            widgets::caption(
+                ui,
+                t("Right / Space: next · Left: previous · Home / End: first / last · Escape: exit"),
+            );
+        }
         if player.playback.build_topics {
             let steps =
                 pitch_motion::Playback::topic_order(&player.sheet, &player.layout, player.selected)

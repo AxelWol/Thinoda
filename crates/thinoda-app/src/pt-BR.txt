@@ -1,4 +1,10 @@
 # Regional wording overrides.
+Discard your unapplied changes?|Descartar as alterações não aplicadas?
+Capture current view|Capturar visualização atual
+Open a map first.|Abra um mapa primeiro.
+No other scheduled tasks on this sheet.|Não há outras tarefas agendadas nesta folha.
+Offline setup failed. Check your connection and reload.|Falha ao configurar o modo offline. Verifique a conexão e recarregue a página.
+Installation failed. Try the browser menu.|Falha na instalação. Tente pelo menu do navegador.
 Copy version info|Copiar informações da versão
 Permanently delete all recovery copies? This cannot be undone.|Excluir permanentemente todas as cópias de recuperação? Essa ação não pode ser desfeita.
 New maps|Novos mapas
@@ -270,7 +276,7 @@ Markdown preview|Prévia Markdown
 Preview does not open links or load images.|A prévia não abre links nem carrega imagens.
 Note preview limit reached. The full source is preserved and editable.|Limite da prévia atingido. O texto completo é preservado e pode ser editado.
 Generation provider|Provedor de geração
-PowerPoint slide size|Tamanho do slide do PowerPoint
+Export to PowerPoint|Exportar para PowerPoint
 Branch and zone slides use editable objects. Viewport slides and photos are images. The frame expands to fit the selected ratio.|Os slides de ramificações e zonas usam objetos editáveis. Os slides de exibição e as fotos são imagens. O quadro se expande para a proporção escolhida.
 Widescreen (16:9)|Tela ampla (16:9)
 Standard (4:3)|Padrão (4:3)
@@ -573,7 +579,7 @@ Recover Unsaved Work|Recuperar trabalho não salvo
 Save changes?|Salvar alterações?
 Do you want to save the changes you made? Your changes will be lost if you don't save them.|Deseja salvar as alterações? Elas serão perdidas se você não as salvar.
 File changed on disk|Arquivo alterado no disco
-The file was modified by another application or a sync client. Overwrite it?|O arquivo foi alterado por outro aplicativo ou cliente de sincronização. Sobrescrever?
+Another application changed this file. Save a copy to keep both versions.|Outro aplicativo alterou este arquivo. Salve uma cópia para manter as duas versões.
 Overwrite|Sobrescrever
 Save As Copy|Salvar como cópia
 Appearance|Aparência
@@ -672,7 +678,10 @@ Continue opens the OS print dialog with printer selection and driver settings. T
 Use the Style sidebar for topic appearance and the Map sidebar for layout and theme. Select a topic to see its current properties.|Use o painel Estilo para a aparência do tópico e o painel Mapa para o layout e o tema. Selecione um tópico para ver as propriedades atuais.
 Save with Ctrl+S to a .thinoda file. Use .xmind for interchange. Save As creates a separate destination; export formats may omit unsupported features.|Salve com Ctrl+S em um arquivo .thinoda. Use .xmind para intercâmbio. Salvar como cria um destino separado; a exportação pode omitir recursos não suportados.
 Drag a topic onto a parent or sibling insertion slot to move its branch. The preview shows the proposed placement; Escape cancels the drag.|Arraste um tópico para um tópico pai ou um ponto de inserção entre tópicos do mesmo nível para mover o ramo. A pré-visualização mostra a posição proposta; Escape cancela.
-Sheet tabs support rename, duplicate, copy, paste, delete and separate save. New Sheet from Topic copies a branch; external relationships stay in the original sheet.|As abas permitem renomear, duplicar, copiar, colar, excluir e salvar folhas separadamente. Nova folha a partir do tópico copia um ramo; as relações externas ficam na folha original.
+Right-click a sheet tab to rename, duplicate, copy, paste, delete or save it separately. Sheet > New Sheet from Topic copies a branch. External relationships stay on the original sheet.|Clique com o botão direito na aba para renomear, duplicar, copiar, colar, excluir ou salvar a folha separadamente. Folha > Nova folha a partir do tópico copia um ramo. As relações externas ficam na folha original.
+Right-click a topic for Add, Structure, Styles and Board. On narrow screens, Back returns to the previous menu.|Clique com o botão direito em um tópico para ver Adicionar, Estrutura, Estilos e Quadro. Em telas estreitas, Voltar abre o menu anterior.
+File > Export lists XMind, MindManager, draw.io, PowerPoint and PDF first. For PNG or SVG with editable draw.io data, choose More map formats instead of Images.|Arquivo > Exportar mostra primeiro XMind, MindManager, draw.io, PowerPoint e PDF. Para PNG ou SVG com dados editáveis do draw.io, escolha Mais formatos de mapa em vez de Imagens.
+Choose Smart Objects on the board toolbar to add a chart or timeline. Right-click it and choose Edit data to preview changes. Apply saves them as one undoable edit.|Escolha Objetos inteligentes na barra do quadro para adicionar um gráfico ou uma linha do tempo. Clique com o botão direito e escolha Editar dados para visualizar as alterações. Aplicar salva tudo em uma única etapa que pode ser desfeita.
 Topic styles override map and theme defaults. Reset Style removes explicit topic overrides. Copy/Paste Style transfers appearance, not text or hierarchy.|Os estilos de tópico têm prioridade sobre os padrões do mapa e do tema. Redefinir estilo remove personalizações explícitas. Copiar/colar estilo transfere a aparência, não o texto ou a hierarquia.
 Quick Styles offers original presets and named local styles captured from resolved appearance. Applying a style to several selected topics is one undo step.|Estilos rápidos oferece predefinições originais e estilos locais com nome capturados a partir da aparência efetiva. Aplicar um estilo a vários tópicos selecionados é uma única etapa de desfazer.
 Quick Styles and Shape/Text colors work on cards and shapes. For shapes, presets change fill, border and label colors without changing geometry. Locked or unsupported items are skipped; the custom color picker remains available. Each change is one undo step.|Estilos rápidos e as cores de Forma/Texto funcionam em cartões e formas. Nas formas, as predefinições alteram as cores de preenchimento, borda e rótulo sem alterar a geometria. Itens bloqueados ou não compatíveis são ignorados; o seletor de cor personalizada continua disponível. Cada alteração é uma etapa de desfazer.
@@ -703,7 +712,7 @@ Delete Relationship|Excluir relação
 Delete Boundary|Excluir contorno
 Delete Summary|Excluir resumo
 Delete Sheet|Excluir folha
-Confirm before deleting|Confirmar antes de excluir
+Confirm sheet deletion|Confirmar exclusão de folhas
 Strikethrough|Tachado
 Angry|Bravo
 Boring|Tédio

@@ -154,6 +154,37 @@ fn enlarged_notes_cancel_apply_undo_save_and_recovery_keep_explicit_commit_bound
 }
 
 #[test]
+fn closing_an_enlarged_draft_can_return_to_editing_without_changing_the_topic() {
+    let _language = LANGUAGE.lock().unwrap();
+    for equation in [false, true] {
+        let mut h = harness(ThinodaApp::headless());
+        let before = h.state().doc().unwrap().doc.workbook().clone();
+        let (field, value, cancel) = if equation {
+            click(&mut h, "Edit notes equation");
+            click(&mut h, "Enlarge equation editor");
+            ("Equation source", "y^{3}", "Cancel equation edit")
+        } else {
+            click(&mut h, "Enlarge notes editor");
+            ("Notes", "Draft note", "Cancel notes edit")
+        };
+        text(&mut h, field, value);
+        click(&mut h, "Close Window");
+        click(&mut h, "Keep editing");
+        assert_eq!(
+            h.query_all_by_role_and_label(Role::MultilineTextInput, t(field))
+                .find(|node| !node.accesskit_node().is_disabled())
+                .unwrap()
+                .accesskit_node()
+                .value()
+                .as_deref(),
+            Some(value)
+        );
+        click(&mut h, cancel);
+        assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
+    }
+}
+
+#[test]
 fn equation_enlarge_transfers_scratch_and_cancel_does_not_apply() {
     let _language = LANGUAGE.lock().unwrap();
     for mode in [CenterMode::Map, CenterMode::Outliner] {

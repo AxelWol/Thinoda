@@ -234,11 +234,7 @@ impl ThinodaApp {
             _ => "Delete Relationship",
         };
         delete.push(canvas(label, Action::Delete));
-        grouped(vec![
-            vec![self.view_menu(true)],
-            vec![cmd("Command Palette…", Cmd::Palette)],
-            delete,
-        ])
+        grouped(vec![vec![self.view_menu(true)], delete])
     }
 
     fn blank_menu(&self) -> Vec<CtxEntry> {
@@ -273,7 +269,6 @@ impl ThinodaApp {
                     ),
                 ],
             }],
-            vec![cmd("Command Palette…", Cmd::Palette)],
         ])
     }
 
@@ -284,8 +279,6 @@ impl ThinodaApp {
         vec![submenu(
             "FIM",
             vec![
-                cmd("Edit FIM node", Cmd::EditFimNode),
-                cmd("Add FIM child", Cmd::AddFimChild),
                 cmd("Insert FIM node before", Cmd::InsertFimBefore),
                 cmd("Insert FIM node after", Cmd::InsertFimAfter),
             ],
@@ -293,28 +286,33 @@ impl ThinodaApp {
     }
 
     fn topic_menu(&self, target: Target) -> Vec<CtxEntry> {
+        let mut primary = if self.command_available(&Cmd::EditFimNode) {
+            vec![
+                cmd("Edit FIM node", Cmd::EditFimNode),
+                cmd("Add FIM child", Cmd::AddFimChild),
+            ]
+        } else {
+            vec![
+                canvas("Topic", Action::InsertSibling),
+                canvas("Subtopic", Action::InsertChild),
+            ]
+        };
+        if target.branch {
+            primary.push(canvas("Collapse / Expand", Action::ToggleCollapse));
+        }
         let mut submenus = Vec::new();
         if target.link {
             submenus.push(cmd("Open Link", Cmd::OpenLink));
         }
         submenus.extend([
             self.add_menu(),
-            self.structure_menu(target.branch),
+            self.structure_menu(),
             self.format_menu(target),
             self.topic_board_menu(),
             self.ai_menu(),
             self.view_menu(false),
         ]);
-        grouped(vec![
-            vec![
-                canvas("Topic", Action::InsertSibling),
-                canvas("Subtopic", Action::InsertChild),
-            ],
-            clipboard(),
-            submenus,
-            vec![cmd("Command Palette…", Cmd::Palette)],
-            delete_group(target),
-        ])
+        grouped(vec![primary, clipboard(), submenus, delete_group(target)])
     }
 
     fn board_menu(&self, target: Target) -> Vec<CtxEntry> {
@@ -347,7 +345,6 @@ impl ThinodaApp {
             create,
             clipboard,
             submenus,
-            vec![cmd("Command Palette…", Cmd::Palette)],
             vec![canvas("Delete", Action::Delete)],
         ])
     }
@@ -403,15 +400,11 @@ impl ThinodaApp {
         )
     }
 
-    fn structure_menu(&self, branch: bool) -> CtxEntry {
-        let mut navigation = vec![self.select_menu()];
-        if branch {
-            navigation.push(canvas("Collapse / Expand", Action::ToggleCollapse));
-        }
+    fn structure_menu(&self) -> CtxEntry {
         submenu(
             "Structure",
             grouped(vec![
-                navigation,
+                vec![self.select_menu()],
                 vec![
                     canvas("Parent Topic", Action::InsertParent),
                     canvas("Indent", Action::Indent),
@@ -671,6 +664,7 @@ impl ThinodaApp {
                 } else {
                     Vec::new()
                 },
+                vec![cmd("Command Palette…", Cmd::Palette)],
             ]),
         )
     }
@@ -991,6 +985,7 @@ mod tests {
         for command in ThinodaApp::board_commands()
             .into_iter()
             .map(|(command, _)| command)
+            .filter(|command| !matches!(command, Cmd::BoardRoot(mode) if app.doc().unwrap().doc.sheet().root_mode == *mode))
             .chain(
                 ThinodaApp::arrangement_commands()
                     .into_iter()
