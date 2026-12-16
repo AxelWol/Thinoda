@@ -46,20 +46,29 @@ export async function dialogAction(
 ) {
     const width = { import: 576, preflight: 560, presentation: 1060, powerpoint: 620 }[dialog];
     const canvas = page.locator("#thinoda_canvas");
-    await expect.poll(async () => {
+    const footerPoint = async (): Promise<[number, number] | undefined> => {
         const [ink, mint] = await colorBounds(page, await page.screenshot({ scale: "css" }), [[18, 45, 63], [108, 235, 198]], 2);
         const bottom = Math.max(ink.maxY, mint.maxY);
         const viewport = page.viewportSize();
         const expected = viewport ? Math.min(width, viewport.width - 16) : width;
-        if (Math.abs(ink.maxX - ink.minX + 1 - expected) > 5 || bottom - ink.minY < 96) return false;
-        await page.mouse.move(ink.maxX - (action === "cancel" ? 140 : 52), bottom - 15);
+        if (Math.abs(ink.maxX - ink.minX + 1 - expected) > 5 || bottom - ink.minY < 96) return;
+        return [ink.maxX - (action === "cancel" ? 140 : 52), bottom - 15];
+    };
+    let point: [number, number] | undefined;
+    await expect.poll(async () => {
+        point = await footerPoint();
+        if (!point) return false;
+        await page.mouse.move(...point);
         await frames(page);
         return canvas.evaluate(element => (element as HTMLCanvasElement).style.cursor === "pointer");
     }, { timeout: 30_000, message: `${dialog} ${action} action must be visible and clickable` }).toBe(true);
-    if (action !== "hover") {
-        await page.mouse.down();
-        await page.mouse.up();
-        await frames(page);
+    if (action === "hover") return;
+    if (!point) throw new Error(`Missing ${dialog} footer`);
+    // Separate protocol round trips can turn a click into a long press on software-rendered CI.
+    await page.mouse.click(...point);
+    await frames(page);
+    if (action === "cancel") {
+        await expect.poll(footerPoint, { message: `${dialog} must close after Cancel` }).toBeUndefined();
     }
 }
 
