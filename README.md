@@ -31,6 +31,10 @@ Editor > Studio workspace** switches back to the classic toolbar and, where
 available, the ribbon. Switching layouts does not convert the project.
 See [the four-format review and roadmap](docs/THINODA-STUDIO.md).
 
+Both layouts use the [ArtCraft UI libraries](https://github.com/storytold/craft-libs)
+for light and dark appearance. **Settings** can follow the system or choose a
+mode explicitly. The interface theme is separate from the map theme saved in a project.
+
 <p align="center">
   <img src="docs/screenshots/studio-projects.png" alt="Studio Projects with Open File and the map, flowchart and presentation starters" width="49%">
   <img src="docs/screenshots/studio-presentation.png" alt="A live presentation with three editable branches in Studio" width="49%">

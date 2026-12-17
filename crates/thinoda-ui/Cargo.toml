@@ -1,6 +1,6 @@
 [package]
 name = "thinoda-ui"
-description = "Reusable modern egui design system for Thinoda and companion apps"
+description = "Reusable ArtCraft and egui controls for Thinoda and companion apps"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

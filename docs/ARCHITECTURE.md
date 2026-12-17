@@ -106,7 +106,7 @@ graph TD
 | `thinoda-io` | `.thinoda`, XMind, draw.io, FreeMind, OPML, Markdown, text, TextBundle Markdown, bounded DOCX and PPTX text import; bounded MindManager `.mmap` read/write and `.xmmap` import with conversion reports; visual, PowerPoint, Word, Excel and CSV exports; format detection | no |
 | `thinoda-platform` | Paths, settings (TOML), atomic file writes, crash recovery journal + panic hook, cloud folder detection, single instance, system theme; on wasm a `localStorage` virtual file system, downloads and browser printing | no |
 | `thinoda-ai` | Blocking HTTP client (async `fetch` client on wasm) for models/completions/embeddings, bounded SSE, prompts, outline parser, polling `AiJob`/`AiStreamJob`/`AiEmbeddingJob`, local mock server | no |
-| `thinoda-ui` | Design tokens, light/dark visuals, widgets, palette, toasts, dialogs, icons, fonts — **the reusable library for companion apps** | yes |
+| `thinoda-ui` | ArtCraft theme and widget integration, command palette, toasts, dialogs, icons, fonts — **the reusable library for companion apps** | yes |
 | `thinoda-canvas` | Interactive mind map widget: hit-testing, selection, drag & drop, inline editing, keyboard actions | yes |
 | `thinoda-app` | eframe application, commands (`Cmd`), menus, panels, dialogs, CLI | yes |
 | `thinoda-web` | Static web app entry: mounts `ThinodaApp` on a canvas with `eframe::WebRunner`, unsaved-changes and recovery page handlers ([docs/WEB.md](WEB.md)) | yes |
@@ -401,6 +401,12 @@ graph TD
   eframe (`eframe-web`) because its text agent supports the fork's owned IME
   output. Each target resolves one egui and one eframe. Check both hosts when
   moving the pins; a newer egui can break the native adapter without a version bump.
+- **Appearance**: `thinoda-ui` resolves the ArtCraft suite theme at Comfortable
+  density through `craft-theme` and `craft-ui`. `install` prepares both egui
+  styles and their matching palettes so a system mode change needs no reload.
+  A context's accent seeds Craft's control colors, not a global theme store.
+  Contrast adjustments apply to interface text and control outlines only.
+  Document themes, layout, undo and exchange remain independent of Craft.
 - **Commands**: every menu item, shortcut and palette entry maps to one `Cmd`; e2e tests call
   `ThinodaApp::exec` or press real keys.
   `Cmd::shortcut_id()` supplies explicit, nonlocalized built-in identities such as

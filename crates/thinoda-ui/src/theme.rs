@@ -1,9 +1,11 @@
-//! Installs the Thinoda visual style into an egui context.
+//! Installs the ArtCraft design system without taking over Thinoda's event loop.
 
-use crate::tokens::{Palette, Tokens, accent_id};
+use crate::tokens::{Design, Tokens};
+use craft_theme::Elevation;
+use craft_ui::style::{UiTokens, rgba_color};
 use egui::{
-    Color32, Context, CornerRadius, FontId, Margin, Shadow, Stroke, TextStyle, Theme,
-    ThemePreference, Visuals,
+    Color32, Context, FontId, Margin, Shadow, Stroke, TextStyle, Theme, ThemePreference, Visuals,
+    style::WidgetVisuals,
 };
 use serde::{Deserialize, Serialize};
 
@@ -29,107 +31,101 @@ impl ThemeMode {
 
 /// Applies the design system (both light and dark variants) and the theme preference.
 pub fn install(ctx: &Context, mode: ThemeMode, accent: Color32) {
-    ctx.data_mut(|d| d.insert_temp(accent_id(), accent));
     for theme in [Theme::Light, Theme::Dark] {
-        let p = Palette::for_theme(theme, accent);
+        let design = Design::for_theme(theme, accent);
+        let t = &design.tokens;
         ctx.style_mut_of(theme, |style| {
-            style.visuals = visuals(&p);
-            style.spacing.item_spacing = egui::vec2(8.0, 6.0);
-            style.spacing.button_padding = egui::vec2(8.0, 4.0);
-            style.spacing.interact_size.y = 26.0;
-            style.spacing.menu_margin = Margin::same(6);
-            style.spacing.window_margin = Margin::same(12);
-            style
-                .text_styles
-                .insert(TextStyle::Body, FontId::proportional(Tokens::FONT_BODY));
-            style
-                .text_styles
-                .insert(TextStyle::Button, FontId::proportional(Tokens::FONT_BODY));
-            style
-                .text_styles
-                .insert(TextStyle::Small, FontId::proportional(Tokens::FONT_SMALL));
-            style.text_styles.insert(
-                TextStyle::Heading,
-                FontId::proportional(Tokens::FONT_HEADING + 3.0),
-            );
+            style.visuals = visuals(theme, &design);
+            style.spacing.item_spacing = egui::vec2(t.space.gap.stack, t.space.gap.row);
+            style.spacing.button_padding = egui::vec2(t.space.pad.control, Tokens::SPACE_S);
+            style.spacing.interact_size.y = t.size.control.md;
+            style.spacing.menu_margin = Margin::same(t.space.gap.inline as i8);
+            style.spacing.window_margin = Margin::same(t.space.pad.regular as i8);
+            style.animation_time = t.motion.open.millis as f32 / 1000.0;
+            let ty = t.typography;
+            for (role, font) in [
+                (TextStyle::Body, FontId::proportional(ty.body.size)),
+                (TextStyle::Button, FontId::proportional(ty.label.size)),
+                (TextStyle::Small, FontId::proportional(ty.caption.size)),
+                (TextStyle::Heading, FontId::proportional(ty.heading.size)),
+                (TextStyle::Monospace, FontId::monospace(ty.mono.size)),
+            ] {
+                style.text_styles.insert(role, font);
+            }
         });
+        ctx.data_mut(|data| data.insert_temp(Design::id(theme), design));
     }
     ctx.set_theme(mode.preference());
 }
 
-fn visuals(p: &Palette) -> Visuals {
-    let mut v = if p.dark {
-        Visuals::dark()
-    } else {
-        Visuals::light()
-    };
-    let r = CornerRadius::same(Tokens::RADIUS_M);
+fn shadow(elevation: Elevation) -> Shadow {
+    Shadow {
+        offset: elevation.offset.map(|offset| offset.round() as i8),
+        blur: elevation.blur.round() as u8,
+        spread: elevation.spread.round() as u8,
+        color: Color32::from_black_alpha((elevation.alpha * 255.0).round() as u8),
+    }
+}
+
+fn visuals(theme: Theme, design: &Design) -> Visuals {
+    let mut v = theme.default_visuals();
+    let p = design.palette;
+    let t = &design.tokens;
+    let c = &t.color;
     v.panel_fill = p.bg;
     v.window_fill = p.surface;
-    v.window_stroke = Stroke::new(1.0, p.border);
-    v.window_corner_radius = CornerRadius::same(Tokens::RADIUS_L);
-    v.menu_corner_radius = CornerRadius::same(Tokens::RADIUS_L);
-    v.window_shadow = Shadow {
-        offset: [0, 6],
-        blur: 24,
-        spread: 0,
-        color: p.shadow,
-    };
-    v.popup_shadow = Shadow {
-        offset: [0, 4],
-        blur: 16,
-        spread: 0,
-        color: p.shadow,
-    };
-    v.extreme_bg_color = if p.dark {
-        Color32::from_rgb(0x1B, 0x1B, 0x1F)
-    } else {
-        Color32::WHITE
-    };
-    v.faint_bg_color = p.surface_alt;
-    v.hyperlink_color = p.accent;
-    v.selection.bg_fill = p.accent_soft;
-    v.selection.stroke = Stroke::new(1.0, p.selection_edge());
+    v.window_stroke = Stroke::new(t.stroke.thin, p.border);
+    v.window_corner_radius = UiTokens::corner(t.shape.radius.window);
+    v.menu_corner_radius = UiTokens::corner(t.shape.radius.surface);
+    v.window_shadow = shadow(t.elevation.floating);
+    v.popup_shadow = shadow(t.elevation.popup);
+    v.extreme_bg_color = p.surface_alt;
+    v.text_edit_bg_color = Some(p.surface_alt);
+    v.faint_bg_color = rgba_color(c.state.hover);
+    v.code_bg_color = p.surface_alt;
+    v.weak_text_color = Some(p.text_muted);
+    v.hyperlink_color = rgba_color(c.accent.text);
+    v.selection.bg_fill = rgba_color(c.state.text_selection);
+    v.selection.stroke = Stroke::new(t.stroke.thin, p.selection_edge());
     v.warn_fg_color = p.warning;
     v.error_fg_color = p.danger;
-    v.override_text_color = None;
 
+    let widget = |fill, border, ink, width| WidgetVisuals {
+        bg_fill: fill,
+        weak_bg_fill: fill,
+        bg_stroke: Stroke::new(t.stroke.thin, border),
+        fg_stroke: Stroke::new(width, ink),
+        corner_radius: UiTokens::corner(t.shape.radius.control),
+        expansion: 0.0,
+    };
     let w = &mut v.widgets;
-    w.noninteractive.bg_fill = p.surface;
-    w.noninteractive.weak_bg_fill = p.surface;
-    w.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
-    w.noninteractive.fg_stroke = Stroke::new(1.0, p.text);
-    w.noninteractive.corner_radius = r;
-
-    w.inactive.bg_fill = p.surface_alt;
-    w.inactive.weak_bg_fill = p.surface_alt;
-    w.inactive.bg_stroke = Stroke::new(1.0, p.control_border);
-    w.inactive.fg_stroke = Stroke::new(1.0, p.text);
-    w.inactive.corner_radius = r;
-
-    w.hovered.bg_fill = p.border;
-    w.hovered.weak_bg_fill = p.border;
-    w.hovered.bg_stroke = Stroke::new(1.0, p.text_muted);
-    w.hovered.fg_stroke = Stroke::new(1.5, p.text);
-    w.hovered.corner_radius = r;
-    w.hovered.expansion = 0.0;
-
-    w.active.bg_fill = p.accent_soft;
-    w.active.weak_bg_fill = p.accent_soft;
-    w.active.bg_stroke = Stroke::new(1.0, p.selection_edge());
-    w.active.fg_stroke = Stroke::new(1.5, p.text);
-    w.active.corner_radius = r;
-    w.active.expansion = 0.0;
-
-    w.open.bg_fill = p.surface_alt;
-    w.open.weak_bg_fill = p.surface_alt;
-    w.open.corner_radius = r;
+    w.noninteractive = widget(p.surface, p.border, p.text, t.stroke.thin);
+    w.inactive = widget(p.surface_alt, p.control_border, p.text, t.stroke.thin);
+    w.hovered = widget(
+        rgba_color(c.state.hover),
+        p.text_muted,
+        p.text,
+        t.stroke.medium,
+    );
+    w.active = widget(
+        rgba_color(c.state.pressed),
+        p.selection_edge(),
+        p.text,
+        t.stroke.medium,
+    );
+    w.open = widget(
+        rgba_color(c.state.selected),
+        p.selection_edge(),
+        rgba_color(c.text.on_selected),
+        t.stroke.thin,
+    );
     v
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Palette;
 
     #[test]
     fn install_sets_both_themes() {
@@ -140,5 +136,31 @@ mod tests {
         install(&ctx, ThemeMode::Light, Color32::RED);
         assert_eq!(ctx.theme(), Theme::Light);
         assert!(!ctx.global_style().visuals.dark_mode);
+    }
+
+    #[test]
+    fn system_changes_swap_the_whole_design_without_reinstalling_or_leaking_accents() {
+        let ctx = Context::default();
+        let other = Context::default();
+        install(&ctx, ThemeMode::System, Color32::BLUE);
+        install(&other, ThemeMode::Dark, Color32::RED);
+        for theme in [Theme::Light, Theme::Dark, Theme::Light] {
+            let input = egui::RawInput {
+                system_theme: Some(theme),
+                ..Default::default()
+            };
+            let output = ctx.run_ui(input, |ui| {
+                let p = Palette::of_ui(ui);
+                assert_eq!(p.dark, theme == Theme::Dark);
+                assert_eq!(p.accent, Color32::BLUE);
+                assert_eq!(ui.visuals().window_fill, p.surface);
+                assert_eq!(ui.visuals().text_color(), p.text);
+                assert_eq!(ui.visuals().error_fg_color, p.danger);
+                assert_eq!(ui.visuals().extreme_bg_color, p.surface_alt);
+            });
+            output.drop_without_applying_deltas();
+        }
+        assert_eq!(Palette::of(&other).accent, Color32::RED);
+        assert_ne!(Palette::of(&ctx).primary(), Palette::of(&other).primary());
     }
 }

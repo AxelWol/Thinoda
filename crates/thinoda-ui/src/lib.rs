@@ -1,10 +1,10 @@
 //! # thinoda-ui
 //!
-//! A small, reusable design system on top of [`egui`] used by Thinoda and intended for
-//! companion apps. It provides:
+//! Thinoda's shared UI on [ArtCraft](https://github.com/storytold/craft-libs) and [`egui`].
+//! The app owns input, commands and document state. This crate provides:
 //!
-//! * [`tokens`] – semantic color palettes (light/dark), radii and spacing.
-//! * [`theme`] – installs the Thinoda look into an `egui::Context` and follows the OS
+//! * [`tokens`] – resolves Craft's semantic colors, sizes and type roles with the app accent.
+//! * [`theme`] – installs both appearances into an `egui::Context` and follows the OS
 //!   light/dark preference.
 //! * [`widgets`] – icon buttons, toolbar buttons, segmented tabs, toggles, color swatches,
 //!   property rows, sections, chips and search fields.
