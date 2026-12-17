@@ -39,6 +39,27 @@ while the version is `0.x`, breaking changes bump the minor version). See
 - Dismissible update notices in all ten languages and light/dark mode,
   bounded networking/backoff, lifecycle tests and updated privacy documentation.
 
+## [1.0.0](https://github.com/AxelWol/Thinoda/compare/v0.36.0...v1.0.0) (2026-12-17)
+
+
+### Features
+
+* **menus:** group editing, board and export actions by task ([a282d15](https://github.com/AxelWol/Thinoda/commit/a282d150ce30553dee30d74a468ffc1fc1ebf373))
+* **studio:** streamline menus, dialogs, Outliner and Gantt for Thinoda 1.0 ([c33ef3b](https://github.com/AxelWol/Thinoda/commit/c33ef3b77451dc389077bce69249233d5a4ac993))
+* **ui:** bring Studio hierarchy and responsive actions to dialogs ([70947cc](https://github.com/AxelWol/Thinoda/commit/70947cc4889ca50b2299eb7f1ddbad7254de786f))
+* **ui:** finish responsive panels and protect editor drafts ([55838a0](https://github.com/AxelWol/Thinoda/commit/55838a0a607a8f90d6964cced3645f2284f14929))
+* **ui:** redesign Outliner and Gantt around the active sheet ([f762a6a](https://github.com/AxelWol/Thinoda/commit/f762a6a7c3feae8c9c640055e1a43d6fad55871c))
+
+
+### Bug Fixes
+
+* **ui:** keep menu labels and shortcuts on one line at fractional DPI ([1c91e51](https://github.com/AxelWol/Thinoda/commit/1c91e51a47166151bb80d6274244b764801d0438))
+
+
+### Miscellaneous
+
+* **release:** request Thinoda 1.0.0 ([057e8ed](https://github.com/AxelWol/Thinoda/commit/057e8edbec4a330200f919037850b9a75b1f13a3))
+
 ## [0.36.0](https://github.com/AxelWol/Thinoda/compare/v0.35.0...v0.36.0) (2026-12-15)
 
 
