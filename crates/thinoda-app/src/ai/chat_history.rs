@@ -687,24 +687,30 @@ impl ThinodaApp {
             let mut cancel = false;
             let labels = crate::i18n::dialog_labels();
             let response = thinoda_ui::Dialog::new(egui::Id::unique("local_chat_history_confirm"), t("Local chat history"))
-                .labels(&labels).modal(true).show(ui.ctx(), |ui| {
-                    ui.label(t("Confirm local history change?"));
-                    ui.label(t(match action {
+                .labels(&labels).icon(thinoda_ui::icons::AI).modal(true).resizable(false)
+                .show_with_footer(ui.ctx(), &[t("Confirm"), t("Cancel")], |ui| {
+                    ui.strong(t(match action {
                         Action::Enable => "Enable local history",
                         Action::Disable => "Disable and forget this file",
                         Action::Delete => "Delete thread",
                         Action::Retain => "Retention is applied only on confirmation; it deletes older threads across all files.",
                         Action::DeleteAll => "Delete all local chat history",
                     }));
+                    ui.label(t("Confirm local history change?"));
                     if matches!(action, Action::Enable) {
                         ui.label(t("Prompts and replies may contain sensitive data. Local history is not encrypted. Never included in maps or exports."));
                         ui.label(t("Existing session messages are not copied. Create a named thread to save future completed exchanges."));
                     }
                     if matches!(action, Action::Retain) { ui.label(format!("{} {}", self.ai.chat.history.retention.unwrap_or(30), t("days"))); }
-                    ui.horizontal_wrapped(|ui| {
-                        confirm = ui.add_enabled(!self.ai.chat.is_busy() && !self.ai.chat.history.composing, egui::Button::new(t("Confirm"))).clicked() && allowed;
-                        cancel = ui.button(t("Cancel")).clicked() && allowed;
-                    });
+                }, |ui, ()| {
+                    confirm = ui.add_enabled_ui(!self.ai.chat.is_busy() && !self.ai.chat.history.composing, |ui| {
+                        if matches!(action, Action::Enable) {
+                            widgets::primary_button(ui, t("Confirm"))
+                        } else {
+                            widgets::danger_button(ui, t("Confirm"))
+                        }
+                    }).inner.clicked() && allowed;
+                    cancel = widgets::secondary_button(ui, t("Cancel")).clicked() && allowed;
                 });
             if confirm {
                 match action {

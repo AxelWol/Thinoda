@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
-import { colorBounds, command, frames, saveAs, withPdfViewer, zipEntry } from "./board-browser-helpers";
+import { colorBounds, command, dialogAction, frames, saveAs, withPdfViewer, zipEntry } from "./board-browser-helpers";
 
 type Point = { x: number; y: number };
 type Frame = { min: Point; size: Point };
@@ -157,9 +157,7 @@ async function clickCanvasButton(page: Page, x: number, y: number) {
 async function startPowerPointPreflight(page: Page) {
     await command(page, "PowerPoint");
     await page.waitForTimeout(500);
-    // The accessible semantics of these egui dialogs are not exposed in the
-    // browser; fixed coordinates are scoped to this test's fixed viewport.
-    await clickCanvasButton(page, 882, 916);
+    await dialogAction(page, "powerpoint");
     await page.waitForTimeout(300);
     expect(await page.evaluate(() => window.__powerPointPrompts)).toEqual([]);
 }
@@ -195,11 +193,7 @@ test("Open accepts a PowerPoint deck and saves reviewed slide text as a separate
     expect(await picker.element().getAttribute("accept")).toContain(".pptx");
     await picker.setFiles({ name: "review.pptx", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation", buffer });
 
-    // Only the primary consent button uses the undimmed accent in the modal.
-    const primary = async () => (await colorBounds(page, await page.screenshot(), [[46, 124, 246]], 2))[0];
-    await expect.poll(async () => (await primary()).count, { timeout: 30_000 }).toBeGreaterThan(1500);
-    const button = await primary();
-    await clickCanvasButton(page, (button.minX + button.maxX) / 2, (button.minY + button.maxY) / 2);
+    await dialogAction(page, "import");
     const sheet = sheetFrom(await saveAs(page, "reviewed.thinoda"));
     expect(sheet.presentation.slides).toHaveLength(1);
     const slide = sheet.presentation.slides[0];
@@ -235,7 +229,7 @@ test("captured rootless board PowerPoint export requires consent and preserves i
     await page.waitForTimeout(500);
     await page.mouse.click(482, 403);
     await page.waitForTimeout(500);
-    await page.mouse.click(133, 963);
+    await dialogAction(page, "presentation");
     await frames(page);
 
     const baseline = sheetFrom(await saveAs(page, "before-powerpoint.thinoda"));
@@ -258,14 +252,14 @@ test("captured rootless board PowerPoint export requires consent and preserves i
     const downloads: string[] = [];
     page.on("download", download => downloads.push(download.suggestedFilename()));
     await startPowerPointPreflight(page);
-    await clickCanvasButton(page, 765, 711);
+    await dialogAction(page, "preflight", "cancel");
     await page.waitForTimeout(300);
     expect(downloads).toEqual([]);
     expect(await page.evaluate(() => window.__powerPointPrompts)).toEqual([]);
 
     await startPowerPointPreflight(page);
     const pending = page.waitForEvent("download", { timeout: 60_000 });
-    await clickCanvasButton(page, 850, 711);
+    await dialogAction(page, "preflight");
     const download = await pending;
     expect(download.suggestedFilename()).toBe("rootless-viewport.pptx");
     expect(await page.evaluate(() => window.__powerPointPrompts)).toEqual([{
@@ -370,13 +364,11 @@ test("source-only Zone and branch scenes stay isolated in Pitch and presentation
     await frames(page);
 
     await command(page, "Edit Presentation");
-    await page.mouse.move(1100, 900);
-    await page.mouse.wheel(0, 2200);
-    await frames(page);
+    await clickCanvasButton(page, 919, 960); // Export a copy
     await page.evaluate(() => { window.prompt = () => "scene-isolation.pdf"; });
-    await clickCanvasButton(page, 150, 931);
+    await clickCanvasButton(page, 922, 995); // Export PDF
     const pendingPdf = page.waitForEvent("download", { timeout: 60_000 });
-    await clickCanvasButton(page, 850, 711);
+    await dialogAction(page, "preflight");
     const pdfDownload = await pendingPdf;
     expect(pdfDownload.suggestedFilename()).toBe("scene-isolation.pdf");
     const pdf = await readFile(await pdfDownload.path());
@@ -405,9 +397,10 @@ test("source-only Zone and branch scenes stay isolated in Pitch and presentation
     });
 
     await page.evaluate(() => { window.prompt = () => "scene-isolation-images.zip"; });
-    await clickCanvasButton(page, 260, 931);
+    await clickCanvasButton(page, 919, 960); // Export a copy
+    await clickCanvasButton(page, 922, 1027); // Export Slide Images
     const pendingImages = page.waitForEvent("download", { timeout: 60_000 });
-    await clickCanvasButton(page, 850, 711);
+    await dialogAction(page, "preflight");
     const imagesDownload = await pendingImages;
     expect(imagesDownload.suggestedFilename()).toBe("scene-isolation-images.zip");
     const images = await readFile(await imagesDownload.path());
@@ -420,7 +413,7 @@ test("source-only Zone and branch scenes stay isolated in Pitch and presentation
             else expect(counts[color].count, `image ${index + 1}, color ${color}`).toBeLessThan(20);
         }
     }
-    await clickCanvasButton(page, 192, 963);
+    await dialogAction(page, "presentation", "cancel");
     expect(sheetFrom(await saveAs(page, "scene-isolation-after-slide-exports.thinoda"))).toEqual(baseline);
 
     await page.evaluate(() => {
@@ -432,7 +425,7 @@ test("source-only Zone and branch scenes stay isolated in Pitch and presentation
     });
     await startPowerPointPreflight(page);
     const pending = page.waitForEvent("download", { timeout: 60_000 });
-    await clickCanvasButton(page, 850, 711);
+    await dialogAction(page, "preflight");
     const download = await pending;
     expect(download.suggestedFilename()).toBe("scene-isolation.pptx");
     const pptx = await readFile(await download.path());

@@ -235,8 +235,6 @@ fn smart_data_opens_from_context_and_floating_actions() {
         h.run_steps(1);
     }
     h.run_steps(4);
-    h.get_by_role_and_label(Role::Button, "Data").hover();
-    h.run_steps(6);
     click(&mut h, "Edit data…");
     assert!(h.query_by_label("Smart Object data").is_some());
     click(&mut h, "Cancel");

@@ -1822,17 +1822,16 @@ impl ThinodaApp {
             let mut decision = None;
             let response = Dialog::new(egui::Id::unique("cloud-save-conflict"), t("Cloud save conflict"))
                 .icon(icons::CLOUD).labels(&i18n::dialog_labels()).modal(true)
-                .default_width(520.0).show(ctx, |ui| {
-                    ui.label(&name);
+                .default_width(520.0).show_with_footer(ctx, &[t("Open remote copy"), t("Cancel")], |ui| {
+                    ui.strong(&name);
                     ui.label(t("The cloud revision changed or the new file name already exists. Your edits remain open. No overwrite or retry will be attempted. Cancel this save, then use Save As locally or upload a new copy with a different name."));
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.add_enabled(can_open, egui::Button::new(t("Open remote copy"))).clicked() && allowed {
+                }, |ui, ()| {
+                        if ui.add_enabled(can_open, widgets::primary(ui, t("Open remote copy"))).clicked() && allowed {
                             decision = Some(true);
                         }
-                        if ui.button(t("Cancel")).clicked() && allowed {
+                        if widgets::secondary_button(ui, t("Cancel")).clicked() && allowed {
                             decision = Some(false);
                         }
-                    });
                 });
             if response.close_requested && allowed {
                 decision = Some(false)
@@ -1871,8 +1870,8 @@ impl ThinodaApp {
                 .labels(&i18n::dialog_labels())
                 .modal(true)
                 .default_width(500.0)
-                .show(ctx, |ui| {
-                    ui.label(t(provider_label(self.settings.cloud.provider)));
+                .show_with_footer(ctx, &[t(action), t("Cancel")], |ui| {
+                    ui.strong(t(provider_label(self.settings.cloud.provider)));
                     ui.label(t(message));
                     if matches!(consent, Consent::Connect) && self.settings.cloud.provider == CloudProvider::OneDrive {
                         ui.label(t("OneDrive connection locates the app folder and may create it. No document is transferred, and access is not broadened if discovery fails."));
@@ -1898,29 +1897,27 @@ impl ThinodaApp {
                         }
                     }
                     let before = self.cloud_program.consented;
-                    widgets::toggle(
-                        ui,
-                        &mut self.cloud_program.consented,
-                        t("I agree to this action"),
-                    );
+                    ui.separator();
+                    ui.checkbox(&mut self.cloud_program.consented, t("I agree to this action"));
                     if !allowed {
                         self.cloud_program.consented = before
                     }
-                    ui.horizontal_wrapped(|ui| {
-                        if ui
-                            .add_enabled(
-                                self.cloud_program.consented && allowed,
-                                egui::Button::new(t(action)),
-                            )
-                            .clicked()
-                            && allowed
+                    crate::ui::reveal_changed_focus(ui);
+                    self.cloud_program.consented
+                }, |ui, consented| {
+                        if ui.add_enabled_ui(consented && allowed, |ui| {
+                            if matches!(consent, Consent::Disconnect) {
+                                widgets::danger_button(ui, t(action))
+                            } else {
+                                widgets::primary_button(ui, t(action))
+                            }
+                        }).inner.clicked() && allowed
                         {
                             decision = Some(true)
                         }
-                        if ui.button(t("Cancel")).clicked() && allowed {
+                        if widgets::secondary_button(ui, t("Cancel")).clicked() && allowed {
                             decision = Some(false)
                         }
-                    });
                 });
             if response.close_requested && allowed {
                 decision = Some(false)
@@ -1947,24 +1944,29 @@ impl ThinodaApp {
             .labels(&i18n::dialog_labels())
             .modal(true)
             .default_width(480.0)
-            .show(ctx, |ui| {
-                ui.label(t(
+            .show_with_footer(
+                ctx,
+                &[t("Open"), t("Cancel")],
+                |ui| {
+                    ui.strong(t(
                     "Unsupported source content may be omitted. The cloud original is not changed.",
                 ));
-                if let Some(opened) = &self.cloud_program.import {
-                    for warning in &opened.report.warnings {
-                        ui.label(t(i18n::import_warning_label(*warning)));
+                    if let Some(opened) = &self.cloud_program.import {
+                        for warning in &opened.report.warnings {
+                            ui.separator();
+                            ui.label(t(i18n::import_warning_label(*warning)));
+                        }
                     }
-                }
-                ui.horizontal_wrapped(|ui| {
-                    if ui.button(t("Open")).clicked() && allowed {
+                },
+                |ui, ()| {
+                    if widgets::primary_button(ui, t("Open")).clicked() && allowed {
                         accept = Some(true)
                     }
-                    if ui.button(t("Cancel")).clicked() && allowed {
+                    if widgets::secondary_button(ui, t("Cancel")).clicked() && allowed {
                         accept = Some(false)
                     }
-                });
-            });
+                },
+            );
             if response.close_requested && allowed {
                 accept = Some(false)
             }
@@ -1978,10 +1980,14 @@ impl ThinodaApp {
         }
         if self.cloud_program.browser_open {
             let mut close = false;
+            let mut upload = false;
             let response = Dialog::new(egui::Id::unique("cloud-browser"), t("Cloud files"))
                 .icon(icons::CLOUD).labels(&i18n::dialog_labels()).modal(true)
-                .default_width(680.0).default_height(500.0).show(ctx, |ui| {
+                .default_width(680.0).default_height(560.0).fit_content_height(false)
+                .show_with_footer(ctx, &[t("Close"), t("Upload current document…")], |ui| {
                     let idle = !self.cloud_program.busy();
+                    let location = self.cloud_program.folders.iter().map(|folder| folder.name.as_str()).collect::<Vec<_>>().join(" / ");
+                    ui.add(egui::Label::new(egui::RichText::new(&location).strong().size(15.0)).wrap());
                     ui.horizontal_wrapped(|ui| {
                         if ui.add_enabled(idle, egui::Button::new(t("List folder"))).clicked() && allowed
                             && let Some(folder) = self.cloud_program.folders.last().cloned() { self.cloud_list(folder) }
@@ -1989,25 +1995,31 @@ impl ThinodaApp {
                             let parent = self.cloud_program.folders.len() - 2;
                             if let Some(folder) = self.cloud_program.folders.get(parent).cloned() { self.cloud_list(folder) }
                         }
-                        if let Some(folder) = self.cloud_program.folders.last() { ui.label(&folder.name); }
                     });
-                    egui::ScrollArea::both().id_salt("cloud-entries").max_height(240.0).show(ui, |ui| {
+                    ui.separator();
+                    egui::ScrollArea::vertical().id_salt("cloud-entries").min_scrolled_height(0.0)
+                    .max_height((ui.clip_rect().height() * 0.55).clamp(100.0, 480.0)).show(ui, |ui| {
                         for entry in self.cloud_program.entries.clone() {
                             let selected = self.cloud_program.selected.as_ref().is_some_and(|old| old.id == entry.id);
                             let label = format!("{} {}", if entry.is_dir { icons::OPEN } else { icons::NEW_FILE }, entry.name);
-                            if ui.add_enabled(idle, egui::Button::new(label).selected(selected)).clicked() && allowed {
+                            if ui.add_enabled(idle, egui::Button::new(label).selected(selected).wrap()
+                                .min_size(egui::vec2(ui.available_width(), 32.0)).frame_when_inactive(false))
+                                .accessible_name(&entry.name).clicked() && allowed {
                                 self.cloud_program.selected = Some(entry);
                                 self.cloud_program.versions.clear();
                                 self.cloud_program.share_link = None;
                             }
                         }
+                        crate::ui::reveal_changed_focus(ui);
                     });
                     if let Some(entry) = self.cloud_program.selected.clone() {
+                        ui.separator();
+                        ui.strong(&entry.name);
                         widgets::caption(ui, format!("{}: {}", t("File ID"), entry.id.0));
                         widgets::caption(ui, format!("{}: {}", t("Revision"), entry.revision.as_ref().map_or(t("Unavailable"), |r| r.0.as_str())));
                         let caps = self.cloud_program.connection.as_ref().map(|p| p.storage().capabilities()).unwrap_or_default();
                         ui.horizontal_wrapped(|ui| {
-                            if ui.add_enabled(idle, egui::Button::new(t("Open"))).clicked() && allowed {
+                            if ui.add_enabled(idle, widgets::primary(ui, t("Open"))).clicked() && allowed {
                                 if entry.is_dir {
                                     let path = self.cloud_program.folders.last().and_then(|f| f.dropbox_path.as_ref())
                                         .filter(|_| leaf_name(&entry.name)).map(|p| format!("{p}/{}", entry.name));
@@ -2030,13 +2042,6 @@ impl ThinodaApp {
                             widgets::caption(ui, t("Versions and sharing are unavailable where the adapter does not implement them."));
                         }
                     }
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.add_enabled(self.cloud_upload_available(), egui::Button::new(t("Upload current document…"))).clicked() && allowed {
-                            self.cloud_program.upload_name = format!("{}.thinoda", crate::app::sanitize(&self.doc().map(OpenDoc::title).unwrap_or_default()));
-                            self.cloud_program.ask(Consent::Upload);
-                        }
-                        if ui.button(t("Close")).clicked() && allowed { close = true }
-                    });
                     if matches!(self.cloud_program.connection.as_deref(), Some(Connection::Drive(_))) {
                         widgets::caption(ui, t("Google Drive allows duplicate file names. This upload creates a distinct new file in the selected folder, even if the same name already exists. Existing files are not replaced. Later Save targets only the returned file ID."));
                     }
@@ -2054,26 +2059,43 @@ impl ThinodaApp {
                         if ui.button(t("Copy link")).clicked() && allowed { ctx.copy_text(link.0.clone()) }
                     }
                     if let Some(status) = self.cloud_program.status { widgets::caption(ui, t(status)); }
+                    self.cloud_upload_available()
+                }, |ui, can_upload| {
+                    close = widgets::secondary_button(ui, t("Close")).clicked() && allowed;
+                    upload = ui.add_enabled(can_upload, egui::Button::new(t("Upload current document…")).wrap()).clicked() && allowed;
                 });
             if (response.close_requested || close) && allowed {
                 self.cloud_program.browser_open = false
+            } else if upload {
+                self.cloud_program.upload_name = format!(
+                    "{}.thinoda",
+                    crate::app::sanitize(&self.doc().map(OpenDoc::title).unwrap_or_default())
+                );
+                self.cloud_program.ask(Consent::Upload);
             }
         }
         // Nonmodal progress permits newer edits while a snapshot uploads.
         if self.cloud_program.busy() {
-            egui::Window::new(t("Cloud operation")).id(egui::Id::unique("cloud-progress"))
-                .collapsible(false).resizable(false).show(ctx, |ui| {
-                    ui.horizontal(|ui| {
+            let cancellable = !matches!(
+                self.cloud_program.busy_label,
+                Some(
+                    "Checking browser storage…"
+                        | "Requesting persistent storage…"
+                        | "Disconnecting cloud account…"
+                )
+            );
+            Dialog::new(egui::Id::unique("cloud-progress"), t("Cloud operation"))
+                .labels(&i18n::dialog_labels()).icon(icons::CLOUD).default_width(392.0)
+                .closable(false).resizable(false).show(ctx, |ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.spinner();
-                        ui.label(t(self.cloud_program.busy_label.unwrap_or("Cloud operation")));
+                       ui.strong(t(self.cloud_program.busy_label.unwrap_or("Cloud operation")));
                     });
-                    let cancellable = !matches!(self.cloud_program.busy_label,
-                        Some("Checking browser storage…" | "Requesting persistent storage…" | "Disconnecting cloud account…"));
+                    widgets::caption(ui, t("Progress is indeterminate. Cancel cannot undo an upload already accepted by the provider."));
                     if ui.add_enabled(cancellable, egui::Button::new(t("Cancel"))).clicked() && allowed {
                         self.cloud_program.cancel.cancel();
                         self.cloud_program.auth_cancel.cancel();
                     }
-                    widgets::caption(ui, t("Progress is indeterminate. Cancel cannot undo an upload already accepted by the provider."));
                 });
         }
     }
@@ -2174,7 +2196,7 @@ fn text_field(ui: &mut Ui, key: &'static str, value: &mut String, password: bool
         ui.add(
             egui::TextEdit::singleline(value)
                 .password(password)
-                .desired_width(260.0),
+                .desired_width(ui.available_width().min(260.0)),
         )
         .accessible_name(t(key))
     });

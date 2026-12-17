@@ -196,21 +196,23 @@ impl ThinodaApp {
         let labels = crate::i18n::dialog_labels();
         let response = Dialog::new(egui::Id::unique("fim_schema_consent"), t("Download official schemas?"))
             .labels(&labels)
+            .icon(thinoda_ui::icons::IMPORT)
             .modal(true)
-            .default_width(510.0)
-            .show(ctx, |ui| {
+            .default_width(560.0)
+            .show_with_footer(ctx, &[t("Download and install"), t("Install from ZIP files"), t("Cancel")], |ui| {
                 ui.label(t("Only official schema archives are downloaded from XRepository. Your document stays on this device. Validation then works offline."));
+                ui.strong(match dialect { Dialect::Xdf2 => "~20 KB", Dialect::Xdf3 => "~49 KB" });
                 for artifact in thinoda_io::fim::official_downloads(dialect) {
-                    ui.label(artifact.artifact);
-                    ui.small(artifact.url);
-                    ui.monospace(artifact.sha256);
+                    widgets::section(ui, artifact.artifact, false, |ui| {
+                        ui.add(egui::Label::new(artifact.url).wrap());
+                        ui.add(egui::Label::new(egui::RichText::new(artifact.sha256).monospace()).wrap());
+                    });
                 }
-                ui.label(match dialect { Dialect::Xdf2 => "~20 KB", Dialect::Xdf3 => "~49 KB" });
-                ui.horizontal_wrapped(|ui| {
-                    cancel = ui.button(t("Cancel")).clicked();
-                    manual = ui.button(t("Install from ZIP files")).clicked();
-                    download = ui.button(t("Download and install")).clicked();
-                });
+                crate::ui::reveal_changed_focus(ui);
+            }, |ui, ()| {
+                download = widgets::primary_button(ui, t("Download and install")).clicked();
+                manual = widgets::secondary_button(ui, t("Install from ZIP files")).clicked();
+                cancel = widgets::secondary_button(ui, t("Cancel")).clicked();
             });
         if !widgets::touch_activation_allowed(ctx) {
             return true;

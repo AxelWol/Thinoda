@@ -9,13 +9,35 @@ use thinoda_canvas::Action;
 mod support;
 use support::menu_action;
 
-fn paint_hint(h: &Harness<'_, ThinodaApp>, hint: &str, rect: egui::Rect) {
-    fn find(shape: &egui::Shape, hint: &str, rect: egui::Rect) -> Option<egui::Rect> {
+fn right_click(h: &mut Harness<'_, ThinodaApp>, pos: egui::Pos2) {
+    h.event(Event::PointerMoved(pos));
+    for pressed in [true, false] {
+        h.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Default::default(),
+        });
+        h.run_steps(1);
+    }
+    h.run_steps(6);
+}
+
+fn painted_menu_text(h: &Harness<'_, ThinodaApp>, expected: &str, rect: egui::Rect) -> egui::Rect {
+    fn find(shape: &egui::Shape, expected: &str, rect: egui::Rect) -> Option<egui::Rect> {
         match shape {
-            egui::Shape::Text(text) if text.galley.text() == hint && rect.contains(text.pos) => {
+            egui::Shape::Text(text)
+                if text.galley.text() == expected && rect.contains(text.pos) =>
+            {
+                assert_eq!(
+                    text.galley.rows.len(),
+                    1,
+                    "wrapped {expected:?} in {rect:?}"
+                );
+                assert!(!text.galley.elided, "truncated {expected:?} in {rect:?}");
                 Some(egui::Rect::from_min_size(text.pos, text.galley.size()))
             }
-            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, hint, rect)),
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, expected, rect)),
             _ => None,
         }
     }
@@ -23,10 +45,49 @@ fn paint_hint(h: &Harness<'_, ThinodaApp>, hint: &str, rect: egui::Rect) {
         .output()
         .shapes
         .iter()
-        .find_map(|shape| find(&shape.shape, hint, rect).map(|bounds| (shape, bounds)))
-        .expect("command hint must actually be painted inside its button");
+        .find_map(|shape| find(&shape.shape, expected, rect).map(|bounds| (shape, bounds)))
+        .unwrap_or_else(|| panic!("{expected:?} not painted inside {rect:?}"));
     assert!(shape.clip_rect.expand(1.0).contains_rect(bounds));
     assert!(h.ctx.content_rect().expand(1.0).contains_rect(bounds));
+    bounds
+}
+
+#[test]
+fn board_context_keeps_duplicate_and_its_shortcut_on_one_line() {
+    use thinoda_core::{CanvasObject, Rect, ShapeKind, Vec2};
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+        let mut app = ThinodaApp::headless();
+        app.settings.ui_scale = scale;
+        app.settings.studio_workspace = Some(true);
+        app.settings.show_format_panel = false;
+        let doc = app.doc_mut().unwrap();
+        let center = Vec2::new(-300.0, -180.0);
+        let shape = doc
+            .doc
+            .add_canvas_object(CanvasObject::shape(
+                ShapeKind::Rectangle,
+                Rect::from_center_size(center, Vec2::new(120.0, 70.0)),
+            ))
+            .unwrap();
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(1200.0, 800.0) * scale)
+            .with_context_setup(|ctx| {
+                thinoda_app::install_context(ctx);
+                ctx.set_os(OperatingSystem::Windows);
+            })
+            .build_ui_state(|ui, app: &mut ThinodaApp| app.draw(ui), app);
+        h.run_steps(5);
+        let view = &h.state().doc().unwrap().view;
+        let pos =
+            view.canvas_rect().center() + view.offset + egui::vec2(center.x, center.y) * view.zoom;
+        right_click(&mut h, pos);
+        assert_eq!(h.state().doc().unwrap().view.board_selection, [shape]);
+        let rect = menu_action(&h, "Duplicate").rect();
+        let label = painted_menu_text(&h, "Duplicate", rect);
+        let hint = painted_menu_text(&h, "Ctrl+D", rect);
+        assert!(label.right() < hint.left(), "{scale}: {label:?} {hint:?}");
+        assert!((label.center().y - hint.center().y).abs() < 1.0);
+    }
 }
 
 #[test]
@@ -74,6 +135,7 @@ fn menus_and_context_hints_match_catalog_bindings_on_each_platform() {
                         ("Cut", Cmd::Canvas(Action::Cut)),
                         ("Copy", Cmd::Canvas(Action::Copy)),
                         ("Paste", Cmd::MenuPaste),
+                        ("Duplicate", Cmd::Canvas(Action::Duplicate)),
                         ("Settings…", Cmd::Settings),
                     ],
                 ),
@@ -125,7 +187,8 @@ fn menus_and_context_hints_match_catalog_bindings_on_each_platform() {
                         !h.state().command_available(&command)
                     );
                     if let Some(hint) = &hint {
-                        paint_hint(&h, hint, button.rect());
+                        painted_menu_text(&h, hint, button.rect());
+                        painted_menu_text(&h, label, button.rect());
                     }
                     let catalog = h.state().command_catalog(&h.ctx);
                     if let Some((_, metadata)) = catalog.iter().find(|(c, _)| c == &command) {
@@ -162,7 +225,7 @@ fn menus_and_context_hints_match_catalog_bindings_on_each_platform() {
                 let label = format!("{label} {hint}");
                 menu_action(&h, &label).scroll_to_me();
                 h.run_steps(6);
-                paint_hint(&h, &hint, menu_action(&h, &label).rect());
+                painted_menu_text(&h, &hint, menu_action(&h, &label).rect());
                 h.key_press(Key::Escape);
                 h.run_steps(3);
             }
@@ -170,17 +233,7 @@ fn menus_and_context_hints_match_catalog_bindings_on_each_platform() {
                 let doc = h.state().doc().unwrap();
                 doc.view.selected_topic_rect(&doc.doc).unwrap().center()
             };
-            h.event(Event::PointerMoved(pos));
-            for pressed in [true, false] {
-                h.event(Event::PointerButton {
-                    pos,
-                    button: PointerButton::Secondary,
-                    pressed,
-                    modifiers: Default::default(),
-                });
-                h.run_steps(1);
-            }
-            h.run_steps(4);
+            right_click(&mut h, pos);
             for (submenu, label, command) in [
                 (None, "Copy", Cmd::Canvas(Action::Copy)),
                 (None, "Paste", Cmd::MenuPaste),
@@ -202,7 +255,7 @@ fn menus_and_context_hints_match_catalog_bindings_on_each_platform() {
                 menu_action(&h, label).scroll_to_me();
                 h.run_steps(6);
                 if let Some(hint) = ThinodaApp::shortcut_hint(&h.ctx, &command) {
-                    paint_hint(&h, &hint, menu_action(&h, label).rect());
+                    painted_menu_text(&h, &hint, menu_action(&h, label).rect());
                 } else {
                     assert_eq!(command, Cmd::Canvas(Action::Fit));
                     assert!(!menu_action(&h, label).accesskit_node().is_disabled());
@@ -254,7 +307,7 @@ fn outline_menus_use_outline_redo_and_leave_map_only_shortcuts_unassigned() {
         let label = format!("Redo {hint}");
         menu_action(&h, &label).scroll_to_me();
         h.run_steps(5);
-        paint_hint(&h, &hint, menu_action(&h, &label).rect());
+        painted_menu_text(&h, &hint, menu_action(&h, &label).rect());
         menu_action(&h, "Cut");
         menu_action(&h, "Copy");
         menu_action(&h, "Paste");

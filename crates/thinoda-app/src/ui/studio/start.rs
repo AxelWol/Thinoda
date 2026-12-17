@@ -12,9 +12,7 @@ use egui::{
     StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use thinoda_core::templates;
-use thinoda_ui::{Palette, icons, widgets};
-
-const PAPER: Color32 = Color32::from_rgb(236, 248, 251);
+use thinoda_ui::{Palette, icons, tokens::PAPER, widgets};
 
 impl ThinodaApp {
     pub(in crate::ui) fn studio_start(&mut self, ui: &mut Ui) {
@@ -218,11 +216,7 @@ impl ThinodaApp {
 }
 
 fn open_button(ui: &mut Ui, cmd: &mut Option<Cmd>) {
-    let (fill, text) = if ui.visuals().dark_mode {
-        (MINT, INK)
-    } else {
-        (INK, PAPER)
-    };
+    let (fill, text) = Palette::of_ui(ui).primary();
     let label = t("Open File…");
     let button = Button::new(
         RichText::new(format!("{}   {label}", icons::OPEN))

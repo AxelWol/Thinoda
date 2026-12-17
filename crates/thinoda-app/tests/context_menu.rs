@@ -59,6 +59,45 @@ fn reveal(h: &mut Harness<'_, ThinodaApp>, label: &str) {
 }
 
 #[test]
+fn compact_context_menu_navigates_in_place_and_resets_on_reopen() {
+    let mut app = ThinodaApp::headless();
+    app.settings.show_format_panel = false;
+    app.settings.show_topic_toolbar = false;
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(360.0, 660.0))
+        .allow_missing_glyphs()
+        .build_ui_state(|ui, app: &mut ThinodaApp| app.draw(ui), app);
+    h.run_steps(5);
+    let doc = h.state().doc().unwrap();
+    let pos = doc.view.selected_topic_rect(&doc.doc).unwrap().center();
+    let before = doc.doc.workbook().clone();
+    right_click(&mut h, pos);
+    for label in ["Board", "Grid", "Back", "Back", "Styles"] {
+        reveal(&mut h, t(label));
+        menu_action(&h, t(label)).click();
+        h.run_steps(5);
+        assert_popups_fit(&h);
+        if label == "Grid" {
+            h.get_by_role_and_label(Role::CheckBox, t("Dot grid"));
+            assert!(
+                h.query_by_role_and_label(Role::Button, t("Styles"))
+                    .is_none()
+            );
+        }
+    }
+    h.get_by_role_and_label(Role::Button, t("Copy Style"));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    right_click(&mut h, pos);
+    reveal(&mut h, t("Structure"));
+    assert!(h.query_by_role_and_label(Role::Button, t("Back")).is_none());
+    menu_action(&h, t("Structure")).click();
+    h.run_steps(4);
+    reveal(&mut h, t("New Sheet from Topic"));
+    assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
+}
+
+#[test]
 fn context_actions_fit_short_localized_windows_without_losing_commands() {
     for language in Language::ALL {
         for theme in [ThemeMode::Light, ThemeMode::Dark, ThemeMode::System] {
@@ -97,19 +136,14 @@ fn context_actions_fit_short_localized_windows_without_losing_commands() {
                 for label in [
                     "Topic",
                     "Subtopic",
+                    "Collapse / Expand",
                     "Cut",
                     "Paste",
                     "Add",
                     "Structure",
                     "Styles",
-                    "Zones",
                     "Board",
-                    "Grid",
-                    "Align",
-                    "Select",
-                    "Tools",
                     "View",
-                    "Command Palette…",
                     "Delete",
                 ] {
                     reveal(&mut h, t(label));
@@ -126,13 +160,33 @@ fn context_actions_fit_short_localized_windows_without_losing_commands() {
                             "Save Quick Style…",
                         ][..],
                     ),
-                    ("Structure", &["Indent", "Outdent", "New Sheet from Topic"]),
+                    (
+                        "Structure",
+                        &[
+                            "Parent Topic",
+                            "Indent",
+                            "Outdent",
+                            "Select",
+                            "New Sheet from Topic",
+                        ],
+                    ),
                     ("Add", &["To-Do", "Task Planning", "Edit notes", "Boundary"]),
-                    ("View", &["Fit Map", "Expand All", "Collapse All"]),
-                    ("Board", &["Zoom to selection", "Hide central topic"]),
+                    (
+                        "View",
+                        &["Fit Map", "Expand All", "Collapse All", "Command Palette…"],
+                    ),
+                    (
+                        "Board",
+                        &["Zoom to selection", "Hide central topic", "Grid", "Zones"],
+                    ),
                     ("Align", &["Align Left", "Distribute Vertical Centers"]),
                     ("Tools", &["Sticky note", "Image card", "Pen", "Lasso"]),
                 ] {
+                    if matches!(submenu, "Align" | "Tools") {
+                        reveal(&mut h, t("Board"));
+                        menu_action(&h, t("Board")).click();
+                        h.run_steps(3);
+                    }
                     reveal(&mut h, t(submenu));
                     menu_action(&h, t(submenu)).click();
                     h.run_steps(3);
@@ -197,15 +251,7 @@ fn context_actions_fit_short_localized_windows_without_losing_commands() {
                     canvas.right_bottom() - egui::vec2(8.0, 8.0),
                 ] {
                     right_click(&mut h, edge);
-                    for label in [
-                        "Floating Topic",
-                        "Paste",
-                        "Tools",
-                        "Board",
-                        "Grid",
-                        "Align",
-                        "View",
-                    ] {
+                    for label in ["Floating Topic", "Paste", "Tools", "Board", "Grid", "View"] {
                         reveal(&mut h, t(label));
                     }
                     h.key_press(egui::Key::Escape);
@@ -230,18 +276,13 @@ fn context_actions_fit_short_localized_windows_without_losing_commands() {
     right_click(&mut h, pos);
     let menu_order = [
         "Topic",
+        "Collapse / Expand",
         "Cut",
         "Add",
         "Structure",
         "Styles",
-        "Zones",
         "Board",
-        "Grid",
-        "Align",
-        "Select",
-        "Tools",
         "View",
-        "Command Palette…",
         "Delete",
     ];
     let positions: Vec<_> = menu_order
@@ -303,17 +344,17 @@ fn context_actions_fit_short_localized_windows_without_losing_commands() {
     };
     right_click(&mut h, pos);
     assert_eq!(h.state().doc().unwrap().view.board_selection, vec![shape]);
-    for label in [
-        "Cut", "Styles", "Zones", "Board", "Grid", "Align", "Tools", "Delete",
-    ] {
+    for label in ["Cut", "Styles", "Zones", "Board", "Align", "Delete"] {
         reveal(&mut h, t(label));
     }
-    let order = ["Styles", "Zones", "Board", "Grid", "Align"];
+    let order = ["Styles", "Board", "Align", "Zones"];
     let positions: Vec<_> = order
         .iter()
         .map(|label| menu_action(&h, t(label)).rect().min.y)
         .collect();
     assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
+    menu_action(&h, t("Board")).click();
+    h.run_steps(3);
     menu_action(&h, t("Tools")).click();
     h.run_steps(3);
     reveal(&mut h, t("Image card"));
@@ -340,6 +381,8 @@ fn context_actions_fit_short_localized_windows_without_losing_commands() {
     h.get_by_role_and_label(Role::Button, t("Cancel")).click();
     h.run_steps(3);
     right_click(&mut h, pos);
+    menu_action(&h, t("Board")).click();
+    h.run_steps(3);
     menu_action(&h, t("Grid")).click();
     h.run_steps(3);
     h.get_by_role_and_label(Role::CheckBox, t("Dot grid"))

@@ -333,6 +333,34 @@ fn keyboard_panel_movement_does_not_move_selected_canvas_objects() {
 }
 
 #[test]
+fn long_layer_names_leave_hiding_and_deleting_reachable_on_phones() {
+    let mut app = ThinodaApp::headless();
+    let doc = app.doc_mut().unwrap();
+    doc.show_layers = true;
+    let name = "Entscheidungsgrundlagen und noch offene Aufgaben";
+    doc.doc.add_board_layer(name).unwrap();
+    let mut h = Harness::builder()
+        .with_size(vec2(390.0, 844.0))
+        .build_ui_state(
+            |ui: &mut Ui, app: &mut ThinodaApp| app.board_layers_panel(ui.ctx(), ui.max_rect()),
+            app,
+        );
+    for size in [vec2(390.0, 844.0), vec2(260.0, 563.0), vec2(320.0, 240.0)] {
+        h.set_size(size);
+        h.run_steps(5);
+        let panel = panel_rect(&h);
+        assert!(
+            h.ctx.content_rect().contains_rect(panel),
+            "{panel:?} in {size:?}"
+        );
+        for label in ["Hide layer", "Lock layer", "Delete layer"] {
+            let rect = h.get_by_label(&named(label, name)).rect();
+            assert!(panel.contains_rect(rect), "{label}: {rect:?} in {panel:?}");
+        }
+    }
+}
+
+#[test]
 fn layers_panel_scrolls_extra_rows_in_a_compact_window() {
     let mut app = ThinodaApp::headless();
     let doc = app.doc_mut().unwrap();
@@ -349,11 +377,11 @@ fn layers_panel_scrolls_extra_rows_in_a_compact_window() {
             app,
         );
     harness.run_steps(5);
+    let panel = panel_rect(&harness);
     assert!(
-        harness
-            .ctx
-            .content_rect()
-            .contains_rect(panel_rect(&harness))
+        harness.ctx.content_rect().contains_rect(panel),
+        "Layers {panel:?} must fit {:?}",
+        harness.ctx.content_rect()
     );
     harness.get_by_label("Hide layer: Layer 1").scroll_to_me();
     harness.run_steps(5);

@@ -107,7 +107,7 @@ pub fn preview_card(
 
 /// A square, frameless icon button with a tooltip. `selected` draws an accent background.
 pub fn icon_button(ui: &mut Ui, icon: &str, tooltip: &str, selected: bool) -> Response {
-    crate::fonts::ensure_icon_font(ui.ctx());
+    let has_icon = crate::fonts::ensure_icon_symbol(ui.ctx(), icon);
     let p = Palette::of_ui(ui);
     let size = Vec2::splat(Tokens::ICON_BUTTON);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
@@ -137,13 +137,15 @@ pub fn icon_button(ui: &mut Ui, icon: &str, tooltip: &str, selected: bool) -> Re
         } else {
             p.text
         };
-        ui.painter().text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            icon,
-            FontId::proportional(crate::icons::SIZE_TOOLBAR),
-            color,
-        );
+        if has_icon {
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                icon,
+                FontId::proportional(crate::icons::SIZE_TOOLBAR),
+                color,
+            );
+        }
     }
     resp.on_hover_text(tooltip)
 }
@@ -210,28 +212,59 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
     let touch_allowed = touch_activation_allowed(ui.ctx());
     let p = Palette::of_ui(ui);
     let mut changed = false;
-    let height = 28.0;
-    let width = ui.available_width();
-    let (outer, outer_resp) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let height = 32.0;
+    let width = ui.available_width().max(4.0);
+    let font = FontId::proportional(Tokens::FONT_BODY);
+    let widths: Vec<_> = options
+        .iter()
+        .map(|(_, label)| {
+            ui.painter()
+                .layout_no_wrap((*label).to_owned(), font.clone(), p.text)
+                .size()
+                .x
+                .ceil()
+                + 12.0
+        })
+        .collect();
+    let needed = widths.iter().sum::<f32>();
+    let count = widths.len().max(1);
+    // Share spare room instead of forcing every tab to be as wide as the longest label.
+    let columns = if needed <= width - 4.0 {
+        count
+    } else {
+        count.div_ceil(2)
+    };
+    let rows = options.len().div_ceil(columns).max(1);
+    let (outer, outer_resp) =
+        ui.allocate_exact_size(vec2(width, height * rows as f32), Sense::hover());
     ui.painter()
         .rect_filled(outer, CornerRadius::same(Tokens::RADIUS_M), p.surface_alt);
-    let n = options.len().max(1) as f32;
-    let seg_w = (width - 4.0) / n;
+    let mut left = outer.left() + 2.0;
     for (i, (opt, label)) in options.iter().enumerate() {
+        let col = i % columns;
+        let row = i / columns;
+        if col == 0 {
+            left = outer.left() + 2.0;
+        }
+        let seg_w = if rows == 1 {
+            widths[i] + (width - 4.0 - needed) / count as f32
+        } else {
+            (width - 4.0) / columns.min(options.len() - row * columns) as f32
+        };
         let r = egui::Rect::from_min_size(
-            pos2(outer.left() + 2.0 + i as f32 * seg_w, outer.top() + 2.0),
+            pos2(left, outer.top() + 2.0 + row as f32 * height),
             vec2(seg_w, height - 4.0),
         );
+        left = r.right();
         let resp = ui.interact(r, outer_resp.id.with(("seg", i)), Sense::click());
         let selected = *value == *opt;
         resp.widget_info(|| WidgetInfo::selected(Role::Tab, ui.is_enabled(), selected, *label));
         if selected {
-            ui.painter()
-                .rect_filled(r, CornerRadius::same(Tokens::RADIUS_M - 2), p.surface);
-            ui.painter().rect_stroke(
+            ui.painter().rect(
                 r,
                 CornerRadius::same(Tokens::RADIUS_M - 2),
-                Stroke::new(1.0, p.border),
+                p.accent_soft,
+                Stroke::new(1.0, p.selection_edge()),
                 StrokeKind::Inside,
             );
         } else if resp.hovered() {
@@ -249,13 +282,20 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
                 StrokeKind::Inside,
             );
         }
-        ui.painter().text(
-            r.center(),
-            Align2::CENTER_CENTER,
-            *label,
-            FontId::proportional(Tokens::FONT_BODY),
-            if selected { p.text } else { p.text_muted },
-        );
+        let color = if selected { p.text } else { p.text_muted };
+        let text = egui::WidgetText::from(egui::RichText::new(*label).font(font.clone()))
+            .into_galley(
+                ui,
+                Some(egui::TextWrapMode::Truncate),
+                (r.width() - 8.0).max(0.0),
+                egui::TextStyle::Button,
+            );
+        if text.elided {
+            resp.clone().on_hover_text(*label);
+        }
+        ui.painter()
+            .with_clip_rect(ui.clip_rect().intersect(r))
+            .galley(r.center() - text.size() / 2.0, text, color);
         if touch_allowed && resp.clicked() && !selected {
             *value = *opt;
             changed = true;
@@ -268,8 +308,8 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
 pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let touch_allowed = touch_activation_allowed(ui.ctx());
     let p = Palette::of_ui(ui);
-    let size = vec2(32.0, 18.0);
-    let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click());
+    let (target, mut resp) = ui.allocate_exact_size(vec2(36.0, 26.0), Sense::click());
+    let rect = egui::Rect::from_center_size(target.center(), vec2(36.0, 20.0));
     if touch_allowed && resp.clicked() {
         *on = !*on;
         resp.mark_changed();
@@ -278,16 +318,24 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     resp.widget_info(|| WidgetInfo::selected(Role::Switch, ui.is_enabled(), value, label));
     if ui.is_rect_visible(rect) {
         let t = ui.ctx().animate_bool_with_time(resp.id, *on, 0.12);
-        let track = lerp_color(p.border, p.accent, t);
+        let track = lerp_color(p.surface_alt, p.selection_edge(), t);
         let r = rect.height() / 2.0;
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(r as u8), track);
+        ui.painter().rect(
+            rect,
+            CornerRadius::same(r as u8),
+            track,
+            Stroke::new(1.0, lerp_color(p.control_border, p.selection_edge(), t)),
+            StrokeKind::Inside,
+        );
         let x = egui::lerp((rect.left() + r)..=(rect.right() - r), t);
-        ui.painter()
-            .circle_filled(pos2(x, rect.center().y), r - 2.0, Color32::WHITE);
+        ui.painter().circle_filled(
+            pos2(x, rect.center().y),
+            r - 3.0,
+            lerp_color(p.text_muted, p.surface, t),
+        );
         if resp.has_focus() && ui.is_enabled() {
             ui.painter().rect_stroke(
-                rect,
+                target,
                 CornerRadius::same(r as u8),
                 Stroke::new(2.0, p.text),
                 StrokeKind::Inside,
@@ -307,28 +355,41 @@ fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
     )
 }
 
-/// A labelled row: label on the left, content right-aligned.
-pub fn property_row<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+fn property<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> (egui::Id, R) {
     let p = Palette::of_ui(ui);
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(label).color(p.text_muted));
+    let caption = egui::RichText::new(label).color(p.text_muted);
+    let label_width = ui
+        .painter()
+        .layout_no_wrap(
+            label.to_owned(),
+            egui::TextStyle::Body.resolve(ui.style()),
+            p.text,
+        )
+        .size()
+        .x;
+    let control = |ui: &mut Ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add)
             .inner
-    })
-    .inner
+    };
+    if label_width + ui.spacing().item_spacing.x + 130.0 > ui.available_width() {
+        let id = ui.add(egui::Label::new(caption).wrap()).id;
+        (id, ui.horizontal(control).inner)
+    } else {
+        ui.horizontal(|ui| (ui.label(caption).id, control(ui)))
+            .inner
+    }
+}
+
+/// A labelled row, stacking the caption above the control when space runs out.
+pub fn property_row<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    property(ui, label, add).1
 }
 
 /// Like [`property_row`] for a single input control: the label becomes the control's
 /// accessible name (screen readers, UI tests).
 pub fn property_field(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> Response) -> Response {
-    let p = Palette::of_ui(ui);
-    ui.horizontal(|ui| {
-        let l = ui.label(egui::RichText::new(label).color(p.text_muted));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add)
-            .inner
-            .labelled_by(l.id)
-    })
-    .inner
+    let (id, field) = property(ui, label, add);
+    field.labelled_by(id)
 }
 
 /// A collapsible section with a heading (used in side panels).
@@ -339,7 +400,7 @@ pub fn section<R>(
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
     let p = Palette::of_ui(ui);
-    egui::CollapsingHeader::new(egui::RichText::new(title).strong().color(p.text))
+    egui::CollapsingHeader::new(egui::RichText::new(title).strong().size(14.0).color(p.text))
         .default_open(default_open)
         .show(ui, add)
         .body_returned
@@ -347,12 +408,44 @@ pub fn section<R>(
 
 /// A titled, always-expanded settings page section (no disclosure toggle).
 pub fn page_section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let p = Palette::of_ui(ui);
-    ui.add(egui::Label::new(
-        egui::RichText::new(title).strong().size(15.0).color(p.text),
-    ));
-    ui.add_space(4.0);
+    section_heading(ui, title);
     ui.vertical(add).inner
+}
+
+/// A local heading and a trailing rule, without another enclosing panel.
+pub fn section_heading(ui: &mut Ui, title: &str) {
+    let p = Palette::of_ui(ui);
+    ui.add_space(Tokens::SPACE_S);
+    ui.horizontal(|ui| {
+        let title = ui.add(
+            egui::Label::new(egui::RichText::new(title).strong().size(15.0).color(p.text)).wrap(),
+        );
+        if ui.available_width() > Tokens::SPACE_L {
+            let y = title.rect.center().y;
+            ui.painter().hline(
+                ui.cursor().left()..=ui.max_rect().right(),
+                y,
+                Stroke::new(1.0, p.border),
+            );
+        }
+    });
+}
+
+/// Keep panel dismissal outside the scrollable controls, even for long titles.
+pub fn panel_header(ui: &mut Ui, title: &str, close: &str) -> bool {
+    let width = (ui.available_width() - Tokens::ICON_BUTTON - ui.spacing().item_spacing.x).max(1.0);
+    ui.horizontal(|ui| {
+        ui.add_sized(
+            vec2(width, Tokens::ICON_BUTTON),
+            egui::Label::new(egui::RichText::new(title).size(17.0).strong())
+                .truncate()
+                .halign(egui::Align::Min),
+        )
+        .on_hover_text(title);
+        icon_button(ui, crate::icons::CLOSE, close, false).clicked()
+            && touch_activation_allowed(ui.ctx())
+    })
+    .inner
 }
 
 /// A row of color swatches, including the current color if it is not a preset.
@@ -451,19 +544,21 @@ pub fn chip(ui: &mut Ui, text: &str, color: Color32) -> Response {
 
 /// A rounded search field with a leading magnifier glyph.
 pub fn search_field(ui: &mut Ui, text: &mut String, hint: &str) -> Response {
-    crate::fonts::ensure_icon_font(ui.ctx());
+    let has_icon = crate::fonts::ensure_icon_symbol(ui.ctx(), crate::icons::SEARCH);
     let p = Palette::of_ui(ui);
-    Frame::new()
+    let field = Frame::new()
         .fill(p.surface_alt)
         .corner_radius(CornerRadius::same(Tokens::RADIUS_M))
         .inner_margin(Margin::symmetric(8, 4))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new(crate::icons::SEARCH)
-                        .font(FontId::proportional(crate::icons::SIZE_SMALL))
-                        .color(p.text_muted),
-                );
+                if has_icon {
+                    ui.label(
+                        egui::RichText::new(crate::icons::SEARCH)
+                            .font(FontId::proportional(crate::icons::SIZE_SMALL))
+                            .color(p.text_muted),
+                    );
+                }
                 ui.add(
                     egui::TextEdit::singleline(text)
                         .hint_text(hint)
@@ -474,8 +569,18 @@ pub fn search_field(ui: &mut Ui, text: &mut String, hint: &str) -> Response {
                 .accessible_name(hint)
             })
             .inner
-        })
-        .inner
+        });
+    ui.painter().rect_stroke(
+        field.response.rect,
+        Tokens::RADIUS_M,
+        if field.inner.has_focus() {
+            Stroke::new(1.5, p.text)
+        } else {
+            Stroke::new(1.0, p.control_border)
+        },
+        StrokeKind::Inside,
+    );
+    field.inner
 }
 
 /// A raised card frame (floating toolbars, popovers).
@@ -514,14 +619,37 @@ pub fn vdivider(ui: &mut Ui) {
     );
 }
 
-/// Primary (accent filled) button.
+const ACTION_HEIGHT: f32 = 32.0;
+
+fn action_min_size(ui: &Ui) -> Vec2 {
+    // Leave room for a pair of short actions even at high display scale.
+    // Measure the whole row, not the space left after the first button.
+    let pair_width = ui.max_rect().width() - ui.spacing().item_spacing.x;
+    vec2((pair_width * 0.5).clamp(0.0, 80.0), ACTION_HEIGHT)
+}
+
+/// Keep the same surface and label contrast as Open File on the Projects screen.
+pub fn primary(ui: &Ui, text: &str) -> egui::Button<'static> {
+    let (fill, ink) = Palette::of_ui(ui).primary();
+    egui::Button::new(egui::RichText::new(text).strong().color(ink))
+        .fill(fill)
+        .corner_radius(CornerRadius::same(Tokens::RADIUS_M))
+        .min_size(action_min_size(ui))
+        .wrap()
+}
+
 pub fn primary_button(ui: &mut Ui, text: &str) -> Response {
+    ui.add(primary(ui, text))
+}
+
+/// Destructive actions should not compete with the safe primary action.
+pub fn danger_button(ui: &mut Ui, text: &str) -> Response {
     let p = Palette::of_ui(ui);
     ui.add(
-        egui::Button::new(egui::RichText::new(text).color(p.accent_text))
-            .fill(p.accent)
-            .corner_radius(CornerRadius::same(Tokens::RADIUS_M))
-            .min_size(vec2(80.0, 28.0)),
+        egui::Button::new(egui::RichText::new(text).color(p.danger))
+            .stroke(Stroke::new(1.0, p.danger))
+            .min_size(action_min_size(ui))
+            .wrap(),
     )
 }
 
@@ -530,8 +658,50 @@ pub fn secondary_button(ui: &mut Ui, text: &str) -> Response {
     ui.add(
         egui::Button::new(text)
             .corner_radius(CornerRadius::same(Tokens::RADIUS_M))
-            .min_size(vec2(80.0, 28.0)),
+            .min_size(action_min_size(ui))
+            .wrap(),
     )
+}
+
+/// Reserve actual translated button widths before drawing a scrollable form.
+pub fn action_row_height(ui: &Ui, labels: &[&str]) -> f32 {
+    let width = ui.available_width().max(1.0);
+    let spacing = ui.spacing().item_spacing;
+    let padding = ui.spacing().button_padding * 2.0;
+    let mut height = 0.0;
+    let mut row_width = 0.0;
+    let mut row_height = 0.0_f32;
+    for &label in labels {
+        let text = egui::WidgetText::from(label).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Wrap),
+            (width - padding.x).max(1.0),
+            egui::TextStyle::Button,
+        );
+        let size = (text.size() + padding)
+            .max(ui.spacing().interact_size)
+            .max(action_min_size(ui));
+        if row_width > 0.0 && row_width + spacing.x + size.x > width {
+            height += row_height + spacing.y;
+            row_width = 0.0;
+            row_height = 0.0;
+        }
+        if row_width > 0.0 {
+            row_width += spacing.x;
+        }
+        row_width += size.x;
+        row_height = row_height.max(size.y);
+    }
+    height + row_height
+}
+
+pub fn action_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), ACTION_HEIGHT),
+        egui::Layout::right_to_left(egui::Align::Center).with_main_wrap(true),
+        add,
+    )
+    .inner
 }
 
 #[cfg(test)]

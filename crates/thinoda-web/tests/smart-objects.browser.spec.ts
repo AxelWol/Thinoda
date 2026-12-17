@@ -15,13 +15,11 @@ test("user can insert and save an editable Smart Object on a board", async ({ pa
     await page.goto(process.env.THINODA_WEB_URL ?? "http://127.0.0.1:8080/");
     await expect(page.locator("#loading")).toBeHidden({ timeout: 120_000 });
     const canvas = page.locator("#thinoda_canvas");
-    await canvas.click({ position: { x: 115, y: 550 } });
+    await canvas.click({ position: { x: 330, y: 402 } }); // Blank Canvas
     await frames(page);
-    await canvas.click({ position: { x: 60, y: 730 } });
+    await canvas.click({ position: { x: 36, y: 424 } }); // Smart Objects
     await frames(page);
-    await canvas.click({ position: { x: 30, y: 410 } });
-    await frames(page);
-    await canvas.click({ position: { x: 75, y: 480 } });
+    await canvas.click({ position: { x: 75, y: 503 } }); // Column chart
     await frames(page);
 
     const saved = await saveAs(page, "smart-object.browser.thinoda");

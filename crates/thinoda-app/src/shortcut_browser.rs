@@ -149,7 +149,7 @@ impl ThinodaApp {
                 .min_size(egui::vec2(360.0, 280.0))
                 .scroll(false)
                 .show(ctx, |ui| {
-                    ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    ui.with_layout(egui::Layout::bottom_up(egui::Align::Max), |ui| {
                         let close_label = egui::WidgetText::from(t("Close"));
                         let close_text = close_label.clone().into_galley(
                             ui,
@@ -158,7 +158,7 @@ impl ThinodaApp {
                             egui::TextStyle::Button,
                         );
                         let close_size = (close_text.size() + ui.spacing().button_padding * 2.0)
-                            .max(ui.spacing().interact_size);
+                            .max(egui::vec2(80.0, 32.0));
                         // Reserve the footer first, but register its button last for natural Tab order.
                         let (_, close_rect) = ui.allocate_space(close_size);
                         ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -171,18 +171,20 @@ impl ThinodaApp {
                                 scroll = scroll.vertical_scroll_offset(0.0);
                             }
                             scroll.show(ui, |ui| {
-                                if ui.button(t("Edit mappings")).clicked() && touch_allowed {
-                                    state.editor = Some(crate::keymap_editor::KeymapEditor::new(
-                                        &self.settings.keymaps,
-                                    ));
-                                }
-                                ui.label(format!("{}: {scope}", t("View")));
-                                let search = ui
-                                    .add(
-                                        egui::TextEdit::singleline(&mut state.query)
-                                            .hint_text(t("Search commands or shortcuts")),
-                                    )
-                                    .accessible_name(t("Search commands or shortcuts"));
+                                ui.horizontal_wrapped(|ui| {
+                                    if ui.button(t("Edit mappings")).clicked() && touch_allowed {
+                                        state.editor =
+                                            Some(crate::keymap_editor::KeymapEditor::new(
+                                                &self.settings.keymaps,
+                                            ));
+                                    }
+                                    ui.strong(format!("{}: {scope}", t("View")));
+                                });
+                                let search = thinoda_ui::widgets::search_field(
+                                    ui,
+                                    &mut state.query,
+                                    t("Search commands or shortcuts"),
+                                );
                                 let previous = (state.category.clone(), state.unassigned_only);
                                 ui.horizontal_wrapped(|ui| {
                                     egui::ComboBox::from_id_salt("shortcut_category")
@@ -230,7 +232,10 @@ impl ThinodaApp {
                                             .contains(&query)
                                     })
                                     .collect();
-                                ui.label(format!("{}: {}", t("Commands"), entries.len()));
+                                thinoda_ui::widgets::section_heading(
+                                    ui,
+                                    &format!("{}: {}", t("Commands"), entries.len()),
+                                );
                                 state.reset_scroll = search.changed()
                                     || previous != (state.category.clone(), state.unassigned_only);
                                 if entries.is_empty() {
@@ -238,21 +243,48 @@ impl ThinodaApp {
                                 }
                                 for command in entries {
                                     ui.push_id(&command.id, |ui| {
-                                        ui.group(|ui| {
-                                            ui.set_width(ui.available_width() - 8.0);
-                                            ui.label(&command.title);
-                                            ui.horizontal_wrapped(|ui| {
-                                                ui.monospace(
-                                                    command
-                                                        .shortcut
-                                                        .as_deref()
-                                                        .unwrap_or(t("Unassigned")),
+                                        let wide = ui.available_width() >= 460.0;
+                                        if !wide {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    egui::RichText::new(&command.title).strong(),
+                                                )
+                                                .wrap(),
+                                            );
+                                        }
+                                        ui.horizontal(|ui| {
+                                            if wide {
+                                                ui.allocate_ui_with_layout(
+                                                    egui::vec2(ui.available_width() * 0.45, 24.0),
+                                                    egui::Layout::top_down(egui::Align::Min),
+                                                    |ui| {
+                                                        ui.set_width(ui.available_width());
+                                                        ui.add(
+                                                            egui::Label::new(&command.title).wrap(),
+                                                        );
+                                                    },
                                                 );
-                                                if let Some(category) = &command.category {
-                                                    ui.weak(category);
-                                                }
-                                            });
+                                            }
+                                            let hint = match command.shortcut.as_deref() {
+                                                Some(keys) => egui::RichText::new(keys).monospace(),
+                                                None => egui::RichText::new(t("Unassigned")).color(
+                                                    thinoda_ui::Palette::of_ui(ui).text_muted,
+                                                ),
+                                            };
+                                            ui.add(egui::Label::new(hint).wrap());
+                                            if let Some(category) = &command.category {
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        egui::RichText::new(category).color(
+                                                            thinoda_ui::Palette::of_ui(ui)
+                                                                .text_muted,
+                                                        ),
+                                                    )
+                                                    .wrap(),
+                                                );
+                                            }
                                         });
+                                        ui.separator();
                                     });
                                 }
                                 ui.label(t(

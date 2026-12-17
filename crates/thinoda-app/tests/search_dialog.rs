@@ -118,7 +118,7 @@ fn shared_search_caption_controls_preserve_state_and_close_clears_filter() {
         .unwrap();
     h.run_steps(3);
     assert!(h.state().search.open);
-    h.get_by_role_and_label(Role::Button, "Close Window")
+    h.get_by_role_and_label(Role::Button, "Close search")
         .click();
     h.run_steps(4);
     assert!(!h.state().search.open);

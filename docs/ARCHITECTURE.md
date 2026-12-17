@@ -19,6 +19,14 @@ compact inspector keeps its right rail. Presentation preview state is
 transient, keyed by document, sheet, revision, slide, overview, aspect ratio,
 theme and pixel density. A new export does not inherit overview consent.
 
+`menus.rs` supplies the shared main tree and export groups. `context_menus.rs`
+resolves the selection before building the canvas tree. Native menus consume
+the same command state as the in-app menus. The compact renderer navigates
+one level at a time using a path owned by the popup, not the document.
+`thinoda_ui::Dialog` measures translated footer actions outside the scrolling
+body. A disabled parent yields its modal layer to the active confirmation.
+See [the interaction review](THINODA-STUDIO.md#dialog-panel-and-menu-review).
+
 `thinoda_io::export_losses` and its visual-context variant own the itemized
 report for both the CLI and GUI. The GUI localizes rows and rechecks the
 owner before writing; it does not count viewport conversions separately.
@@ -125,8 +133,9 @@ graph TD
   and response-ID-owned copy; formatting, inert preview and equation tools are
   shared, not reimplemented. Enlarging an equation retains the same `Draft` and
   TextEdit ID/undo buffer, only changing the rendering surface. The original
-  editor is disabled while enlarged. Cancel/Close discard scratch; explicit
-  Apply passes through the existing `InspectorEdit` conflict check/undo.
+  editor is disabled while enlarged. Cancel discards scratch. A caption close
+  on changed scratch asks before discarding; explicit Apply passes through
+  the existing `InspectorEdit` conflict check/undo.
   Staged dialog edits are not saved/recovered until Apply. Owner/revision or
   visible-frame discontinuity invalidates scratch, so changing tabs, selection,
   documents or the map cannot apply it to a different source. Minimizing keeps
@@ -565,7 +574,8 @@ graph TD
   pinned ribbons stay expanded after actions, while unpinned tab previews close.
   Settings > Editor offers Compact Ribbon on every target, default on (persisted as
   `ribbon_compact`; the legacy `compact_ribbon` key is ignored). It also selects the
-  compact tiers of the Outline ribbon. Standard geometry is opt-in; compact geometry uses a 160-point expanded panel instead of 200,
+  compact tier of the Outliner strip. Standard geometry is opt-in; the compact
+  Map ribbon uses a 160-point expanded panel instead of 200,
   34-point tab/secondary targets, 72-point primary controls, 24/20/16-point icons,
   four-point intra-group spacing and recalculated group widths/overflow budgets.
   Labels, semantic colors, shortcuts, pinning and popup command routing are shared;
@@ -593,8 +603,12 @@ graph TD
   `format_list_bulleted`); sizes follow Microsoft ribbon and Fluent tiers
   (`SIZE_SMALL` 16 for menus, Quick Access and status bar, `SIZE_TOOLBAR` 20, `SIZE_MEDIUM` 24, `SIZE_LARGE` 32 points);
   icons inherit the text/semantic color, so Light and Dark need no separate
-  assets. Menu items show the same 16-point command icon in a reserved slot while
-  their accessible name stays the localized label. The font is registered as a fallback of the Proportional and Monospace
+  assets. Menu rows reserve the 16-point icon and shortcut on one line. The
+  popup keeps its measured width while scrolling so fractional display scaling
+  cannot repeatedly round it down. When space runs out, only the command label
+  is shortened; its full text remains available on hover and to assistive
+  technology. Explanatory captions can still wrap.
+  The font is registered as a fallback of the Proportional and Monospace
   families on native and web; `ensure_icon_font` installs it on demand for hosts
   and test harnesses that did not run `install_fallbacks`.
   Short viewports switch to a bounded Ribbon menu. Tab-strip scrollbars cannot
@@ -603,9 +617,13 @@ graph TD
   field's focus delivers Undo/Cut/etc. to that field, not the map. The top bar
   includes a persisted customizable Save/Undo/Redo/Print Quick Access Toolbar;
   floating editing/topic controls remain contextual and
-  keep their visibility settings. The Outline structural toolbar shares the icon
-  controls and adapts between captioned tiles, labeled rows and compact icons;
-  full accessible names, tooltips and all nine structural operations remain.
+  keep their visibility settings. `ui/outliner.rs` shares a single command strip
+  between the native Outliner ribbon and inline views. It measures translated
+  captions, then keeps just the first three or switches to named icons. The
+  visible preorder drives both hierarchy guides and keyboard navigation.
+  Task percentages open the existing planning editor; the To-Do checkboxes
+  and inspector share one subtree edit. The notes shortcut on a row opens
+  Data without changing the center view.
   Document tabs use a single rounded capsule around the name and its own close
   button. New Tab follows the last capsule when the names fit and stays outside
   their scroll viewport when they overflow. The strip uses available header width
@@ -916,15 +934,19 @@ graph TD
   Apply validates the captured owner and applies task/dependency edits together.
   `gantt.rs` holds only a reference to the same document/sheet, not a second
   `OpenDoc`; native immediate viewports and the browser window project that
-  shared schedule. Interactive bar/progress gestures reuse the existing
-  owner-checked numeric staging helper and make one Undo edit on release.
+  shared schedule. The topic picker opens the same planning draft for content
+  topics without a task. `gantt/timeline.rs` uses one scroll offset for the
+  task list and plot, with the task controls fixed horizontally and the date
+  ruler fixed vertically. Only visible dates need grid and calendar painting.
+  Bar and progress gestures reuse the owner-checked numeric staging helper
+  and make one Undo edit on release.
   Native chart focus uses shared profile resolution and a restricted command
   surface; Close Window targets the auxiliary viewport, never Close Tab.
   Exports capture a sheet snapshot for bounded worker rendering and atomic
   file writes, followed by the existing desktop/browser delivery path.
   `PrintEditor` captures either a map or Gantt source and the preview viewport;
-  closing Gantt returns an open print preview to the root without losing the
-  rendered source. Cross-platform native visual/printing acceptance remains
+  closing the native Gantt window returns an open planning draft or print
+  preview to the root without losing its source. Cross-platform native visual/printing acceptance remains
   separate from headless ownership and rendering tests.
 - **Zones and presentation state**: each sheet persists named `Zone` frames and
   unique floating-root membership, plus ordered `PresentationSlide` records.

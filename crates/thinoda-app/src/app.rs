@@ -288,6 +288,13 @@ pub struct RenameSheetDraft {
     pub(crate) focus_requested: bool,
 }
 
+pub(crate) struct DeleteSheetRequest {
+    pub(crate) viewport: egui::ViewportId,
+    pub(crate) document: u64,
+    pub(crate) revision: u64,
+    pub(crate) index: usize,
+}
+
 /// Source path, converted document, warnings and originating viewport for an import.
 pub type PendingImport = (
     Option<PathBuf>,
@@ -329,7 +336,10 @@ pub struct Dialogs {
     pub conflict: Option<String>,
     pub(crate) conflict_save_target: Option<(String, PathBuf)>,
     pub rename_sheet: Option<RenameSheetDraft>,
+    pub(crate) delete_sheet: Option<DeleteSheetRequest>,
     pub recovery: Vec<OrphanSession>,
+    pub(crate) confirm_recovery_discard: bool,
+    pub(crate) confirm_smart_discard: bool,
 }
 
 pub struct ThinodaApp {
@@ -788,6 +798,14 @@ impl ThinodaApp {
     /// Returns a closing document window and every panel it hosted to the main window.
     fn return_window_viewports(&mut self, viewport: egui::ViewportId) {
         self.return_planning_viewport(viewport);
+        if self
+            .dialogs
+            .delete_sheet
+            .as_ref()
+            .is_some_and(|request| request.viewport == viewport)
+        {
+            self.dialogs.delete_sheet = None;
+        }
         self.return_zone_viewport(viewport);
         self.return_pitch_viewport(viewport);
         self.return_board_preflight_viewport(viewport);
@@ -1519,14 +1537,24 @@ impl ThinodaApp {
                 }
             }
             Cmd::DeleteSheet => {
-                if let Some(d) = self.doc_mut() {
-                    d.view.commit_edit(&mut d.doc);
-                    let a = d.doc.active_index();
-                    if d.doc.remove_sheet(a).is_ok() {
-                        d.view.reset();
-                    } else {
-                        self.toasts.warning(t("Not possible here"));
-                    }
+                if self.any_modal_open() || !self.command_available(&Cmd::DeleteSheet) {
+                    return;
+                }
+                let confirm = self.settings.confirm_on_delete;
+                let Some(d) = self.doc_mut() else { return };
+                if let Err(error) = d.commit_canvas_drafts() {
+                    self.toasts.error(error);
+                    return;
+                }
+                if confirm {
+                    self.dialogs.delete_sheet = Some(DeleteSheetRequest {
+                        viewport: ctx.viewport_id(),
+                        document: d.doc.instance_id(),
+                        revision: d.doc.state_id(),
+                        index: d.doc.active_index(),
+                    });
+                } else {
+                    self.delete_active_sheet();
                 }
             }
             Cmd::RenameSheet => {
@@ -1687,12 +1715,7 @@ impl ThinodaApp {
                 let d = self.doc_mut().unwrap();
                 d.view.commit_edit(&mut d.doc);
                 self.mode = CenterMode::Map;
-                self.zen = false;
-                self.set_inspector_visible(ctx, true);
-                self.sidebar_family = SidebarFamily::Format;
-                self.format_tab = FormatTab::Data;
-                self.focus_field = Some(f);
-                self.save_settings();
+                self.show_inspector_field(ctx, f);
             }
             Cmd::TopicStyle => {
                 if self.doc().is_some_and(|d| !d.view.selection.is_empty()) {
@@ -1708,6 +1731,15 @@ impl ThinodaApp {
                 self.save_settings();
             }
         }
+    }
+
+    pub(crate) fn show_inspector_field(&mut self, ctx: &Context, field: FocusField) {
+        self.zen = false;
+        self.set_inspector_visible(ctx, true);
+        self.sidebar_family = SidebarFamily::Format;
+        self.format_tab = FormatTab::Data;
+        self.focus_field = Some(field);
+        self.save_settings();
     }
 
     fn block_fim_canvas_during_gesture(&mut self, ctx: &Context, action: &Action) -> bool {
@@ -2002,6 +2034,17 @@ impl ThinodaApp {
         if let Err(error) = doc.doc.set_board_settings(settings) {
             self.toasts
                 .error(format!("{}: {error}", t("Not possible here")));
+        }
+    }
+
+    pub(crate) fn delete_active_sheet(&mut self) {
+        let Some(d) = self.doc_mut() else { return };
+        match d.doc.remove_sheet(d.doc.active_index()) {
+            Ok(()) => d.view.reset(),
+            Err(error) => {
+                self.toasts
+                    .warning(format!("{}: {error}", t("Delete Sheet")));
+            }
         }
     }
 
@@ -4486,8 +4529,8 @@ impl ThinodaApp {
             (Cmd::Labels, "Labels", "", "Insert"),
             (Cmd::LocalImage, "Local Image", "", "Insert"),
             (Cmd::Attachment, "Attachment", "", "Insert"),
-            (Cmd::SaveAttachment, "Save/Download attachment", "", "File"),
-            (Cmd::NewSheetFromTopic, "New Sheet from Topic", "", "Edit"),
+            (Cmd::SaveAttachment, "Save/Download attachment", "", "Tools"),
+            (Cmd::NewSheetFromTopic, "New Sheet from Topic", "", "Sheet"),
             (Cmd::AiChat, "AI Chat", "", "AI"),
             (Cmd::AiSettings, "AI settings", "", "AI"),
             (
@@ -4646,7 +4689,7 @@ impl ThinodaApp {
         v.extend([
             (Cmd::CloseTab(0), "Close Tab", "", "File"),
             (Cmd::NextDoc, "Next Document", "", "View"),
-            (Cmd::Palette, "Command Palette…", "", "Edit"),
+            (Cmd::Palette, "Command Palette…", "", "Tools"),
         ]);
         #[cfg(not(target_arch = "wasm32"))]
         v.push((Cmd::CloseWindow, "Close Window", "", "Window"));
@@ -4654,7 +4697,7 @@ impl ThinodaApp {
             .enumerate()
             .map(|(i, (cmd, title, sc, cat))| {
                 let title = if cat == "Export" {
-                    format!("{} → {title}", t("Export"))
+                    format!("{}: {}", t("Export"), t(title))
                 } else {
                     t(title).to_string()
                 };

@@ -2166,6 +2166,11 @@ impl CanvasOutput {
 
     /// Show context actions without interpreting canceled or multitouch holds as clicks.
     pub fn context_menu(&self, content: impl FnOnce(&mut Ui)) -> Option<egui::InnerResponse<()>> {
+        self.context_menu_popup().show(content)
+    }
+
+    /// The same guarded popup, for hosts that navigate submenus in place.
+    pub fn context_menu_popup(&self) -> egui::Popup<'_> {
         let mut popup = egui::Popup::context_menu(&self.response);
         if self.selection_menu_context_requested() {
             popup = popup.open_memory(Some(egui::SetOpenCommand::Bool(true)));
@@ -2173,7 +2178,7 @@ impl CanvasOutput {
         if !self.context_menu_allowed {
             popup = popup.open_memory(Some(egui::SetOpenCommand::Bool(false)));
         }
-        popup.show(content)
+        popup
     }
 }
 

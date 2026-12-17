@@ -79,6 +79,139 @@ fn rejected_tap(h: &mut Harness<'_, ThinodaApp>, pos: egui::Pos2, contacts: u64,
 }
 
 #[test]
+fn outliner_row_actions_fit_and_keep_checklist_notes_and_schedule_independent() {
+    let mut h = harness(ThemeMode::Light, 2.0);
+    h.state_mut().settings.studio_workspace = Some(true);
+    h.set_size(vec2(320.0, 580.0));
+    let mut sheet = thinoda_core::Sheet::new("Review", "Guide");
+    let branch = sheet.add_child(sheet.root, None, "Production");
+    let item = sheet.add_child(branch, None, "Edit the walking notes");
+    sheet.set_todo(item, Some(false)).unwrap();
+    sheet.set_notes(item, Some("Check names".into())).unwrap();
+    sheet
+        .set_task(
+            item,
+            Some(thinoda_core::Task {
+                progress_percent: 100,
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+    let doc = h.state_mut().doc_mut().unwrap();
+    doc.doc.replace(thinoda_core::Workbook::new(sheet));
+    doc.view.reset();
+    doc.view.select_only(doc.doc.sheet().root);
+    let before = doc.doc.workbook().clone();
+    let ctx = h.ctx.clone();
+    h.state_mut().exec(&ctx, Cmd::ToggleOutliner);
+    h.run_steps(6);
+    assert!(h.query_by_label("Fit Map").is_none());
+    let task = "Task Planning: Edit the walking notes, 100%";
+    let todo = "To-Do: Edit the walking notes";
+    let notes = "Edit notes: Edit the walking notes";
+    for (role, label) in [
+        (Role::CheckBox, todo),
+        (Role::Button, task),
+        (Role::Button, notes),
+    ] {
+        let rect = h.get_by_role_and_label(role, label).rect();
+        assert!(ctx.content_rect().contains_rect(rect), "{label}: {rect:?}");
+        for (contacts, cancel) in [(1, true), (2, false)] {
+            rejected_tap(&mut h, rect.center(), contacts, cancel);
+            assert_eq!(
+                h.state().doc().unwrap().view.primary(),
+                Some(before.active().root)
+            );
+            assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
+        }
+    }
+    let percent = h.get_by_label(task).rect();
+    assert!(h.output().shapes.iter().any(|shape| {
+        matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "100%"
+            && percent.contains(text.pos)
+            && shape.clip_rect.contains_rect(text.galley.rect.translate(text.pos.to_vec2())))
+    }));
+    h.get_by_label(todo).click();
+    h.run_steps(4);
+    let sheet = h.state().doc().unwrap().doc.sheet();
+    assert_eq!(sheet.topics[&item].todo, Some(true));
+    assert_eq!(sheet.scheduling, before.active().scheduling);
+    h.state_mut()
+        .exec(&ctx, Cmd::Canvas(thinoda_canvas::Action::Undo));
+    h.run_steps(4);
+    assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
+    h.get_by_label(task).click();
+    h.run_steps(5);
+    h.get_by_label("Remove Task");
+    assert_eq!(h.state().doc().unwrap().view.primary(), Some(item));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    h.get_by_label(notes).click();
+    h.run_steps(5);
+    assert_eq!(h.state().mode, thinoda_app::app::CenterMode::Outliner);
+    assert_eq!(h.state().format_tab, FormatTab::Data);
+    let editor = h.get_by_role_and_label(Role::MultilineTextInput, "Notes");
+    assert!(editor.is_focused());
+    assert_eq!(editor.value().as_deref(), Some("Check names"));
+    assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
+}
+
+#[test]
+fn embedded_gantt_rejects_interrupted_picker_taps_and_progress_drags() {
+    let mut h = harness(ThemeMode::Dark, 1.5);
+    h.set_size(vec2(390.0, 740.0));
+    let doc = h.state_mut().doc_mut().unwrap();
+    let mut sheet = thinoda_core::Sheet::new("Release", "First step");
+    let next = sheet.add_child(sheet.root, None, "Second step");
+    sheet
+        .set_task(
+            sheet.root,
+            Some(thinoda_core::Task {
+                start_date: Some("2026-10-26".parse().unwrap()),
+                duration_days: Some(4),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+    doc.doc.replace(thinoda_core::Workbook::new(sheet));
+    doc.view.reset();
+    doc.view.select_only(doc.doc.sheet().root);
+    let before = doc.doc.workbook().clone();
+    let ctx = h.ctx.clone();
+    ctx.set_embed_viewports(true);
+    h.state_mut().exec(&ctx, Cmd::Gantt);
+    h.run_steps(6);
+    let slider = h
+        .get_by_role_and_label(Role::Slider, "Progress: First step")
+        .rect();
+    let add = h.get_by_role_and_label(Role::Button, "Add task").rect();
+    for (contacts, cancel) in [(1, true), (2, false)] {
+        drag_control_with_touch(&mut h, slider.center(), vec2(16.0, 0.0), contacts, cancel);
+        rejected_tap(&mut h, add.center(), contacts, cancel);
+        assert!(h.query_by_role_and_label(Role::Button, "Back").is_none());
+        assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
+    }
+    touch_release(&mut h, add.center(), 1, false, 2);
+    h.get_by_role_and_label(Role::Button, "Back");
+    let row = h.get_by_role_and_label(Role::Button, "Second step").rect();
+    for (contacts, cancel) in [(1, true), (2, false)] {
+        rejected_tap(&mut h, row.center(), contacts, cancel);
+        assert_eq!(
+            h.state().doc().unwrap().view.primary(),
+            Some(before.active().root)
+        );
+        assert!(
+            h.query_by_role_and_label(Role::TextInput, "Start date")
+                .is_none()
+        );
+    }
+    touch_release(&mut h, row.center(), 1, false, 2);
+    h.get_by_role_and_label(Role::TextInput, "Start date");
+    assert_eq!(h.state().doc().unwrap().view.primary(), Some(next));
+    assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
+}
+
+#[test]
 fn rejected_subtree_completion_preserves_all_checkboxes_and_history() {
     for theme in [ThemeMode::Light, ThemeMode::Dark] {
         let mut h = harness(theme, 1.0);
@@ -602,7 +735,7 @@ fn settings_touch_targets_remain_reachable_above_notifications() {
             h.run_steps(8);
             let original = h.state().settings.clone();
             if notification_after_open {
-                h.get_by_role_and_label(Role::Switch, "Confirm before deleting")
+                h.get_by_role_and_label(Role::Switch, "Confirm sheet deletion")
                     .scroll_to_me();
                 h.run_steps(1);
                 h.state_mut()
@@ -611,7 +744,7 @@ fn settings_touch_targets_remain_reachable_above_notifications() {
             }
 
             for (contacts, cancel) in [(1, true), (2, false), (3, false)] {
-                for label in ["Autosave", "Keep backup on save", "Confirm before deleting"] {
+                for label in ["Autosave", "Keep backup on save", "Confirm sheet deletion"] {
                     let pos = settings_control_center(&mut h, Role::Switch, label);
                     rejected_tap(&mut h, pos, contacts, cancel);
                     assert_eq!(h.state().settings, original, "{label}");
@@ -628,8 +761,8 @@ fn settings_touch_targets_remain_reachable_above_notifications() {
                     assert!(!h.state().dialogs.shortcuts);
                 }
             }
-            settings_control_center(&mut h, Role::Switch, "Confirm before deleting");
-            h.get_by_role_and_label(Role::Switch, "Confirm before deleting")
+            settings_control_center(&mut h, Role::Switch, "Confirm sheet deletion");
+            h.get_by_role_and_label(Role::Switch, "Confirm sheet deletion")
                 .click();
             h.run_steps(4);
             assert_ne!(
@@ -671,7 +804,7 @@ fn rejected_settings_actions_preserve_profile_and_network_drafts() {
         let original = h.state().settings.clone();
         let persisted = Settings::load(&paths).unwrap();
         for (contacts, cancel) in [(1, true), (2, false), (3, false)] {
-            for label in ["Autosave", "Keep backup on save", "Confirm before deleting"] {
+            for label in ["Autosave", "Keep backup on save", "Confirm sheet deletion"] {
                 let pos = settings_control_center(&mut h, Role::Switch, label);
                 rejected_tap(&mut h, pos, contacts, cancel);
                 assert_eq!(h.state().settings, original, "{label}");
@@ -1010,9 +1143,12 @@ fn first_touch_swipes_scroll_menus_and_settings_without_activating_controls() {
     for theme in [ThemeMode::Light, ThemeMode::Dark] {
         for scale in [1.0, 1.5, 2.0] {
             let mut h = harness(theme, scale);
+            // The grouped menu fits a 360-point viewport; exercise a shorter one.
+            h.set_size(vec2(640.0, 188.0));
+            h.run_steps(4);
             h.get_by_role_and_label(Role::Button, t("Export")).click();
             h.run_steps(4);
-            let first = t(EXPORT_MENU.first().unwrap().label());
+            let first = t(thinoda_io::Format::XMind.label());
             let button = h.get_by_role_and_label(Role::Button, first).rect();
             let layer = h.ctx.layer_id_at(button.center()).unwrap();
             let popup = h.ctx.memory(|memory| memory.area_rect(layer.id)).unwrap();
@@ -1027,7 +1163,7 @@ fn first_touch_swipes_scroll_menus_and_settings_without_activating_controls() {
             );
             assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
             assert_eq!(h.state().doc().unwrap().doc.state_id(), revision);
-            let last = t(EXPORT_MENU.last().unwrap().label());
+            let last = t("Data");
             for _ in 0..20 {
                 if popup.contains_rect(h.get_by_role_and_label(Role::Button, last).rect()) {
                     break;
@@ -1036,8 +1172,13 @@ fn first_touch_swipes_scroll_menus_and_settings_without_activating_controls() {
             }
             assert!(
                 popup.contains_rect(h.get_by_role_and_label(Role::Button, last).rect()),
-                "touch scrolling must reach the last export format"
+                "touch scrolling must reach the last format group"
             );
+            h.get_by_role_and_label(Role::Button, last).click();
+            h.run_steps(4);
+            let target =
+                h.get_by_role_and_label(Role::Button, t(EXPORT_MENU.last().unwrap().label()));
+            assert!(h.ctx.content_rect().contains_rect(target.rect()));
             h.key_press(egui::Key::Escape);
             h.run_steps(4);
             assert!(!egui::Popup::is_any_open(&h.ctx));
@@ -1065,11 +1206,11 @@ fn first_touch_swipes_scroll_menus_and_settings_without_activating_controls() {
             assert!(h.state().dialogs.settings);
             assert!(h.state().settings.confirm_on_delete);
             assert!(h.state().ai.test.is_none());
-            h.get_by_role_and_label(Role::Switch, t("Confirm before deleting"))
+            h.get_by_role_and_label(Role::Switch, t("Confirm sheet deletion"))
                 .scroll_to_me();
             h.run_steps(8);
             let toggle = h
-                .get_by_role_and_label(Role::Switch, t("Confirm before deleting"))
+                .get_by_role_and_label(Role::Switch, t("Confirm sheet deletion"))
                 .rect()
                 .center();
             for (contacts, cancel) in [(1, true), (2, false), (3, false)] {
@@ -1079,7 +1220,7 @@ fn first_touch_swipes_scroll_menus_and_settings_without_activating_controls() {
                     "canceled/multitouch release must not change a Settings switch"
                 );
             }
-            h.get_by_role_and_label(Role::Switch, t("Confirm before deleting"))
+            h.get_by_role_and_label(Role::Switch, t("Confirm sheet deletion"))
                 .click();
             h.run_steps(4);
             assert!(!h.state().settings.confirm_on_delete);
@@ -2307,6 +2448,25 @@ fn recovery_choices_reject_canceled_and_multitouch_releases() {
                 );
             }
             touch_release(&mut h, target, 1, false, 2);
+            if choice == "Discard All" {
+                assert_eq!(h.state().dialogs.recovery.len(), 1);
+                h.key_press(egui::Key::Escape);
+                h.run_steps(4);
+                assert_eq!(
+                    h.state().dialogs.recovery[0].docs[0].load().unwrap(),
+                    expected
+                );
+                h.get_by_role_and_label(Role::Button, t("Discard All"))
+                    .click();
+                h.run_steps(4);
+                let confirm = h
+                    .get_by_role_and_label(Role::Button, t("Confirm deletion"))
+                    .rect()
+                    .center();
+                rejected_tap(&mut h, confirm, 1, true);
+                assert_eq!(h.state().dialogs.recovery.len(), 1);
+                touch_release(&mut h, confirm, 1, false, 2);
+            }
             assert!(h.state().dialogs.recovery.is_empty());
             if choice == "Discard All" {
                 assert!(h.state().docs.is_empty());

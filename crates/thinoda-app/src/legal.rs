@@ -54,57 +54,70 @@ impl ThinodaApp {
                 .default_width(720.0)
                 .default_height(640.0)
                 .min_size(egui::vec2(320.0, 240.0))
-                .scroll(false)
-                .show(ctx, |ui| {
-                    let previous = state.document;
-                    ui.horizontal_wrapped(|ui| {
-                        for document in LegalDocument::ALL {
-                            ui.selectable_value(&mut state.document, document, t(document.title()));
+                .fit_content_height(false)
+                .show_with_footer(
+                    ctx,
+                    &[t("Close"), t("Copy")],
+                    |ui| {
+                        let previous = state.document;
+                        thinoda_ui::widgets::segmented(
+                            ui,
+                            &mut state.document,
+                            &LegalDocument::ALL.map(|doc| (doc, t(doc.title()))),
+                        );
+                        if !touch_allowed {
+                            state.document = previous;
                         }
-                    });
-                    if !touch_allowed {
-                        state.document = previous;
-                    }
-                    ui.weak(t("Original legal texts are shown unchanged."));
-                    let height = (ctx.content_rect().height() - 220.0).max(80.0);
-                    let document = egui::ScrollArea::both()
-                        .id_salt(("legal_document", state.document.title()))
-                        .auto_shrink([false, false])
-                        .min_scrolled_height(height)
-                        .max_height(height)
-                        .show(ui, |ui| state.markdown.show(ui, state.document.text()));
-                    if let Some(destination) = document.inner
-                        && touch_allowed
-                    {
-                        match destination.as_str() {
-                            "LICENSE.md" => state.document = LegalDocument::License,
-                            "THIRD_PARTY_NOTICES.md" => state.document = LegalDocument::Notices,
-                            "IMPRESSUM.md" => state.document = LegalDocument::LegalNotice,
-                            url if url.starts_with("https://")
-                                || url.starts_with("http://")
-                                || url.starts_with("mailto:") =>
-                            {
-                                ctx.open_url(egui::OpenUrl::new_tab(url));
+                        thinoda_ui::widgets::caption(
+                            ui,
+                            t("Original legal texts are shown unchanged."),
+                        );
+                        ui.separator();
+                        let document = egui::ScrollArea::horizontal()
+                            .id_salt(("legal_document", state.document.title()))
+                            .min_scrolled_width(0.0)
+                            .show(ui, |ui| state.markdown.show(ui, state.document.text()));
+                        if let Some(destination) = document.inner
+                            && touch_allowed
+                        {
+                            match destination.as_str() {
+                                "LICENSE.md" => state.document = LegalDocument::License,
+                                "THIRD_PARTY_NOTICES.md" => state.document = LegalDocument::Notices,
+                                "IMPRESSUM.md" => state.document = LegalDocument::LegalNotice,
+                                url if url.starts_with("https://")
+                                    || url.starts_with("http://")
+                                    || url.starts_with("mailto:") =>
+                                {
+                                    ctx.open_url(egui::OpenUrl::new_tab(url));
+                                }
+                                _ => {
+                                    log::warn!(
+                                        "Unsupported bundled legal-document link: {destination}"
+                                    );
+                                    self.toasts.warning(t("Not possible here"));
+                                }
                             }
-                            _ => {
-                                log::warn!(
-                                    "Unsupported bundled legal-document link: {destination}"
-                                );
-                                self.toasts.warning(t("Not possible here"));
-                            }
                         }
-                    }
-                    ui.separator();
-                    ui.horizontal(|ui| {
-                        if ui.button(t("Close")).clicked() && touch_allowed {
-                            state.open = false;
+                        if previous != state.document {
+                            ui.scroll_to_rect(
+                                egui::Rect::from_pos(ui.min_rect().min),
+                                Some(egui::Align::Min),
+                            );
                         }
-                        if ui.button(t("Copy")).clicked() && touch_allowed {
-                            ctx.copy_text(state.document.text().to_owned());
+                        crate::ui::reveal_changed_focus(ui);
+                        state.document
+                    },
+                    |ui, document| {
+                        let close = thinoda_ui::widgets::secondary_button(ui, t("Close")).clicked();
+                        if thinoda_ui::widgets::secondary_button(ui, t("Copy")).clicked()
+                            && touch_allowed
+                        {
+                            ctx.copy_text(document.text().to_owned());
                         }
-                    });
-                });
-        if response.close_requested && touch_allowed {
+                        close
+                    },
+                );
+        if (response.close_requested || response.inner == Some(true)) && touch_allowed {
             state.open = false;
             // Do not let the same Escape dismiss the About window on the next frame.
             ctx.input_mut(|input| {

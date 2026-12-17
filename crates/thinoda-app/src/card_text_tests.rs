@@ -155,8 +155,12 @@ fn open_toolbar_from_context(h: &mut Harness<'_, ThinodaApp>) {
         h.run_steps(1);
     }
     h.run_steps(4);
-    h.get_by_role_and_label(Role::Button, "Styles").hover();
-    h.run_steps(6);
+    if single_level_menus(&h.ctx) {
+        scroll_and_click(h, Role::Button, "Styles");
+    } else {
+        h.get_by_role_and_label(Role::Button, "Styles").hover();
+        h.run_steps(6);
+    }
     scroll_and_click(h, Role::Button, card_text_label());
     h.run_steps(5);
     assert!(h.query_by_role_and_label(Role::Button, "Bold").is_some());

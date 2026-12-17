@@ -115,6 +115,73 @@ fn assert_outline_controls(h: &Harness<'_, ThinodaApp>) {
 }
 
 #[test]
+fn empty_board_can_grow_an_outline_from_the_keyboard_and_fold_it_from_the_status_bar() {
+    let mut app = ThinodaApp::headless();
+    app.settings.studio_workspace = Some(true);
+    app.settings.show_format_panel = false;
+    app.mode = CenterMode::Outliner;
+    let mut board = thinoda_core::Sheet::new("Board", "Hidden anchor");
+    board.root_mode = thinoda_core::SheetRootMode::Hidden;
+    let doc = app.doc_mut().unwrap();
+    doc.doc.replace(thinoda_core::Workbook::new(board));
+    doc.view.reset();
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(960.0, 640.0))
+        .with_context_setup(thinoda_app::install_context)
+        .build_ui_state(|ui, app: &mut ThinodaApp| app.draw(ui), app);
+    h.run_steps(4);
+    assert!(h.query_by_label("Hidden anchor").is_none());
+    click(&mut h, "Floating Topic");
+    let top = h.state().doc().unwrap().view.primary().unwrap();
+    for (title, key) in [
+        ("Travel plan", egui::Key::Tab),
+        ("Departure", egui::Key::Enter),
+        ("Arrival", egui::Key::Tab),
+        ("Check in", egui::Key::Escape),
+    ] {
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.run_steps(2);
+        h.get_by_role_and_label(Role::TextInput, t("Topic title"))
+            .type_text(title);
+        h.run_steps(2);
+        h.key_press(key);
+        h.run_steps(4);
+    }
+    let doc = h.state().doc().unwrap();
+    let sheet = doc.doc.sheet();
+    assert_eq!(sheet.content_top_level_ids(), [top]);
+    assert_eq!(sheet.topics[&top].title, "Travel plan");
+    assert_eq!(
+        sheet
+            .children(top)
+            .iter()
+            .map(|id| sheet.topics[id].title.as_str())
+            .collect::<Vec<_>>(),
+        ["Departure", "Arrival"]
+    );
+    let before = doc.doc.workbook().clone();
+    h.get_by_role_and_label(Role::Button, "Travel plan").click();
+    h.run_steps(4);
+    click(&mut h, "Collapse All");
+    h.get_by_role_and_label(Role::Button, "Departure");
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Check in")
+            .is_none()
+    );
+    let disclosure = format!("{}: Arrival", t("Collapse / Expand"));
+    assert_eq!(
+        h.get_by_label(&disclosure)
+            .accesskit_node()
+            .data()
+            .is_expanded(),
+        Some(false)
+    );
+    click(&mut h, "Expand All");
+    h.get_by_role_and_label(Role::Button, "Check in");
+    assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
+}
+
+#[test]
 fn outline_rows_show_and_name_the_markup_projection() {
     let mut app = ThinodaApp::headless();
     app.mode = CenterMode::Outliner;

@@ -208,8 +208,11 @@ fn shortcut_reference_remains_reachable_in_short_scaled_localized_windows() {
                 let before = h.state().doc().unwrap().doc.workbook().clone();
                 let selection = h.state().doc().unwrap().view.selection.clone();
                 assert_fit(&h);
+                assert!(
+                    h.query_by_role_and_label(Role::Button, t("Minimize"))
+                        .is_none()
+                );
                 for (role, label) in [
-                    (Role::Button, "Minimize"),
                     (Role::Button, "Maximize"),
                     (Role::Button, "Close Window"),
                     (Role::Button, "Edit mappings"),

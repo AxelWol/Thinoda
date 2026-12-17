@@ -76,10 +76,10 @@ test.describe("changing a saved language preference", () => {
         // Egui's web controls are not yet exposed in the browser accessibility
         // tree. These coordinates use the fixed viewport and browser scale.
         await page.waitForTimeout(500);
-        await page.mouse.click(795, 542);
+        await page.mouse.click(925, 305);
         await frames(page);
         await page.waitForTimeout(500);
-        await page.mouse.click(795, 640);
+        await page.mouse.click(925, 403);
         await expect(root).toHaveAttribute("lang", "de");
         await expect(page.locator("#thinoda_canvas")).toHaveAttribute("aria-label", "Thinoda · Editor");
         await expect(alert).toHaveAttribute("lang", "en");

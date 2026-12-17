@@ -103,7 +103,7 @@ fn settings_controls_and_recovery_warning_remain_reachable() {
                     assert!(h.state().dialogs.settings);
                     assert!(h.state().toasts.texts().any(|text| text == warning));
                 }
-                h.get_by_label(thinoda_ui::icons::CLOSE).click();
+                h.get_by_role_and_label(Role::Button, t("Dismiss")).click();
                 h.run_steps(4);
                 assert!(!h.state().toasts.texts().any(|text| text == warning));
                 h.get_by_role_and_label(Role::Switch, t("Show alignment guides"))

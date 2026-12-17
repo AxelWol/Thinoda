@@ -209,9 +209,16 @@ fn editor_footer_stays_reachable_and_cancel_discards_all_drafts() {
                 let button = h.get_by_role_and_label(Role::Button, label);
                 assert!(
                     h.ctx.content_rect().contains_rect(button.rect()),
-                    "{theme:?}/{scale}: {label}"
+                    "{theme:?}/{scale}: {label} {:?} outside {:?}",
+                    button.rect(),
+                    h.ctx.content_rect()
                 );
             }
+            assert!(
+                !h.get_by_role_and_label(Role::Button, "Apply")
+                    .rect()
+                    .intersects(h.get_by_role_and_label(Role::Button, "Cancel").rect())
+            );
             click(&mut h, "Cancel");
             assert!(h.state().dialogs.shortcut_browser.editor.is_none());
             assert_eq!(h.state().settings.keymaps, Keymaps::default());

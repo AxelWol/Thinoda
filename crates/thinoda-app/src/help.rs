@@ -39,7 +39,7 @@ const PAGES: &[Page] = &[
             "Moodboard has six independent image cards and an ideas note. Select a card and choose Local Image to add a picture; cards do not arrange themselves automatically.",
             "User Journey Map has three visual stages for actions, feelings and opportunities. Frames are visual guides: moving a frame does not move notes, and moving a note does not assign a stage.",
             "Use the board toolbar to add sticky notes, text cards, shapes, connectors and frames. Use the select tool to move items and the hand tool to pan. The Board menu includes grouping, locking, grid and minimap options.",
-            "On a board, Insert > Smart Objects adds a chart or data-bound timeline. Select it and choose Edit data to change its table, bindings and rows/columns; the preview updates in the draft and Apply commits one undoable edit.",
+            "Choose Smart Objects on the board toolbar to add a chart or timeline. Right-click it and choose Edit data to preview changes. Apply saves them as one undoable edit.",
             "Smart Object tables accept typed text, numbers, dates, date-times, booleans and links. Copy and paste TSV ranges; ambiguous numbers ask whether to use the interface locale or canonical decimal notation. Unsupported or invalid values stay visible for correction.",
             BOARD_TOOLBAR_FALLBACK_GUIDE,
             BOARD_INK_GUIDE,
@@ -78,7 +78,8 @@ const PAGES: &[Page] = &[
             crate::equations::PLAIN_ERROR,
             thinoda_core::equations::BLOCK_ERROR,
             thinoda_core::equations::EXPORT_ERROR,
-            "Sheet tabs support rename, duplicate, copy, paste, delete and separate save. New Sheet from Topic copies a branch; external relationships stay in the original sheet.",
+            "Right-click a sheet tab to rename, duplicate, copy, paste, delete or save it separately. Sheet > New Sheet from Topic copies a branch. External relationships stay on the original sheet.",
+            "Right-click a topic for Add, Structure, Styles and Board. On narrow screens, Back returns to the previous menu.",
             "Data > Local Image provides width, placement and reset controls. Resize on the map with the lower-right handle; Escape cancels and arrow keys resize a focused handle.",
             "Insert > Attachment embeds a local file as a child topic (1 byte to 8 MiB). Data > Attachment saves or downloads it separately. Nothing is opened or executed. Save as .thinoda to retain attachments; other exports are not supported.",
             crate::tree_table::HELP,
@@ -127,6 +128,7 @@ const PAGES: &[Page] = &[
             POWERPOINT_IMPORT,
             "Hidden slides and slides without supported text are skipped.",
             "The Open and Export menus list supported formats. Native and unchanged Thinoda-exported XMind files preserve Thinoda-specific data. Other applications may not understand those extensions.",
+            "File > Export lists XMind, MindManager, draw.io, PowerPoint and PDF first. For PNG or SVG with editable draw.io data, choose More map formats instead of Images.",
             "Save boards as .thinoda to preserve cards, shapes, connectors, frames and board settings. Other formats may change or omit board content; review the export warnings.",
             "Frame clipping is visual, not secure redaction. Content outside a frame can remain in saved files or exports, and some exports may not apply clipping.",
             "Public XMind export materializes supported topic styles. Editable custom-theme registries, native curve interchange and exact XMind visual parity are not verified.",
@@ -243,16 +245,12 @@ impl ThinodaApp {
             .default_width(620.0)
             .default_height(620.0)
             .min_size(egui::vec2(320.0, 240.0))
-            .scroll(false)
-            .show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                crate::brand::logo(ui, 36.0);
-                ui.vertical(|ui| {
-                    ui.weak(format!("Thinoda · {}", t(crate::brand::TAGLINE)));
-                });
-            });
+            .fit_content_height(false)
+            .show_with_footer(ctx, &[t("Close")], |ui| {
+            let search_changed = thinoda_ui::widgets::search_field(ui, &mut state.query, t("Search the guide")).changed();
             let previous = state.section;
             ui.horizontal_wrapped(|ui| {
+                crate::brand::logo(ui, 24.0);
                 egui::ComboBox::from_id_salt("guide_section")
                     .selected_text(
                         state
@@ -275,21 +273,11 @@ impl ThinodaApp {
             if !touch_allowed {
                 state.section = previous;
             }
-            let search_changed = ui
-                .add(egui::TextEdit::singleline(&mut state.query).hint_text(t("Search the guide")))
-                .accessible_name(t("Search the guide"))
-                .changed();
             let query = state.query.trim().to_lowercase();
-            let height = (ctx.content_rect().height() - 260.0).max(120.0);
-            let mut scroll = egui::ScrollArea::vertical()
-                .id_salt(("guide_body", state.section))
-                .auto_shrink([false, false])
-                .min_scrolled_height(height)
-                .max_height(height);
-            if previous != state.section || search_changed {
-                scroll = scroll.vertical_scroll_offset(0.0);
-            }
-            scroll.show(ui, |ui| {
+            let reset = previous != state.section || search_changed;
+            crate::ui::reveal_changed_focus(ui);
+            ui.separator();
+            let sections = |ui: &mut egui::Ui| {
                 let mut found = false;
                 for (index, page) in PAGES.iter().enumerate() {
                     if state.section.is_some_and(|section| section != index)
@@ -301,16 +289,18 @@ impl ThinodaApp {
                     {
                         continue;
                     }
-                    found = true;
                     ui.heading(t(page.title));
-                    ui.strong(t("Active shortcuts"));
+                    thinoda_ui::widgets::section_heading(ui, t("Active shortcuts"));
                     for (label, hint) in &active_shortcuts[index] {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(*label);
-                            ui.label(hint);
+                        thinoda_ui::widgets::property_row(ui, label, |ui| {
+                            ui.monospace(hint);
                         });
                     }
-                    ui.weak(t("Shortcut examples below use Thinoda Standard; the active profile is shown above."));
+                    if !found {
+                        thinoda_ui::widgets::caption(ui, t("Shortcut examples below use Thinoda Standard; the active profile is shown above."));
+                    }
+                    found = true;
+                    ui.add_space(6.0);
                     for paragraph in page.paragraphs {
                         ui.label(t(paragraph));
                         ui.add_space(6.0);
@@ -320,12 +310,27 @@ impl ThinodaApp {
                 if !found {
                     ui.label(t("No matching guide sections"));
                 }
-            });
-            if ui.button(t("Close")).clicked() && touch_allowed {
-                state.open = false;
+            };
+            let height = ui.clip_rect().height() - (ui.cursor().top() - ui.min_rect().top()) - 4.0;
+            if height >= 104.0 {
+                let mut scroll = egui::ScrollArea::vertical()
+                    .id_salt("guide_sections")
+                    .max_height(height);
+                if reset {
+                    scroll = scroll.vertical_scroll_offset(0.0);
+                }
+                scroll.show(ui, sections);
+            } else {
+                // Leave the complete page scrollable when even the filters barely fit.
+                if reset {
+                    ui.scroll_to_rect(egui::Rect::from_pos(ui.min_rect().min), Some(egui::Align::Min));
+                }
+                sections(ui);
             }
+            }, |ui, ()| {
+                thinoda_ui::widgets::secondary_button(ui, t("Close")).clicked()
         });
-        if response.close_requested && touch_allowed {
+        if (response.close_requested || response.inner == Some(true)) && touch_allowed {
             state.open = false;
         }
     }

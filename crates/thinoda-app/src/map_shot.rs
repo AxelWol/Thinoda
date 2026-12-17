@@ -1,6 +1,7 @@
 //! Native GPU readback of the visible canvas, followed by a local, non-destructive crop.
 
 use std::{io::Cursor, path::Path, sync::mpsc, time::Duration};
+use thinoda_ui::widgets;
 use web_time::Instant;
 
 use egui::{
@@ -408,9 +409,12 @@ impl ThinodaApp {
             .min_size(egui::vec2(260.0, 96.0))
             .resizable(false)
             .show(ctx, |ui| {
-                if ui.button(t("Cancel")).clicked() && touch_allowed {
-                    self.map_shot.cancel();
-                }
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    if widgets::secondary_button(ui, t("Cancel")).clicked() && touch_allowed {
+                        self.map_shot.cancel();
+                    }
+                });
             });
             if response.close_requested && touch_allowed {
                 self.map_shot.cancel();
@@ -461,13 +465,11 @@ impl ThinodaApp {
             .default_width(660.0)
             .default_height(700.0)
             .min_size(egui::vec2(360.0, 300.0))
-            .scroll(false)
-            .show(ctx, |ui| {
-            egui::ScrollArea::vertical().max_height((ctx.content_rect().height()*0.7).max(100.0)).show(ui, |ui| {
+            .show_with_footer(ctx, &[t("Save PNG…"), t("Copy image"), t("Cancel")], |ui| {
                 ui.label(t("Visible map only. Drag a region or edit pixel coordinates. Use Export for the complete sheet."));
                 editor.preview(ui);
                 editor.controls(ui);
-            });
+                crate::ui::reveal_changed_focus(ui);
             if !activation_allowed {
                 let original = editor.gesture.as_ref().map_or(before_controls, |gesture| {
                     (gesture.crop, gesture.square, gesture.frame, gesture.frame_color)
@@ -475,9 +477,10 @@ impl ThinodaApp {
                 (editor.crop, editor.square, editor.frame, editor.frame_color) = original;
                 editor.drag_start = None;
             }
-            ui.horizontal_wrapped(|ui| {
-                if ui.button(t("Cancel")).clicked() && activation_allowed { close = true; }
-                if ui.button(t("Copy image")).clicked() && activation_allowed {
+            &*editor
+            }, |ui, editor| {
+                let save = widgets::primary_button(ui, t("Save PNG…")).clicked() && activation_allowed;
+                if widgets::secondary_button(ui, t("Copy image")).clicked() && activation_allowed {
                     match editor.output() {
                         Ok(image) => {
                             ctx.copy_image(image);
@@ -486,7 +489,8 @@ impl ThinodaApp {
                         Err(e) => { self.toasts.error(e); }
                     }
                 }
-                if ui.button(t("Save PNG…")).clicked() && activation_allowed
+                close = widgets::secondary_button(ui, t("Cancel")).clicked() && activation_allowed;
+                if save
                     && let Some(path) = crate::files::save_target(Some(t("Save PNG…")),
                         &[("PNG", &["png"])], "map-shot.png", None, crate::files::Target::Download)
                 {
@@ -497,10 +501,9 @@ impl ThinodaApp {
                     };
                 }
             });
-            if !pointer_down {
-                editor.gesture = None;
-            }
-        });
+        if !pointer_down {
+            editor.gesture = None;
+        }
         if close || (response.close_requested && activation_allowed) {
             self.map_shot.cancel();
         }

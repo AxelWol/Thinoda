@@ -83,7 +83,7 @@ fn find_and_replace_remain_reachable_in_short_windows() {
                 h.state_mut().exec(&ctx, Cmd::FindReplace);
                 h.run_steps(5);
                 h.get_by_role_and_label(Role::Window, t("Find and Replace…"));
-                for label in ["Minimize", "Close Window"] {
+                for label in ["Minimize", "Close search"] {
                     assert_visible(&h, Role::Button, label);
                 }
                 h.get_by_role_and_label(Role::TextInput, t("Search"))
@@ -118,7 +118,7 @@ fn find_and_replace_remain_reachable_in_short_windows() {
                         .focus();
                     h.run_steps(6);
                     assert_visible(&h, Role::TextInput, "Search");
-                    for label in ["Previous result", "Next result", "Close search"] {
+                    for label in ["Previous result", "Next result"] {
                         h.key_press(egui::Key::Tab);
                         h.run_steps(6);
                         assert!(

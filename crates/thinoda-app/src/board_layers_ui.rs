@@ -93,7 +93,7 @@ impl ThinodaApp {
                     ui.horizontal(|ui| {
                         let title = ui
                             .add(
-                                egui::Label::new(egui::RichText::new(t("Layers")).strong())
+                                egui::Label::new(egui::RichText::new(t("Layers")).size(16.0).strong())
                                     .sense(egui::Sense::click_and_drag()),
                             )
                             .on_hover_cursor(egui::CursorIcon::Grab)
@@ -147,9 +147,12 @@ impl ThinodaApp {
                             t("Only the base layer exists. Add a layer to hide or lock board objects together."),
                         );
                     }
+                    ui.separator();
+                    let heading = ui.cursor().top() - ui.min_rect().top();
+                    let max_height = (bounds.height() - heading - 12.0).max(0.0);
                     egui::ScrollArea::vertical()
                         .id_salt("board_layers_scroll")
-                        .min_scrolled_height(min_height)
+                        .min_scrolled_height(min_height.min(max_height))
                         .max_height(max_height)
                         .show(ui, |ui| {
                             let count = layers.len();
@@ -163,8 +166,12 @@ impl ThinodaApp {
                                 });
                             }
                             ui.horizontal(|ui| {
-                                ui.add_space(2.0 * (thinoda_ui::tokens::Tokens::ICON_BUTTON + ui.spacing().item_spacing.x));
-                                ui.label(t("Base layer"));
+                                let icon_slot = thinoda_ui::Tokens::ICON_BUTTON + ui.spacing().item_spacing.x;
+                                if ui.available_width() >= 3.0 * icon_slot + 100.0 {
+                                    ui.add_space(2.0 * icon_slot);
+                                }
+                                ui.add(egui::Label::new(t("Base layer")).truncate())
+                                    .on_hover_text(t("Base layer"));
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
@@ -331,7 +338,12 @@ fn layer_row(
     touch: bool,
 ) -> Option<LayerAction> {
     let mut action = None;
-    ui.horizontal(|ui| {
+    let slot = thinoda_ui::Tokens::ICON_BUTTON + ui.spacing().item_spacing.x;
+    let stacked = ui.available_width() < 6.0 * slot + 56.0;
+    let buttons = if stacked { 2.0 } else { 6.0 };
+    let name_width =
+        (ui.available_width() - buttons * slot - ui.spacing().button_padding.x).max(1.0);
+    ui.horizontal_wrapped(|ui| {
         let visibility = if layer.visible {
             "Hide layer"
         } else {
@@ -359,20 +371,20 @@ fn layer_row(
         {
             action = Some(LayerAction::Locked(layer.id, !layer.locked));
         }
-        let buttons = 4.0 * (thinoda_ui::tokens::Tokens::ICON_BUTTON + ui.spacing().item_spacing.x);
-        let name_width = (ui.available_width() - buttons).max(40.0);
         let edit_id = ui.make_persistent_id("name");
         let draft_id = edit_id.with("draft");
         let mut draft = ui
             .data(|data| data.get_temp::<String>(draft_id))
             .unwrap_or_else(|| layer.name.clone());
-        let response = ui.add(
-            TextEdit::singleline(&mut draft)
-                .id(edit_id)
-                .desired_width(name_width)
-                .char_limit(thinoda_core::board_layers::MAX_BOARD_LAYER_NAME_CHARS)
-                .hint_text(t("Layer name")),
-        );
+        let response = ui
+            .add(
+                TextEdit::singleline(&mut draft)
+                    .id(edit_id)
+                    .desired_width(name_width)
+                    .char_limit(thinoda_core::board_layers::MAX_BOARD_LAYER_NAME_CHARS)
+                    .hint_text(t("Layer name")),
+            )
+            .on_hover_text(&layer.name);
         let focused = response.has_focus();
         if response.lost_focus() {
             let cancelled = ui.input(|input| input.key_pressed(egui::Key::Escape));
@@ -383,6 +395,9 @@ fn layer_row(
             ui.data_mut(|data| data.remove::<String>(draft_id));
         } else if focused {
             ui.data_mut(|data| data.insert_temp(draft_id, draft));
+        }
+        if stacked {
+            ui.end_row();
         }
         let movable = layer.visible && !layer.locked && has_selection;
         let move_here = ui
@@ -410,6 +425,9 @@ fn layer_row(
             .inner;
         if up.clicked() && touch {
             action = Some(LayerAction::Reorder(layer.id, index + 1));
+        }
+        if stacked && ui.available_width() < 2.0 * slot {
+            ui.end_row();
         }
         let down = ui
             .add_enabled_ui(index > 0, |ui| {

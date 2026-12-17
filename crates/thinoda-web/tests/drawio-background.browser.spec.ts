@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { colorBounds, command, frames, saveAs, zipEntry } from "./board-browser-helpers";
+import { colorBounds, command, dialogAction, frames, saveAs, zipEntry } from "./board-browser-helpers";
 
 test.use({
     viewport: { width: 1252, height: 1278 },
@@ -84,22 +84,13 @@ test("page-boundary approximation can be canceled or imported", async ({ page })
     const xml = diagram("1", "#35CBA0", 'adaptiveColors="simple"');
 
     await dropDiagram(page, xml);
-    await page.mouse.move(793, 832);
-    await expect.poll(() => page.locator("#thinoda_canvas").evaluate(
-        (canvas) => (canvas as HTMLCanvasElement).style.cursor,
-    ), { timeout: 30_000 }).toBe("pointer");
+    await dialogAction(page, "import", "hover");
     await page.keyboard.press("Escape");
     await frames(page);
     expect(activeSheet(await saveAs(page, "background-canceled.thinoda"))).toEqual(original);
 
     await dropDiagram(page, xml);
-    // The conversion dialog is painted by egui into the canvas.
-    await page.mouse.move(670, 832);
-    await expect.poll(() => page.locator("#thinoda_canvas").evaluate(
-        (canvas) => (canvas as HTMLCanvasElement).style.cursor,
-    ), { timeout: 30_000 }).toBe("pointer");
-    await page.mouse.click(670, 832);
-    await frames(page);
+    await dialogAction(page, "import");
     await expect.poll(async () => (
         await colorBounds(page, await page.screenshot(), [[53, 203, 160]], 5)
     )[0].count, { timeout: 30_000 }).toBeGreaterThan(20_000);

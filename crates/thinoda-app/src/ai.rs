@@ -975,6 +975,7 @@ impl ThinodaApp {
         };
         let mut open = true;
         let mut go = false;
+        let mut cancel = false;
         let touch_allowed = widgets::touch_activation_allowed(ctx);
         let escape =
             ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
@@ -984,6 +985,11 @@ impl ThinodaApp {
             .as_ref()
             .map(|(target, _)| target.command);
         let labels = crate::i18n::dialog_labels();
+        let send = t(if command.is_some() {
+            "Send"
+        } else {
+            "Generate"
+        });
         let _ =
             thinoda_ui::Dialog::new(
                 egui::Id::unique("thinoda_ai_prompt_dialog"),
@@ -992,9 +998,11 @@ impl ThinodaApp {
             .icon(thinoda_ui::icons::AI)
             .labels(&labels)
             .open(&mut open)
-            .default_width(420.0)
-            .show(ctx, |ui| {
-                let l = ui.label(if command == Some(AiCommand::Translate) {
+            .modal(true)
+            .default_width(510.0)
+            .default_height(332.0)
+            .show_with_footer(ctx, &[send, t("Cancel")], |ui| {
+                let l = ui.strong(if command == Some(AiCommand::Translate) {
                     t("Target language and translation instructions")
                 } else if command == Some(AiCommand::GenerateDiagram) {
                     t("Describe the diagram to create:")
@@ -1061,42 +1069,20 @@ impl ThinodaApp {
                 }
                 let enter = r.has_focus()
                     && ui.input(|i| i.key_pressed(egui::Key::Enter) && i.modifiers.command);
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if (ui
-                        .add_enabled(
-                            self.ai_available()
-                                && self.ai.pending.is_none()
-                                && self.ai.review.is_none()
-                                && !self.ai.chat.is_busy()
-                                && text.len() <= 8192
-                                && self.ai.prompted_target.as_ref().is_none_or(|(target, _)| {
-                                    self.validate_ai_target(target).is_ok()
-                                })
-                                && !text.trim().is_empty(),
-                            egui::Button::new(if command.is_some() {
-                                t("Send")
-                            } else {
-                                t("Generate")
-                            }),
-                        )
-                        .clicked()
-                        || (enter
-                            && self.ai_available()
-                            && self.ai.pending.is_none()
-                            && self.ai.review.is_none()
-                            && !self.ai.chat.is_busy()))
-                        && touch_allowed
-                    {
-                        go = true;
-                    }
-                    widgets::caption(
-                        ui,
-                        format!("{}: {}", t("Server"), config(&self.settings.ai).base_url),
-                    );
-                });
+                widgets::caption(ui, format!("{}: {}", t("Server"), config(&self.settings.ai).base_url));
+                let ready = self.ai_available()
+                    && self.ai.pending.is_none()
+                    && self.ai.review.is_none()
+                    && !self.ai.chat.is_busy()
+                    && text.len() <= 8192
+                    && self.ai.prompted_target.as_ref().is_none_or(|(target, _)| self.validate_ai_target(target).is_ok())
+                    && !text.trim().is_empty();
+                (enter, ready)
+            }, |ui, (enter, ready)| {
+                go = (ui.add_enabled(ready, widgets::primary(ui, send)).clicked() || enter) && ready && touch_allowed;
+                cancel = widgets::secondary_button(ui, t("Cancel")).clicked() && touch_allowed;
             });
-        if go {
+        if go && !escape && !cancel && open {
             if command.is_some() {
                 if let Err(error) = self.start_prompted_ai(&text) {
                     self.toasts.error(error);
@@ -1105,7 +1091,7 @@ impl ThinodaApp {
             } else {
                 self.start_generate_map(text);
             }
-        } else if (open || !touch_allowed) && !escape {
+        } else if (open || !touch_allowed) && !escape && !cancel {
             self.ai.prompt = Some(text);
         } else {
             self.ai.prompted_target = None;
@@ -1289,7 +1275,9 @@ impl ThinodaApp {
                                 .hint_text(thinoda_ai::API_KEY_ENV),
                         )
                         .labelled_by(key_label.id);
-                        if ui.button(t("Save API Key")).clicked() && activation_allowed {
+                        if widgets::primary_button(ui, t("Save API Key")).clicked()
+                            && activation_allowed
+                        {
                             save_api_key = true;
                         }
                         if ui.button(t("Clear")).clicked() && activation_allowed {
@@ -1346,7 +1334,7 @@ impl ThinodaApp {
                     Some(Ok(models)) => {
                         ui.label(
                             RichText::new(format!("✔ {} ({})", t("Connected"), models.len()))
-                                .color(ui.visuals().widgets.active.bg_fill),
+                                .color(thinoda_ui::Palette::of_ui(ui).success),
                         );
                         let mut pick = None;
                         ui.horizontal_wrapped(|ui| {

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use egui::{Color32, Context, Id, Rect, Stroke, StrokeKind, Ui, vec2};
+use egui::{Context, Id, Rect, Stroke, StrokeKind, Ui, vec2};
 use thinoda_core::{
     CanvasObjectId,
     data_table::{ColumnId, DataTable, DataTableId, RowId},
@@ -16,6 +16,7 @@ use thinoda_core::{
 };
 
 use crate::{app::ThinodaApp, i18n::t};
+use thinoda_ui::{Dialog, widgets};
 
 #[derive(Clone, PartialEq, Eq)]
 enum GalleryMode {
@@ -272,6 +273,9 @@ fn starter_non_diagram_preview_table(
 
 /// Renders the SmartArt Gallery dialog (when open) and the floating part-action strip.
 pub(crate) fn show(ctx: &Context, app: &mut ThinodaApp) {
+    if app.any_modal_open() {
+        return;
+    }
     show_gallery_dialog(ctx, app);
     show_part_toolbar(ctx, app);
 }
@@ -295,166 +299,170 @@ fn show_gallery_dialog(ctx: &Context, app: &mut ThinodaApp) {
         (viewport.width() - 48.0).clamp(360.0, 920.0),
         (viewport.height() - 64.0).clamp(320.0, 620.0),
     );
-    egui::Window::new(window_title)
-        .id(Id::unique("thinoda_smart_object_gallery_window"))
-        .open(&mut open)
-        .resizable(true)
-        .constrain_to(viewport)
-        .default_size(default_size)
-        .min_size(vec2(300.0, 260.0))
-        .show(ctx, |ui| {
-            let footer_h = ui.spacing().interact_size.y + ui.spacing().item_spacing.y + 6.0;
-            egui::Panel::bottom("smart_gallery_footer")
-                .exact_size(footer_h)
-                .resizable(false)
-                .frame(egui::Frame::NONE)
-                .show(ui, |ui| {
-                    ui.separator();
-                    ui.horizontal(|ui| {
-                        let primary_label = if switch_only {
-                            t("Apply layout")
-                        } else {
-                            t("Insert")
-                        };
-                        if ui
-                            .add_enabled(
-                                !state.selected_id.is_empty(),
-                                egui::Button::new(primary_label),
-                            )
-                            .clicked()
-                        {
-                            confirm = Some(state.selected_id.clone());
-                        }
-                        if ui.button(t("Cancel")).clicked() {
-                            cancel = true;
-                        }
-                    });
+    let allowed = widgets::touch_activation_allowed(ctx);
+    Dialog::new(
+        Id::unique("thinoda_smart_object_gallery_window"),
+        window_title,
+    )
+    .labels(&crate::i18n::dialog_labels())
+    .icon(thinoda_ui::icons::TEMPLATE)
+    .open(&mut open)
+    .default_width(default_size.x)
+    .default_height(default_size.y)
+    .min_size(vec2(300.0, 260.0))
+    .scroll(false)
+    .show(ctx, |ui| {
+        let primary_label = t(if switch_only {
+            "Apply layout"
+        } else {
+            "Insert"
+        });
+        let footer_h = widgets::action_row_height(ui, &[primary_label, t("Cancel")]) + 12.0;
+        egui::Panel::bottom("smart_gallery_footer")
+            .exact_size(footer_h)
+            .resizable(false)
+            .frame(egui::Frame::NONE)
+            .show(ui, |ui| {
+                ui.separator();
+                widgets::action_row(ui, |ui| {
+                    if ui
+                        .add_enabled(
+                            !state.selected_id.is_empty(),
+                            widgets::primary(ui, primary_label),
+                        )
+                        .clicked()
+                        && allowed
+                    {
+                        confirm = Some(state.selected_id.clone());
+                    }
+                    if widgets::secondary_button(ui, t("Cancel")).clicked() && allowed {
+                        cancel = true;
+                    }
                 });
-
-            let mut filters = vec![GalleryFilter::All];
-            if !switch_only {
-                filters.push(GalleryFilter::Charts);
-                filters.push(GalleryFilter::Timeline);
-            }
-            for &cat in DiagramCategory::ALL {
-                filters.push(GalleryFilter::Diagram(cat));
-            }
-            if !filters.contains(&state.filter) {
-                state.filter = GalleryFilter::All;
-            }
-
-            let needle = state.search.trim().to_lowercase();
-            let matching: Vec<&'static SmartViewDefinition> = builtin_smart_view_definitions()
-                .iter()
-                .filter(|def| !switch_only || def.mark == SmartMarkFamily::Diagram)
-                .filter(|def| state.filter.matches(def))
-                .filter(|def| {
-                    needle.is_empty()
-                        || def.title.to_lowercase().contains(&needle)
-                        || t(&def.title).to_lowercase().contains(&needle)
-                        || def.description.as_deref().is_some_and(|d| {
-                            d.to_lowercase().contains(&needle)
-                                || t(d).to_lowercase().contains(&needle)
-                        })
-                })
-                .collect();
-            if !matching.iter().any(|d| d.id == state.selected_id) {
-                state.selected_id = matching.first().map(|d| d.id.clone()).unwrap_or_default();
-            }
-
-            ui.horizontal(|ui| {
-                ui.label(t("Search"));
-                ui.add(
-                    egui::TextEdit::singleline(&mut state.search)
-                        .hint_text(t("Search layouts…"))
-                        .desired_width(220.0),
-                );
             });
-            ui.separator();
 
-            let narrow = ui.available_width() < 640.0;
-            let dark = ui.visuals().dark_mode;
-            if narrow {
-                egui::ScrollArea::vertical()
-                    .id_salt("smart_gallery_body_narrow")
-                    .auto_shrink(false)
-                    .show(ui, |ui| {
-                        egui::ComboBox::from_id_salt("smart_gallery_cat_narrow")
-                            .selected_text(t(state.filter.label()))
-                            .show_ui(ui, |ui| {
+        let mut filters = vec![GalleryFilter::All];
+        if !switch_only {
+            filters.push(GalleryFilter::Charts);
+            filters.push(GalleryFilter::Timeline);
+        }
+        for &cat in DiagramCategory::ALL {
+            filters.push(GalleryFilter::Diagram(cat));
+        }
+        if !filters.contains(&state.filter) {
+            state.filter = GalleryFilter::All;
+        }
+
+        widgets::search_field(ui, &mut state.search, t("Search layouts…"));
+        let needle = state.search.trim().to_lowercase();
+        let matching: Vec<&'static SmartViewDefinition> = builtin_smart_view_definitions()
+            .iter()
+            .filter(|def| !switch_only || def.mark == SmartMarkFamily::Diagram)
+            .filter(|def| state.filter.matches(def))
+            .filter(|def| {
+                needle.is_empty()
+                    || def.title.to_lowercase().contains(&needle)
+                    || t(&def.title).to_lowercase().contains(&needle)
+                    || def.description.as_deref().is_some_and(|d| {
+                        d.to_lowercase().contains(&needle) || t(d).to_lowercase().contains(&needle)
+                    })
+            })
+            .collect();
+        if !matching.iter().any(|d| d.id == state.selected_id) {
+            state.selected_id = matching.first().map(|d| d.id.clone()).unwrap_or_default();
+        }
+
+        ui.separator();
+
+        let narrow = ui.available_width() < 640.0;
+        let dark = ui.visuals().dark_mode;
+        if narrow {
+            egui::ScrollArea::vertical()
+                .id_salt("smart_gallery_body_narrow")
+                .auto_shrink(false)
+                .show(ui, |ui| {
+                    egui::ComboBox::from_id_salt("smart_gallery_cat_narrow")
+                        .selected_text(t(state.filter.label()))
+                        .show_ui(ui, |ui| {
+                            for f in &filters {
+                                ui.selectable_value(&mut state.filter, *f, t(f.label()));
+                            }
+                        });
+                    ui.add_space(4.0);
+                    render_thumbnail_grid(
+                        ui,
+                        &matching,
+                        &mut state.selected_id,
+                        &mut confirm,
+                        dark,
+                    );
+                    ui.separator();
+                    render_selected_preview(ui, &matching, &state.selected_id, dark);
+                });
+        } else {
+            let total_w = ui.available_width();
+            let cat_w = 148.0_f32.min(total_w * 0.22);
+            let preview_w = 240.0_f32.min(total_w * 0.30);
+            let grid_w = (total_w - cat_w - preview_w - 20.0).max(200.0);
+            let body_h = ui.available_height().max(0.0);
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(
+                    vec2(cat_w, body_h),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("smart_gallery_cats")
+                            .show(ui, |ui| {
                                 for f in &filters {
-                                    ui.selectable_value(&mut state.filter, *f, t(f.label()));
+                                    let selected = state.filter == *f;
+                                    if ui
+                                        .add_sized(
+                                            vec2(cat_w - 10.0, 24.0),
+                                            egui::Button::selectable(selected, t(f.label())),
+                                        )
+                                        .clicked()
+                                        && allowed
+                                    {
+                                        state.filter = *f;
+                                    }
                                 }
                             });
-                        ui.add_space(4.0);
-                        render_thumbnail_grid(
-                            ui,
-                            &matching,
-                            &mut state.selected_id,
-                            &mut confirm,
-                            dark,
-                        );
-                        ui.separator();
-                        render_selected_preview(ui, &matching, &state.selected_id, dark);
-                    });
-            } else {
-                let total_w = ui.available_width();
-                let cat_w = 148.0_f32.min(total_w * 0.22);
-                let preview_w = 240.0_f32.min(total_w * 0.30);
-                let grid_w = (total_w - cat_w - preview_w - 20.0).max(200.0);
-                let body_h = ui.available_height().max(180.0);
-                ui.horizontal_top(|ui| {
-                    ui.allocate_ui_with_layout(
-                        vec2(cat_w, body_h),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            egui::ScrollArea::vertical()
-                                .id_salt("smart_gallery_cats")
-                                .show(ui, |ui| {
-                                    for f in &filters {
-                                        let selected = state.filter == *f;
-                                        if ui
-                                            .add_sized(
-                                                vec2(cat_w - 10.0, 24.0),
-                                                egui::Button::selectable(selected, t(f.label())),
-                                            )
-                                            .clicked()
-                                        {
-                                            state.filter = *f;
-                                        }
-                                    }
-                                });
-                        },
-                    );
-                    ui.separator();
-                    ui.allocate_ui_with_layout(
-                        vec2(grid_w, body_h),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            egui::ScrollArea::vertical()
-                                .id_salt("smart_gallery_grid")
-                                .show(ui, |ui| {
-                                    render_thumbnail_grid(
-                                        ui,
-                                        &matching,
-                                        &mut state.selected_id,
-                                        &mut confirm,
-                                        dark,
-                                    );
-                                });
-                        },
-                    );
-                    ui.separator();
-                    ui.allocate_ui_with_layout(
-                        vec2(preview_w, body_h),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            render_selected_preview(ui, &matching, &state.selected_id, dark);
-                        },
-                    );
-                });
-            }
-        });
+                    },
+                );
+                ui.separator();
+                ui.allocate_ui_with_layout(
+                    vec2(grid_w, body_h),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("smart_gallery_grid")
+                            .show(ui, |ui| {
+                                render_thumbnail_grid(
+                                    ui,
+                                    &matching,
+                                    &mut state.selected_id,
+                                    &mut confirm,
+                                    dark,
+                                );
+                            });
+                    },
+                );
+                ui.separator();
+                ui.allocate_ui_with_layout(
+                    vec2(preview_w, body_h),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("smart_gallery_preview")
+                            .min_scrolled_height(0.0)
+                            .show(ui, |ui| {
+                                render_selected_preview(ui, &matching, &state.selected_id, dark)
+                            });
+                    },
+                );
+            });
+        }
+    });
 
     if let Some(chosen_id) = confirm {
         let mode = state.mode;
@@ -513,12 +521,13 @@ fn render_thumbnail_grid(
         ui.label(t("No matching layouts"));
         return;
     }
-    let tile_w = 112.0_f32;
-    let tile_h = 84.0_f32;
+    let tile_h = 102.0_f32;
     let spacing = 8.0_f32;
-    let cols = ((ui.available_width() + spacing) / (tile_w + spacing))
+    let cols = ((ui.available_width() + spacing) / (124.0 + spacing))
         .floor()
         .max(1.0) as usize;
+    let tile_w = ((ui.available_width() + spacing) / cols as f32 - spacing).clamp(1.0, 176.0);
+    let allowed = widgets::touch_activation_allowed(ui.ctx());
     for row in defs.chunks(cols) {
         ui.horizontal(|ui| {
             for def in row {
@@ -536,7 +545,9 @@ fn render_thumbnail_grid(
                     } else {
                         ui.visuals().widgets.inactive.bg_fill
                     };
-                    let stroke = if is_selected {
+                    let stroke = if response.has_focus() {
+                        Stroke::new(2.0, ui.visuals().text_color())
+                    } else if is_selected {
                         Stroke::new(2.0, ui.visuals().selection.stroke.color)
                     } else {
                         Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color)
@@ -544,7 +555,7 @@ fn render_thumbnail_grid(
                     ui.painter().rect(rect, 5.0, bg, stroke, StrokeKind::Inside);
                     let thumb_rect = Rect::from_min_size(
                         rect.min + vec2(4.0, 4.0),
-                        vec2(tile_w - 8.0, tile_h - 24.0),
+                        vec2((tile_w - 8.0).max(1.0), tile_h - 39.0),
                     );
                     let scene = cached_thumbnail_scene(ui.ctx(), def, dark);
                     thinoda_canvas::paint_smart_preview(ui, thumb_rect, &scene, dark);
@@ -552,21 +563,34 @@ fn render_thumbnail_grid(
                         egui::pos2(rect.left() + 4.0, thumb_rect.bottom() + 2.0),
                         egui::pos2(rect.right() - 4.0, rect.bottom() - 2.0),
                     );
-                    ui.painter().with_clip_rect(label_rect).text(
-                        label_rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        t(&def.title),
-                        egui::FontId::proportional(10.0),
+                    let mut job = egui::text::LayoutJob::simple(
+                        t(&def.title).to_owned(),
+                        egui::FontId::proportional(12.0),
                         ui.visuals().text_color(),
+                        label_rect.width().max(1.0),
                     );
+                    job.wrap.max_rows = 2;
+                    job.halign = egui::Align::Center;
+                    let text = ui.painter().layout_job(job);
+                    ui.painter()
+                        .with_clip_rect(label_rect.intersect(ui.clip_rect()))
+                        .galley(
+                            label_rect.center() - vec2(0.0, text.size().y / 2.0),
+                            text,
+                            ui.visuals().text_color(),
+                        );
                 }
-                if response.clicked() {
+                if response.gained_focus() {
+                    response.scroll_to_me(None);
+                }
+                if response.clicked() && allowed {
                     *selected_id = def.id.clone();
                 }
-                if response.double_clicked() {
+                if response.double_clicked() && allowed {
                     *selected_id = def.id.clone();
                     *confirm = Some(def.id.clone());
                 }
+                response.on_hover_text(t(&def.title));
             }
         });
         ui.add_space(4.0);
@@ -638,64 +662,48 @@ fn show_part_toolbar(ctx: &Context, app: &mut ThinodaApp) {
         .fixed_pos(pos)
         .constrain_to(viewport)
         .show(ctx, |ui| {
-            let fill = if ui.visuals().dark_mode {
-                Color32::from_rgb(34, 38, 46)
-            } else {
-                Color32::from_rgb(252, 253, 255)
-            };
-            egui::Frame::NONE
-                .fill(fill)
-                .stroke(Stroke::new(
-                    1.0,
-                    ui.visuals().widgets.noninteractive.bg_stroke.color,
-                ))
-                .corner_radius(6.0)
-                .inner_margin(egui::Margin::symmetric(6, 4))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        if ui.small_button(t("Edit")).clicked() {
-                            action = Some(PartAction::EditText);
-                        }
-                        if ui.small_button(t("+ After")).clicked() {
-                            action = Some(PartAction::Add(AddNodePosition::After));
-                        }
-                        if ui.small_button(t("+ Child")).clicked() {
-                            action = Some(PartAction::Add(AddNodePosition::Child));
-                        }
-                        if is_hierarchy && ui.small_button(t("+ Assistant")).clicked() {
+            ui.set_max_width((viewport.width() - 24.0).clamp(1.0, 520.0));
+            widgets::card(ui).show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(t("Edit")).clicked() {
+                        action = Some(PartAction::EditText);
+                    }
+                    if ui.button(t("+ After")).clicked() {
+                        action = Some(PartAction::Add(AddNodePosition::After));
+                    }
+                    if ui.button(t("+ Child")).clicked() {
+                        action = Some(PartAction::Add(AddNodePosition::Child));
+                    }
+                    crate::ui::menu_button(ui, t("More actions"), |ui| {
+                        if is_hierarchy && ui.button(t("+ Assistant")).clicked() {
                             action = Some(PartAction::Add(AddNodePosition::Assistant));
                         }
-                        if ui.small_button(t("Promote")).clicked() {
-                            action = Some(PartAction::Promote);
+                        for (label, next) in [
+                            ("Promote", PartAction::Promote),
+                            ("Demote", PartAction::Demote),
+                            ("Move earlier", PartAction::Move(true)),
+                            ("Move later", PartAction::Move(false)),
+                            ("Layout…", PartAction::SwitchLayout),
+                        ] {
+                            if ui.button(t(label)).clicked() {
+                                action = Some(next);
+                            }
                         }
-                        if ui.small_button(t("Demote")).clicked() {
-                            action = Some(PartAction::Demote);
-                        }
-                        if ui
-                            .small_button("◀")
-                            .on_hover_text(t("Move earlier"))
-                            .clicked()
-                        {
-                            action = Some(PartAction::Move(true));
-                        }
-                        if ui
-                            .small_button("▶")
-                            .on_hover_text(t("Move later"))
-                            .clicked()
-                        {
-                            action = Some(PartAction::Move(false));
-                        }
-                        if ui.small_button(t("Delete")).clicked() {
+                        ui.separator();
+                        if ui.button(t("Delete")).clicked() {
                             action = Some(PartAction::Delete);
                         }
-                        if ui.small_button(t("Layout…")).clicked() {
-                            action = Some(PartAction::SwitchLayout);
+                        if action.is_some() {
+                            ui.close();
                         }
                     });
                 });
+            });
         });
 
-    let Some(act) = action else { return };
+    let Some(act) = action.filter(|_| widgets::touch_activation_allowed(ctx)) else {
+        return;
+    };
     let mut err: Option<String> = None;
     match act {
         PartAction::SwitchLayout => {

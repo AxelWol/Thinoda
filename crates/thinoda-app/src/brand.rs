@@ -2,8 +2,7 @@
 
 use crate::i18n::t;
 
-pub(crate) const INK: egui::Color32 = egui::Color32::from_rgb(18, 45, 63);
-pub(crate) const MINT: egui::Color32 = egui::Color32::from_rgb(108, 235, 198);
+pub(crate) use thinoda_ui::tokens::{INK, MINT};
 pub(crate) const SKY: egui::Color32 = egui::Color32::from_rgb(131, 196, 255);
 pub(crate) const GOLD: egui::Color32 = egui::Color32::from_rgb(255, 207, 116);
 

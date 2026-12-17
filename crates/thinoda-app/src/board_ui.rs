@@ -1432,8 +1432,9 @@ impl ThinodaApp {
                             collapsed,
                             false,
                             row_height,
-                            |ui| {
-                                if ui.button(t("SmartArt gallery…")).clicked() {
+                            |ui| crate::ui::scroll_menu(ui, |ui| {
+                                let allowed = widgets::touch_activation_allowed(ui.ctx());
+                                if ui.button(t("SmartArt gallery…")).clicked() && allowed {
                                     open_smart_gallery = true;
                                     ui.close_kind(egui::UiKind::Menu);
                                 }
@@ -1446,12 +1447,12 @@ impl ThinodaApp {
                                                 != thinoda_core::smart_view::SmartMarkFamily::Diagram
                                         })
                                 {
-                                    if ui.button(t(&definition.title)).clicked() {
+                                    if ui.button(t(&definition.title)).clicked() && allowed {
                                         insert_smart_view = Some(definition.id.clone());
                                         ui.close_kind(egui::UiKind::Menu);
                                     }
                                 }
-                            },
+                            }),
                         );
                         if open_smart_gallery {
                             crate::board_smart_gallery::open_insert(ui.ctx());
@@ -1698,9 +1699,13 @@ impl ThinodaApp {
                                             }
                                         });
                                         if matches!(context, BoardObjectContext::Shape(_)) {
-                                            ui.menu_button(t("More style options"), |ui| {
-                                                self.board_shape_style_properties(ui);
-                                            });
+                                            crate::ui::menu_button(
+                                                ui,
+                                                t("More style options"),
+                                                |ui| {
+                                                    self.board_shape_style_properties(ui);
+                                                },
+                                            );
                                         }
                                     }
                                 }

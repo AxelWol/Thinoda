@@ -38,7 +38,7 @@ fn pitch_captures_current_view_in_sheet_coordinates_and_saves_adjusted_frame() {
     let ctx = h.ctx.clone();
     h.state_mut().exec(&ctx, Cmd::EditPresentation);
     h.run_steps(3);
-    h.get_by_role_and_label(egui::accesskit::Role::Button, t("Capture"))
+    h.get_by_role_and_label(egui::accesskit::Role::Button, t("Capture current view"))
         .click();
     h.run_steps(3);
     assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);

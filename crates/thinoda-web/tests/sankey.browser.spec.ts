@@ -3,7 +3,7 @@
  * egui exposes one browser canvas, not individual gallery DOM controls.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { colorBounds, frames, saveAs, zipEntry } from "./board-browser-helpers";
+import { colorBounds, createFromGallery, frames, saveAs, zipEntry } from "./board-browser-helpers";
 
 test.use({
     viewport: { width: 1280, height: 800 },
@@ -23,17 +23,8 @@ const examples = [
 ];
 
 async function createSankey(page: Page, index: number) {
-    const canvas = page.locator("#thinoda_canvas");
     await frames(page);
-    for (const position of [
-        { x: 220, y: 128 }, // category filter
-        { x: 220, y: 246 }, // Sankey diagrams (Software is disabled by default)
-        { x: 115 + index * 175, y: 252 }, // six original starters
-        { x: 67, y: 722 }, // Create
-    ]) {
-        await canvas.click({ position });
-        await frames(page);
-    }
+    await createFromGallery(page, examples[index].title);
 }
 
 test("blank Sankey shows its weight scale legend even without flow links", async ({ page }) => {
@@ -104,7 +95,7 @@ test("user can edit a weight with Enter, remove the flow and add an unset flow",
     await createSankey(page, 1);
     for (const position of [
         { x: 300, y: 340 }, // Available budget
-        { x: 1096, y: 69 }, // Data
+        { x: 1096, y: 120 }, // Data
     ]) {
         await canvas.click({ position });
         await frames(page);
@@ -113,7 +104,16 @@ test("user can edit a weight with Enter, remove the flow and add an unset flow",
         zipEntry(await saveAs(page, name), "content.json").toString("utf8"),
     ).sheets[0];
     const before = await savedSheet("before.thinoda");
-    await canvas.dblclick({ position: { x: 1030, y: 692 } });
+    // Bring the whole first child row into view, including its remove action.
+    await page.mouse.move(1180, 700);
+    await page.mouse.wheel(0, 240);
+    await page.evaluate(() => new Promise<void>(resolve => {
+        let left = 30;
+        const frame = () => --left ? requestAnimationFrame(frame) : resolve();
+        requestAnimationFrame(frame);
+    }));
+    await canvas.dblclick({ position: { x: 1030, y: 524 } }); // Essentials weight
+    await expect(page.locator("input[type='text']")).toBeFocused();
     await page.keyboard.press("Control+a");
     await page.keyboard.insertText("40");
     await page.keyboard.press("Enter");
@@ -124,14 +124,7 @@ test("user can edit a weight with Enter, remove the flow and add an unset flow",
     expect(edited.topics).toEqual(before.topics);
     expect(edited.floating).toEqual(before.floating);
 
-    await page.mouse.move(1180, 700);
-    await page.mouse.wheel(0, 240);
-    await page.evaluate(() => new Promise<void>(resolve => {
-        let left = 30;
-        const frame = () => --left ? requestAnimationFrame(frame) : resolve();
-        requestAnimationFrame(frame);
-    }));
-    await canvas.click({ position: { x: 1135, y: 538 } }); // Remove link
+    await canvas.click({ position: { x: 1135, y: 610 } }); // Remove child link
     await frames(page);
     const removed = await savedSheet("removed.thinoda");
     expect(removed.canvas.objects.map(object => object.kind.connector.sankey.weight))
@@ -140,11 +133,11 @@ test("user can edit a weight with Enter, remove the flow and add an unset flow",
 
     await canvas.click({ position: { x: 730, y: 300 } }); // Essentials
     await frames(page);
-    await canvas.click({ position: { x: 1060, y: 281 } }); // Parents: Choose topic
+    await canvas.click({ position: { x: 1060, y: 354 } }); // Parents: Choose topic
     await frames(page);
-    await canvas.click({ position: { x: 1060, y: 314 } }); // Available budget
+    await canvas.click({ position: { x: 1060, y: 387 } }); // Available budget
     await frames(page);
-    await canvas.click({ position: { x: 1040, y: 313 } }); // Add link
+    await canvas.click({ position: { x: 1040, y: 386 } }); // Add parent
     await frames(page);
     const added = await savedSheet("added.thinoda");
     expect(added.canvas.objects.map(object => object.kind.connector.sankey.weight))

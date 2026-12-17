@@ -117,7 +117,7 @@ impl PitchEditor {
     }
 
     fn filmstrip(&mut self, ui: &mut egui::Ui, touch: bool, horizontal: bool) {
-        ui.strong(t("Slides"));
+        thinoda_ui::widgets::section_heading(ui, t("Slides"));
         let render = |ui: &mut egui::Ui, this: &mut Self| {
             for (index, slide) in this.sheet.presentation.slides.iter().enumerate() {
                 let selected = this.selected == index;
@@ -210,7 +210,7 @@ impl PitchEditor {
             {
                 self.error = Some(error);
             }
-            if ui.button(t("Remove Slide")).clicked() && touch {
+            if thinoda_ui::widgets::danger_button(ui, t("Remove Slide")).clicked() && touch {
                 self.sheet.presentation.slides.remove(self.selected);
                 self.selected = self
                     .selected
@@ -220,12 +220,14 @@ impl PitchEditor {
         let Some(slide) = self.sheet.presentation.slides.get_mut(self.selected) else {
             return;
         };
-        let label = ui.label(t("Slide title"));
+        let label = ui.strong(t("Slide title"));
         ui.add(egui::TextEdit::singleline(&mut slide.title).desired_width(f32::INFINITY))
             .labelled_by(label.id);
-        ui.label(t("Click a topic to hide its subtree."));
+        thinoda_ui::widgets::caption(ui, t("Click a topic to hide its subtree."));
         let width = ui.available_width();
-        let size = egui::vec2(width, (width * 0.56).clamp(100.0, 330.0));
+        // Leave the source, scope and framing controls visible beside the filmstrip.
+        let height = (ui.clip_rect().height() * 0.34).clamp(100.0, 260.0);
+        let size = egui::vec2(width, (width * 0.56).clamp(100.0, height));
         if let Some(topic) = self
             .preview
             .show(ui, &self.sheet, &self.layout, self.selected, size)

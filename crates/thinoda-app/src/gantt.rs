@@ -1,14 +1,18 @@
 //! A synchronized projection of sheet tasks, never a second document owner.
 
-use egui::{Context, RichText};
+use egui::{Align, Context, Layout, RichText, Ui, vec2};
 use std::{path::PathBuf, sync::mpsc};
-use thinoda_core::{ComputedTask, LocalDate, Task, TopicId, WorkCalendar};
-use thinoda_ui::{Palette, widgets};
+use thinoda_core::{ComputedTask, LocalDate, Sheet, Task, TopicId, WorkCalendar};
+use thinoda_ui::{Palette, icons, widgets};
 
 use crate::{
     app::{Cmd, ThinodaApp},
+    doc::OpenDoc,
     i18n::t,
+    ui::{WorkspaceRow, workspace_label, workspace_topic_title},
 };
+
+mod timeline;
 
 #[cfg(test)]
 #[path = "gantt_tests.rs"]
@@ -20,7 +24,374 @@ pub(crate) struct GanttState {
     root: Option<TopicId>,
     switch_error: Option<String>,
     day_width: f32,
+    choosing_topic: bool,
+    query: String,
     output: Option<mpsc::Receiver<Result<PathBuf, String>>>,
+}
+
+enum ChartAction {
+    Plan(TopicId),
+    Change(TopicId, Task),
+    Calendar,
+    Undo,
+    Redo,
+    Print,
+    Export(&'static str),
+}
+
+impl GanttState {
+    fn workspace(
+        &mut self,
+        ui: &mut Ui,
+        doc: &OpenDoc,
+        sheet_index: usize,
+        embedded: bool,
+    ) -> Result<Option<ChartAction>, String> {
+        let sheet = doc
+            .doc
+            .workbook()
+            .sheets
+            .get(sheet_index)
+            .filter(|sheet| Some(sheet.root) == self.root)
+            .ok_or_else(|| t("The document changed. Try again.").to_owned())?;
+        let selected = (doc.doc.active_index() == sheet_index)
+            .then(|| doc.view.primary())
+            .flatten();
+        let owner = egui::Id::unique((
+            "gantt_sheet",
+            doc.doc.instance_id(),
+            sheet_index,
+            sheet.root,
+        ));
+        let palette = Palette::of_ui(ui);
+        ui.painter().rect_filled(ui.max_rect(), 0, palette.surface);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let count = sheet.scheduling.tasks.len();
+        let schedule = (1..=1000)
+            .contains(&count)
+            .then(|| sheet.compute_schedule());
+        let range = schedule
+            .as_ref()
+            .and_then(|result| result.as_ref().ok())
+            .and_then(|tasks| timeline_range(tasks.values().copied()));
+        if !embedded {
+            let title = t("Gantt Chart");
+            let detail = range.and_then(|(start, end)| {
+                let caption = format!("{}   ·   {start} – {end}", sheet.title);
+                let measure = |text: &str, size| {
+                    ui.painter()
+                        .layout_no_wrap(text.into(), egui::FontId::proportional(size), palette.text)
+                        .size()
+                        .x
+                };
+                (measure(title, 17.0) + measure(&caption, 14.0) + 76.0 <= ui.available_width())
+                    .then_some(caption)
+            });
+            crate::ui::workspace_heading(
+                ui,
+                icons::GANTT,
+                title,
+                detail.as_deref().unwrap_or(&sheet.title),
+                None,
+            );
+        }
+        let action = self.toolbar(ui, doc, sheet, range);
+        if action.is_some() {
+            return Ok(action);
+        }
+        ui.spacing_mut().item_spacing.y = 6.0;
+        if count == 0 || self.choosing_topic {
+            return Ok(self
+                .choose_topic(ui, owner, sheet, selected)
+                .map(ChartAction::Plan));
+        }
+        let Some(schedule) = schedule else {
+            ui.colored_label(
+                palette.danger,
+                t("Too many tasks for the interactive chart. Use Gantt export."),
+            );
+            return Ok(None);
+        };
+        let schedule = match schedule {
+            Ok(schedule) => schedule,
+            Err(error) => {
+                ui.colored_label(palette.danger, error.to_string());
+                return Ok(None);
+            }
+        };
+        let chart = timeline::Timeline::new(self.day_width, range, ui.available_width());
+        chart.show(ui, owner, doc.doc.state_id(), selected, sheet, &schedule)
+    }
+
+    fn toolbar(
+        &mut self,
+        ui: &mut Ui,
+        doc: &OpenDoc,
+        sheet: &Sheet,
+        range: Option<(LocalDate, LocalDate)>,
+    ) -> Option<ChartAction> {
+        let width = ui.available_width();
+        let compact = width < 900.0;
+        let has_tasks = !sheet.scheduling.tasks.is_empty();
+        let touch = widgets::touch_activation_allowed(ui.ctx());
+        let mut action = None;
+        let response = ui.allocate_ui_with_layout(
+            vec2(width, if compact { 40.0 } else { 50.0 }),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = if compact { 3.0 } else { 8.0 };
+                ui.add_space(if compact { 2.0 } else { 10.0 });
+                if has_tasks {
+                    let (label, icon) = if self.choosing_topic {
+                        (t("Back"), icons::ARROW_LEFT)
+                    } else {
+                        (t("Add task"), icons::ADD)
+                    };
+                    let available = self.choosing_topic
+                        || sheet
+                            .content_topics()
+                            .any(|topic| !sheet.scheduling.tasks.contains_key(&topic.id));
+                    let button = ui
+                        .add_enabled_ui(available, |ui| {
+                            if width >= 480.0 {
+                                widgets::primary_button(ui, label)
+                            } else {
+                                widgets::icon_button(ui, icon, label, true)
+                            }
+                        })
+                        .inner;
+                    if button.clicked() && touch {
+                        self.choosing_topic = !self.choosing_topic;
+                        self.query.clear();
+                    }
+                }
+                let show_tool = |ui: &mut Ui, icon, label| {
+                    if compact {
+                        widgets::icon_button(ui, icon, label, false)
+                    } else {
+                        let button = if thinoda_ui::fonts::ensure_icon_symbol(ui.ctx(), icon) {
+                            egui::Button::new((RichText::new(icon).size(17.0), label))
+                        } else {
+                            egui::Button::new(label)
+                        };
+                        ui.add(button.frame_when_inactive(false).min_size(vec2(0.0, 32.0)))
+                            .accessible_name(label)
+                    }
+                };
+                if show_tool(ui, icons::CALENDAR, t("Work Calendar")).clicked() && touch {
+                    action = Some(ChartAction::Calendar);
+                }
+                let edits = doc.has_inspector_changes()
+                    || doc.fim_edit.is_some()
+                    || doc.view.has_title_changes()
+                    || doc.view.has_board_label_changes();
+                for (icon, label, enabled, next) in [
+                    (
+                        icons::UNDO,
+                        "Undo",
+                        doc.doc.can_undo() || edits,
+                        ChartAction::Undo,
+                    ),
+                    (
+                        icons::REDO,
+                        "Redo",
+                        doc.doc.can_redo() && !edits,
+                        ChartAction::Redo,
+                    ),
+                ] {
+                    if ui
+                        .add_enabled_ui(enabled, |ui| {
+                            widgets::icon_button(ui, icon, t(label), false)
+                        })
+                        .inner
+                        .clicked()
+                        && touch
+                    {
+                        action = Some(next);
+                    }
+                }
+                if let Some((start, finish)) = range
+                    && !self.choosing_topic
+                {
+                    if !compact {
+                        widgets::vdivider(ui);
+                        ui.label(
+                            RichText::new(t("Timeline zoom")).color(Palette::of_ui(ui).text_muted),
+                        );
+                    }
+                    let days = start.days_until(finish) + 1;
+                    if width < 270.0 {
+                        let glyph =
+                            if thinoda_ui::fonts::ensure_icon_symbol(ui.ctx(), icons::ZOOM_IN) {
+                                icons::ZOOM_IN
+                            } else {
+                                "+"
+                            };
+                        crate::ui::guarded_menu_button(ui, glyph, |ui| {
+                            ui.label(t("Timeline zoom"));
+                            ui.horizontal(|ui| self.zoom_controls(ui, width, days, 108.0));
+                        })
+                        .response
+                        .accessible_name(t("Timeline zoom"))
+                        .on_hover_text(t("Timeline zoom"));
+                    } else {
+                        self.zoom_controls(ui, width, days, (width - 248.0).clamp(36.0, 108.0));
+                    }
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(if compact { 2.0 } else { 10.0 });
+                    ui.add_enabled_ui(has_tasks && self.output.is_none(), |ui| {
+                        let export = if width < 560.0
+                            && thinoda_ui::fonts::ensure_icon_symbol(ui.ctx(), icons::EXPORT)
+                        {
+                            RichText::new(icons::EXPORT).size(18.0)
+                        } else if thinoda_ui::fonts::ensure_icon_symbol(
+                            ui.ctx(),
+                            icons::CHEVRON_DOWN,
+                        ) {
+                            RichText::new(format!("{}  {}", t("Export"), icons::CHEVRON_DOWN))
+                        } else {
+                            RichText::new(t("Export"))
+                        };
+                        crate::ui::guarded_menu_button(ui, export, |ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            for extension in ["svg", "png", "pdf", "csv"] {
+                                if ui.button(extension.to_uppercase()).clicked() && touch {
+                                    action = Some(ChartAction::Export(extension));
+                                    ui.close();
+                                }
+                            }
+                        })
+                        .response
+                        .accessible_name(t("Export"))
+                        .on_hover_text(t("Export"));
+                    });
+                    if ui
+                        .add_enabled_ui(has_tasks, |ui| show_tool(ui, icons::PRINT, t("Print")))
+                        .inner
+                        .clicked()
+                        && touch
+                    {
+                        action = Some(ChartAction::Print);
+                    }
+                });
+            },
+        );
+        let rect = response.response.rect;
+        ui.painter().hline(
+            rect.x_range(),
+            rect.bottom(),
+            (1.0, Palette::of_ui(ui).border),
+        );
+        action
+    }
+
+    fn zoom_controls(&mut self, ui: &mut Ui, width: f32, days: i32, slider_width: f32) {
+        let touch = widgets::touch_activation_allowed(ui.ctx());
+        let mut zoom = self.day_width;
+        ui.spacing_mut().slider_width = slider_width;
+        ui.add(
+            egui::Slider::new(&mut zoom, timeline::ZOOM)
+                .show_value(false)
+                .step_by(1.0),
+        )
+        .accessible_name(t("Timeline zoom"))
+        .on_hover_text(t("Timeline zoom"));
+        if touch && ui.is_enabled() {
+            self.day_width = zoom;
+        }
+        let fit = timeline::fit_width(width, days);
+        let fit_button = ui
+            .add_enabled_ui(fit.is_some(), |ui| {
+                widgets::icon_button(ui, icons::FIT, t("Fit timeline"), false)
+            })
+            .inner;
+        if fit_button.clicked()
+            && touch
+            && let Some(fit) = fit
+        {
+            self.day_width = fit;
+        }
+    }
+
+    fn choose_topic(
+        &mut self,
+        ui: &mut Ui,
+        owner: egui::Id,
+        sheet: &Sheet,
+        selected: Option<TopicId>,
+    ) -> Option<TopicId> {
+        let mut chosen = None;
+        let touch = widgets::touch_activation_allowed(ui.ctx());
+        let mut topics = sheet.content_ids_ordered();
+        topics.retain(|id| !sheet.scheduling.tasks.contains_key(id));
+        let margin = (ui.available_width() * 0.04).clamp(8.0, 30.0) as i8;
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(margin, 12))
+            .show(ui, |ui| {
+                ui.set_max_width(ui.available_width().min(760.0));
+                egui::ScrollArea::vertical()
+                    .id_salt(owner.with("picker"))
+                    .min_scrolled_height(0.0)
+                    .show(ui, |ui| {
+                        ui.add_space(4.0);
+                        if topics.is_empty() && sheet.scheduling.tasks.is_empty() {
+                            ui.heading(t("No topics on this sheet"));
+                            ui.label(t("Add a topic on the map before planning a task."));
+                            return;
+                        }
+                        ui.heading(if sheet.scheduling.tasks.is_empty() {
+                            t("Plan your first task")
+                        } else {
+                            t("Add task")
+                        });
+                        if ui.available_height() >= 125.0 {
+                            ui.label(t("Choose a topic to set dates, progress and dependencies."));
+                        }
+                        if topics.len() > 8 || !self.query.is_empty() {
+                            widgets::search_field(ui, &mut self.query, t("Search topics"));
+                        }
+                        ui.add_space(4.0);
+                        let query = self.query.trim().to_lowercase();
+                        let mut found = false;
+                        for id in topics {
+                            let Some(topic) = sheet.topic(id) else {
+                                continue;
+                            };
+                            let title = workspace_topic_title(topic);
+                            if !query.is_empty() && !title.to_lowercase().contains(&query) {
+                                continue;
+                            }
+                            found = true;
+                            let parent = topic
+                                .parent
+                                .filter(|&id| !sheet.is_anchor(id))
+                                .and_then(|parent| sheet.topic(parent))
+                                .map(workspace_topic_title);
+                            ui.push_id(id, |ui| {
+                                let response = workspace_label(
+                                    ui,
+                                    vec2(ui.available_width(), 44.0),
+                                    &title,
+                                    parent.as_deref(),
+                                    Some(id) == selected,
+                                    WorkspaceRow::Choice,
+                                );
+                                if response.gained_focus() {
+                                    response.scroll_to_me(None);
+                                }
+                                if response.clicked() && touch {
+                                    chosen = Some(id);
+                                }
+                            });
+                        }
+                        if !found {
+                            ui.label(t("No results"));
+                        }
+                    });
+            });
+        chosen
+    }
 }
 
 impl ThinodaApp {
@@ -33,6 +404,8 @@ impl ThinodaApp {
 
     pub(crate) fn open_gantt(&mut self) {
         self.gantt.switch_error = None;
+        self.gantt.choosing_topic = false;
+        self.gantt.query.clear();
         self.gantt.root = self.doc().map(|doc| doc.doc.sheet().root);
         self.gantt.owner = self
             .doc()
@@ -89,7 +462,7 @@ impl ThinodaApp {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        {
+        if !ctx.embed_viewports() {
             let viewport = egui::ViewportId::from_hash_of(("gantt", &key, sheet));
             let previous_viewport = self.current_viewport;
             let previous_active = self.active;
@@ -101,13 +474,15 @@ impl ThinodaApp {
                 viewport,
                 egui::ViewportBuilder::default()
                     .with_title(format!("{} - Thinoda", t("Gantt Chart")))
+                    .with_min_inner_size([280.0, 228.0])
                     .with_inner_size([1100.0, 650.0]),
                 |ui, _class| {
                     let ctx = ui.ctx().clone();
                     if ctx.input(|input| input.viewport().close_requested()) {
-                        self.cancel_planning_viewport(viewport);
+                        self.return_planning_viewport(viewport);
                         self.return_print_viewport(viewport);
                         self.gantt.owner = None;
+                        ctx.request_repaint_of(egui::ViewportId::ROOT);
                         return;
                     }
                     if ctx.input(|input| input.focused)
@@ -120,7 +495,12 @@ impl ThinodaApp {
                                 self.toasts.error(error.clone());
                                 self.gantt.switch_error = Some(error);
                             }
-                            self.toasts.show_with_modal(&ctx, self.any_modal_open());
+                            self.toasts.show_localized(
+                                &ctx,
+                                self.any_modal_open(),
+                                None,
+                                t("Dismiss"),
+                            );
                             return;
                         }
                         self.gantt.switch_error = None;
@@ -144,10 +524,11 @@ impl ThinodaApp {
                             }
                         }
                     }
-                    self.gantt_ui(ui, &key, sheet);
+                    self.gantt_ui(ui, &key, sheet, false);
                     self.planning_dialog(&ctx);
                     self.print_dialog(&ctx);
-                    self.toasts.show_with_modal(&ctx, self.any_modal_open());
+                    self.toasts
+                        .show_localized(&ctx, self.any_modal_open(), None, t("Dismiss"));
                     #[cfg(target_os = "macos")]
                     if ctx.input(|input| input.focused) {
                         self.sync_native_menus(&ctx);
@@ -156,251 +537,109 @@ impl ThinodaApp {
             );
             self.current_viewport = previous_viewport;
             self.active = previous_active.min(self.docs.len());
+            return;
         }
-        #[cfg(target_arch = "wasm32")]
         self.gantt_embedded(ctx, &key, sheet);
     }
 
-    #[cfg(target_arch = "wasm32")]
     fn gantt_embedded(&mut self, ctx: &Context, key: &str, sheet: usize) {
         let mut open = true;
         let labels = crate::i18n::dialog_labels();
-        let _ = thinoda_ui::Dialog::new(egui::Id::unique(("gantt", key, sheet)), t("Gantt Chart"))
+        let Some(source) = self
+            .docs
+            .iter()
+            .find(|doc| doc.key == key)
+            .and_then(|doc| doc.doc.workbook().sheets.get(sheet))
+        else {
+            return;
+        };
+        let title = format!("{} · {}", t("Gantt Chart"), source.title);
+        let _ = thinoda_ui::Dialog::new(egui::Id::unique(("gantt", key, sheet)), &title)
             .icon(thinoda_ui::icons::GANTT)
             .labels(&labels)
             .open(&mut open)
+            .enabled(!self.any_modal_open())
             .default_width(1000.0)
             .default_height(600.0)
+            .min_size(vec2(240.0, 212.0))
             .scroll(false)
-            .show(ctx, |ui| self.gantt_ui(ui, key, sheet));
+            .show(ctx, |ui| self.gantt_ui(ui, key, sheet, true));
         if !open {
             self.gantt.owner = None;
         }
     }
 
-    fn gantt_ui(&mut self, ui: &mut egui::Ui, key: &str, sheet_index: usize) {
+    fn gantt_ui(&mut self, ui: &mut Ui, key: &str, sheet_index: usize, embedded: bool) {
         let Some(index) = self.docs.iter().position(|doc| doc.key == key) else {
             return;
         };
+        let doc = &self.docs[index];
+        let revision = doc.doc.state_id();
         let blocked = self.any_modal_open();
-        let touch = widgets::touch_activation_allowed(ui.ctx());
-        let mut task_edit = None;
-        let mut calendar = false;
-        let mut undo = false;
-        let mut redo = false;
-        let mut print = false;
-        let mut export = None;
-        let mut selected = None;
-        let mut task_change = None;
-        let mut interaction_error = None;
-        let revision = self.docs[index].doc.state_id();
-        ui.add_enabled_ui(!blocked, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.heading(t("Gantt Chart"));
-                calendar = ui.button(t("Work Calendar")).clicked() && touch;
-                undo = ui.button(t("Undo")).clicked() && touch;
-                redo = ui.button(t("Redo")).clicked() && touch;
-                print = ui.button(t("Print")).clicked() && touch;
-                ui.add_enabled_ui(self.gantt.output.is_none(), |ui| {
-                    ui.menu_button(t("Export"), |ui| {
-                        for extension in ["svg", "png", "pdf", "csv"] {
-                            if ui.button(extension.to_uppercase()).clicked() && touch {
-                                export = Some(extension);
-                                ui.close();
-                            }
-                        }
-                    });
-                });
-                let label = ui.label(t("Timeline zoom"));
-                ui.add(egui::Slider::new(&mut self.gantt.day_width, 4.0..=48.0))
-                    .labelled_by(label.id);
-            });
-            let doc = &self.docs[index];
-            let sheet = &doc.doc.workbook().sheets[sheet_index];
-            ui.label(&sheet.title);
-            ui.label(t("Select a task to edit dates, progress and dependencies. Changes update the map and Undo history."));
-            if sheet.scheduling.tasks.is_empty() {
-                ui.label(t("No scheduled tasks yet. Select a topic in the map and choose Insert > Task Planning."));
-                return;
-            }
-            if sheet.scheduling.tasks.len() > 1000 {
-                ui.colored_label(ui.visuals().error_fg_color, t("Too many tasks for the interactive chart. Use Gantt export."));
-                return;
-            }
-            let schedule = match sheet.compute_schedule() {
-                Ok(schedule) => schedule,
-                Err(error) => { ui.colored_label(ui.visuals().error_fg_color, error.to_string()); return; }
-            };
-            let range = timeline_range(schedule.values().copied());
-            let origin = range.map(|(start, _)| start);
-            let days = range.map_or(1, |(start, finish)| start.days_until(finish) + 1);
-            let width = (days as f32 * self.gantt.day_width).max(400.0);
-            if width > 100_000.0 {
-                ui.colored_label(ui.visuals().error_fg_color, t("Timeline too wide. Reduce zoom or narrow the schedule."));
-                return;
-            }
-            let palette = Palette::of(ui.ctx());
-            let mut bars = std::collections::BTreeMap::new();
-            egui::ScrollArea::both().id_salt(("gantt-scroll", key, sheet_index))
-                .show(ui, |ui| {
-                    ui.set_min_width(560.0 + width);
-                    ui.horizontal(|ui| {
-                        ui.add_sized([240.0, 24.0], egui::Label::new(RichText::new(t("Task")).strong()));
-                        ui.add_sized([90.0, 24.0], egui::Label::new(t("Start date")));
-                        ui.add_sized([90.0, 24.0], egui::Label::new(t("Due date")));
-                        ui.add_sized([100.0, 24.0], egui::Label::new(t("Progress")));
-                        let (axis, _) = ui.allocate_exact_size(egui::vec2(width, 24.0), egui::Sense::hover());
-                        if let Some((start, _)) = range {
-                            let step = (90.0 / self.gantt.day_width).ceil() as i32;
-                            for day in (0..days).step_by(step.max(1) as usize) {
-                                if let Ok(date) = start.checked_add_days(day) {
-                                    let x = axis.left() + day as f32 * self.gantt.day_width;
-                                    ui.painter().text(egui::pos2(x, axis.center().y), egui::Align2::LEFT_CENTER, date.to_string(), egui::FontId::proportional(11.0), ui.visuals().text_color());
-                                }
-                            }
-                        } else {
-                            ui.painter().text(axis.left_center(), egui::Align2::LEFT_CENTER, t("Unscheduled"), egui::FontId::proportional(12.0), ui.visuals().text_color());
-                        }
-                    });
-                    for (topic, task) in &sheet.scheduling.tasks {
-                        let computed = schedule.get(topic).copied();
-                        let title = sheet.topic(*topic).map(|topic| topic.title.as_str()).unwrap_or("");
-                        ui.horizontal(|ui| {
-                            let response = ui.add_sized([240.0, 30.0],
-                                egui::Button::new(title).selected(doc.view.primary() == Some(*topic)));
-                            if response.clicked() && touch { selected = Some(*topic); task_edit = Some(*topic); }
-                            let date = |date: Option<LocalDate>| date.map(|date| date.to_string()).unwrap_or_else(|| "-".into());
-                            ui.add_sized([90.0, 30.0], egui::Label::new(date(computed.and_then(|task| task.start_date))));
-                            ui.add_sized([90.0, 30.0], egui::Label::new(date(computed.and_then(|task| task.finish_date))));
-                            ui.push_id(("gantt-progress", topic), |ui| {
-                                ui.set_width(100.0);
-                                let mut progress = f32::from(task.progress_percent);
-                                let owner = egui::Id::unique(("gantt-progress-owner", key, sheet_index, topic, doc.doc.state_id()));
-                                let enabled_owner = (!ui.input(|input| input.key_pressed(egui::Key::Escape) || !input.focused)).then_some(owner);
-                                let (_, commit) = crate::ui::touch_numeric_value(ui, &mut progress, "progress", enabled_owner, |ui, value| {
-                                    ui.add_sized([90.0, 30.0], egui::Slider::new(value, 0.0..=100.0).integer().show_value(true).suffix("%"))
-                                        .accessible_name(format!("{}: {title}", t("Progress")))
-                                });
-                                if commit && progress.round() as u8 != task.progress_percent {
-                                    let mut edited = task.clone();
-                                    edited.progress_percent = progress.round() as u8;
-                                    task_change = Some((*topic, edited));
-                                }
-                            });
-                            let (rect, _) = ui.allocate_exact_size(
-                                egui::vec2(width, 30.0), egui::Sense::hover());
-                            ui.painter().hline(rect.x_range(), rect.bottom(), ui.visuals().widgets.noninteractive.bg_stroke);
-                            if let (Some(origin), Some(ComputedTask { start_date: Some(start), finish_date: Some(finish) })) = (origin, computed) {
-                                let x = rect.left() + origin.days_until(start) as f32 * self.gantt.day_width;
-                                let end = rect.left() + (origin.days_until(finish) + 1) as f32 * self.gantt.day_width;
-                                let bar = egui::Rect::from_min_max(egui::pos2(x, rect.top()+5.0), egui::pos2(end, rect.bottom()-5.0)).intersect(rect);
-                                let owner = egui::Id::unique(("gantt-bar-owner", key, sheet_index, topic, revision, self.gantt.day_width.to_bits()));
-                                let mut preview = bar;
-                                ui.push_id(("gantt-bar", topic), |ui| {
-                                    let handle_width = bar.width().min(8.0);
-                                    let body = egui::Rect::from_min_max(bar.min, bar.max - egui::vec2(handle_width, 0.0));
-                                    let handle = egui::Rect::from_min_max(egui::pos2(body.right(), bar.top()), bar.max);
-                                    for (resize, area, salt) in [(false, body, "move"), (true, handle, "resize")] {
-                                        let mut days = 0.0;
-                                        let enabled_owner = (!ui.input(|input| input.key_pressed(egui::Key::Escape) || !input.focused)).then_some(owner);
-                                        let (_, commit) = crate::ui::touch_numeric_value(ui, &mut days, salt, enabled_owner, |ui, value| {
-                                            let mut response = ui.interact(area, ui.scope_id().with(salt), egui::Sense::drag());
-                                            if response.dragged() {
-                                                *value += response.drag_delta().x / self.gantt.day_width;
-                                                response.mark_changed();
-                                            }
-                                            response.on_hover_cursor(if resize { egui::CursorIcon::ResizeHorizontal } else { egui::CursorIcon::Grab })
-                                        });
-                                        if resize { preview.max.x += days * self.gantt.day_width; }
-                                        else { preview = preview.translate(egui::vec2(days * self.gantt.day_width, 0.0)); }
-                                        if commit && days.round() != 0.0 {
-                                            match drag_task(task, ComputedTask { start_date: Some(start), finish_date: Some(finish) }, &sheet.scheduling.calendar, days.round() as i32, resize) {
-                                                Ok(edited) => task_change = Some((*topic, edited)),
-                                                Err(error) => interaction_error = Some(error),
-                                            }
-                                        }
-                                    }
-                                });
-                                let bar = preview;
-                                ui.painter().rect_filled(bar, 3, palette.surface_alt);
-                                bars.insert(*topic, bar);
-                                let progress = egui::Rect::from_min_size(bar.min, egui::vec2(bar.width()*f32::from(task.progress_percent)/100.0, bar.height()));
-                                ui.painter().rect_filled(progress, 3, self.accent);
-                                ui.painter().text(bar.center(), egui::Align2::CENTER_CENTER, format!("{}%", task.progress_percent), egui::FontId::proportional(12.0), ui.visuals().text_color());
-                            }
-                        });
-                    }
-                    for dependency in &sheet.scheduling.dependencies {
-                        if let (Some(from), Some(to)) = (bars.get(&dependency.predecessor), bars.get(&dependency.successor)) {
-                            let start = from.right_center();
-                            let end = to.left_center();
-                            let mid = (start.x + 8.0).max(end.x - 8.0);
-                            let stroke = egui::Stroke::new(1.0, ui.visuals().text_color());
-                            ui.painter().add(egui::Shape::line(vec![
-                                start, egui::pos2(mid, start.y), egui::pos2(mid, end.y), end,
-                            ], stroke));
-                            ui.painter().line_segment([end, end + egui::vec2(-4.0, -3.0)], stroke);
-                            ui.painter().line_segment([end, end + egui::vec2(-4.0, 3.0)], stroke);
-                        }
-                    }
-                });
-        });
-        if let Some(error) = interaction_error {
-            self.toasts.error(error);
-        }
-        if let Some((topic, task)) = task_change {
-            if let Err(error) =
-                self.apply_gantt_task(ui.ctx(), key, sheet_index, revision, topic, task)
-            {
+        let result = ui
+            .add_enabled_ui(!blocked, |ui| {
+                self.gantt.workspace(ui, doc, sheet_index, embedded)
+            })
+            .inner;
+        let action = match result {
+            Ok(Some(action)) => action,
+            Ok(None) => return,
+            Err(error) => {
                 self.toasts.error(error);
+                return;
             }
-            ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
-        }
-        if undo || redo {
-            let doc = &mut self.docs[index];
-            if let Err(error) = doc
-                .flush_inspector_edit(ui.ctx())
-                .and_then(|()| doc.commit_canvas_drafts())
-            {
-                self.toasts.error(error);
-            } else {
-                if undo {
+        };
+        let ctx = ui.ctx();
+        match action {
+            ChartAction::Change(topic, task) => {
+                if let Err(error) =
+                    self.apply_gantt_task(ctx, key, sheet_index, revision, topic, task)
+                {
+                    self.toasts.error(error);
+                }
+            }
+            ChartAction::Export(extension) => {
+                self.begin_gantt_export(ctx, key, sheet_index, extension)
+            }
+            ChartAction::Undo | ChartAction::Redo => {
+                let doc = &mut self.docs[index];
+                if let Err(error) = doc
+                    .flush_inspector_edit(ctx)
+                    .and_then(|()| doc.commit_canvas_drafts())
+                {
+                    self.toasts.error(error);
+                } else if matches!(action, ChartAction::Undo) {
                     doc.doc.undo();
                 } else {
                     doc.doc.redo();
                 }
-                ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
             }
-        }
-        if let Some(extension) = export {
-            self.begin_gantt_export(ui.ctx(), key, sheet_index, extension);
-        }
-        if task_edit.is_some() || calendar || print {
-            let active = self.active;
-            self.active = index;
-            if let Err(error) = self.docs[index].switch_sheet(sheet_index) {
-                self.toasts.error(error);
+            ChartAction::Plan(_) | ChartAction::Calendar | ChartAction::Print => {
+                let doc = &mut self.docs[index];
+                if let Err(error) = doc
+                    .flush_inspector_edit(ctx)
+                    .and_then(|()| doc.commit_canvas_drafts())
+                    .and_then(|()| doc.switch_sheet(sheet_index))
+                {
+                    self.toasts.error(error);
+                    return;
+                }
+                let active = self.active;
+                self.active = index;
+                if let ChartAction::Plan(topic) = action {
+                    doc.view.select_only(topic);
+                    self.gantt.choosing_topic = false;
+                    self.gantt.query.clear();
+                    self.exec(ctx, Cmd::TaskPlanning);
+                } else if matches!(action, ChartAction::Calendar) {
+                    self.exec(ctx, Cmd::WorkCalendar);
+                } else {
+                    self.begin_gantt_print(ctx);
+                }
                 self.active = active;
-                return;
             }
-            if let Some(topic) = selected {
-                self.docs[index].view.select_only(topic);
-            }
-            if print {
-                self.begin_gantt_print(ui.ctx());
-            } else {
-                self.exec(
-                    ui.ctx(),
-                    if calendar {
-                        Cmd::WorkCalendar
-                    } else {
-                        Cmd::TaskPlanning
-                    },
-                );
-            }
-            self.active = active;
-            ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
         }
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
     }
 
     fn begin_gantt_export(

@@ -358,7 +358,9 @@ test("registration and asynchronous cache-install failures are visible", async (
     fixture.open();
     fixture.listeners.load();
     await new Promise(resolve => setImmediate(resolve));
-    assert.match(fixture.status().textContent, /No quota/);
+    assert.match(fixture.status().textContent, /Offline setup failed/);
+    assert.doesNotMatch(fixture.status().textContent, /No quota/);
+    assert.match(fixture.errors[0][1].message, /No quota/);
     let stateChanged;
     const worker = { state: "installing", addEventListener(name, callback) { stateChanged = callback; } };
     const failed = installFixture({
@@ -372,7 +374,7 @@ test("registration and asynchronous cache-install failures are visible", async (
     await new Promise(resolve => setImmediate(resolve));
     worker.state = "redundant";
     stateChanged();
-    assert.match(failed.status().textContent, /Offline shell installation failed/);
+    assert.match(failed.status().textContent, /Offline setup failed/);
 });
 
 test("standalone, appinstalled, unavailable browsers and prompt errors are explicit", async () => {
@@ -386,7 +388,9 @@ test("standalone, appinstalled, unavailable browsers and prompt errors are expli
     });
     fixture.open();
     await fixture.button().listeners.click();
-    assert.match(fixture.status().textContent, /Denied/);
+    assert.match(fixture.status().textContent, /Installation failed/);
+    assert.doesNotMatch(fixture.status().textContent, /Denied/);
+    assert.equal(fixture.errors[0][1].message, "Denied");
     assert.equal(fixture.errors.length, 1);
     fixture.listeners.appinstalled();
     assert.equal(fixture.button().disabled, true);

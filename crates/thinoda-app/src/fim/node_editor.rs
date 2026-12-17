@@ -689,40 +689,61 @@ impl ThinodaApp {
         } else {
             "Edit FIM node"
         };
+        let touch = widgets::touch_activation_allowed(ctx);
+        let pages = [
+            Page::General,
+            Page::Constraints,
+            Page::Reuse,
+            Page::Associations,
+        ];
+        let mut jump = None;
+        let wizard = editor.proposed_sheet.is_none();
+        let actions = [t("Apply"), t("Cancel"), t("Next"), t("Previous")];
         let response = Dialog::new(egui::Id::unique("fim-node-editor"), t(title))
             .labels(&labels)
+            .icon(thinoda_ui::icons::EDIT)
             // A staged hierarchy owns a complete sheet snapshot. Resolve it
             // before accepting board edits rather than overwriting either.
             .modal(editor.proposed_sheet.is_some())
             .default_width(690.0)
             .default_height(650.0)
             .min_size(egui::vec2(300.0, 280.0))
-            .scroll(false)
-            .show(ctx, |ui| {
+            .fit_content_height(false)
+            .show_with_footer(ctx, &actions[..if wizard { 4 } else { 2 }], |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.strong(format!("{} · {}", kind_label(editor.draft.kind), editor.baseline.name));
                     show_target = ui.button(t("Show in map")).clicked();
+                    if editor.record().is_some() && wizard {
+                        advanced = ui.add_enabled(!busy, egui::Button::new(t("More schema properties…"))).clicked();
+                    } else if editor.record().is_none() && !editor.reusing() {
+                        create_more = ui.add_enabled(!busy && current, egui::Button::new(t("Create and edit more properties…"))).clicked();
+                    }
                 });
                 widgets::caption(ui, t("This draft stays attached to this node while you navigate the map."));
+                if busy {
+                    ui.horizontal_wrapped(|ui| { ui.spinner(); ui.label(t("Validating FIM changes…")); });
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                }
                 if !current {
                     ui.colored_label(ui.visuals().warn_fg_color, t("The document changed. The FIM draft was kept; cancel and reopen it."));
                 }
-                if editor.proposed_sheet.is_none() { ui.horizontal_wrapped(|ui| {
+                if let Some(error) = &editor.error {
+                    ui.add(egui::Label::new(egui::RichText::new(error).color(ui.visuals().error_fg_color)).wrap());
+                }
+                if wizard { ui.horizontal_wrapped(|ui| {
                     for (page, label) in [
                         (Page::General, "General"),
                         (Page::Constraints, "Field constraints"),
                         (Page::Reuse, "Reuse and structure"),
                         (Page::Associations, "Rules and code lists"),
                     ] {
-                        ui.selectable_value(&mut editor.page, page, t(label));
+                        if ui.add(egui::Button::selectable(editor.page == page, t(label)).min_size(egui::vec2(0.0, 32.0))).clicked() && touch {
+                            editor.page = page;
+                        }
                     }
                 }); }
                 ui.separator();
-                let error_height = (ui.available_height() * 0.2).clamp(48.0, 100.0);
-                let footer_height = if ui.available_width() < 500.0 { 155.0 } else { 120.0 }
-                    + if editor.error.is_some() { error_height } else { 0.0 };
-                let height = (ui.available_height() - footer_height).max(64.0);
-                egui::ScrollArea::vertical().id_salt("fim-node-page").max_height(height).show(ui, |ui| {
+                ui.push_id("fim-node-page", |ui| {
                     ui.set_min_width(ui.available_width());
                     ui.add_enabled_ui(!busy && editor.advanced.is_none(), |ui| if editor.proposed_sheet.is_some() {
                         if let Some(label) = &editor.proposal_label { ui.strong(label); }
@@ -737,36 +758,38 @@ impl ThinodaApp {
                         Page::Associations => { ui.add_enabled_ui(!editor.reusing(), |ui| associations_page(ui, &mut editor)); },
                     } });
                 });
-                ui.separator();
-                if let Some(error) = &editor.error {
-                    egui::ScrollArea::vertical().id_salt("fim-node-error").max_height(error_height).show(ui, |ui| {
-                        ui.add(egui::Label::new(egui::RichText::new(error).color(ui.visuals().error_fg_color)).wrap());
-                    });
+                let enabled = current && !busy && editor.advanced.is_none();
+                if editor.typed && editor.record().is_some() && wizard {
+                    ui.separator();
+                    delete = ui.add_enabled_ui(enabled, |ui| widgets::danger_button(ui, t("Delete FIM node…"))).inner.clicked();
                 }
-                if editor.proposed_sheet.is_none() { ui.horizontal_wrapped(|ui| {
-                    let pages = [Page::General, Page::Constraints, Page::Reuse, Page::Associations];
-                    let index = pages.iter().position(|page| *page == editor.page).expect("wizard page");
-                    if ui.add_enabled(index > 0, egui::Button::new(t("Previous"))).clicked() { editor.page = pages[index - 1]; }
-                    if ui.add_enabled(index + 1 < pages.len(), egui::Button::new(t("Next"))).clicked() { editor.page = pages[index + 1]; }
-                }); }
-                if busy {
-                    ui.horizontal(|ui| { ui.spinner(); ui.label(t("Validating FIM changes…")); });
-                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                let page = ui.make_persistent_id("active-fim-page");
+                let index = pages.iter().position(|page| *page == editor.page).expect("wizard page");
+                if ui.data_mut(|data| {
+                    let reset = data.get_temp::<usize>(page) != Some(index);
+                    data.insert_temp(page, index);
+                    reset
+                }) {
+                    ui.scroll_to_rect(egui::Rect::from_pos(ui.min_rect().min), Some(egui::Align::Min));
                 }
-                ui.horizontal_wrapped(|ui| {
-                    let enabled = current && !busy && editor.advanced.is_none();
-                    apply = ui.add_enabled(enabled, egui::Button::new(t("Apply"))).clicked();
-                    cancel = ui.add_enabled(!busy, egui::Button::new(t("Cancel"))).clicked();
-                    if editor.record().is_some() && editor.proposed_sheet.is_none() {
-                        advanced = ui.add_enabled(!busy, egui::Button::new(t("More schema properties…"))).clicked();
-                    } else if editor.record().is_none() && !editor.reusing() {
-                        create_more = ui.add_enabled(!busy && current, egui::Button::new(t("Create and edit more properties…"))).clicked();
-                        apply |= create_more;
+                crate::ui::reveal_changed_focus(ui);
+                (index, enabled)
+            }, |ui, (index, enabled)| {
+                apply = ui.add_enabled(enabled, widgets::primary(ui, t("Apply"))).clicked();
+                cancel = ui.add_enabled_ui(!busy, |ui| widgets::secondary_button(ui, t("Cancel"))).inner.clicked();
+                if wizard {
+                    if ui.add_enabled(index + 1 < pages.len(), egui::Button::new(t("Next"))).clicked() && touch {
+                        jump = Some(index + 1);
                     }
-                    delete = ui.add_enabled(enabled && editor.typed && editor.record().is_some() && editor.proposed_sheet.is_none(), egui::Button::new(t("Delete FIM node…"))).clicked();
-                });
+                    if ui.add_enabled(index > 0, egui::Button::new(t("Previous"))).clicked() && touch {
+                        jump = Some(index - 1);
+                    }
+                }
             });
-        let touch = widgets::touch_activation_allowed(ctx);
+        if let Some(index) = jump {
+            editor.page = pages[index];
+        }
+        apply |= create_more;
         if !touch {
             apply = false;
             cancel = false;
@@ -807,16 +830,22 @@ impl ThinodaApp {
             )
             .labels(&labels)
             .modal(true)
+            .icon(thinoda_ui::icons::WARNING)
+            .resizable(false)
             .default_width(420.0)
-            .show(ctx, |ui| {
-                ui.label(t(
-                    "Only the unapplied node draft is discarded. The document is unchanged.",
-                ));
-                ui.horizontal_wrapped(|ui| {
-                    keep = ui.button(t("Keep editing")).clicked();
-                    discard = ui.button(t("Discard draft")).clicked();
-                });
-            });
+            .show_with_footer(
+                ctx,
+                &[t("Keep editing"), t("Discard draft")],
+                |ui| {
+                    ui.label(t(
+                        "Only the unapplied node draft is discarded. The document is unchanged.",
+                    ));
+                },
+                |ui, ()| {
+                    keep = widgets::primary_button(ui, t("Keep editing")).clicked();
+                    discard = widgets::danger_button(ui, t("Discard draft")).clicked();
+                },
+            );
             if touch && discard {
                 return;
             }
@@ -828,12 +857,12 @@ impl ThinodaApp {
             let mut confirm = false;
             let mut keep = false;
             let result = Dialog::new(egui::Id::unique("fim-node-delete"), t("Delete FIM node?"))
-                .labels(&labels).modal(true).default_width(440.0).show(ctx, |ui| {
+                .labels(&labels).modal(true).icon(thinoda_ui::icons::WARNING).resizable(false).default_width(440.0)
+                .show_with_footer(ctx, &[t("Cancel"), t("Delete FIM node")], |ui| {
                     ui.label(t("Delete this occurrence and its contained nodes? Shared parent usages are affected. Dangling references and invalid schemas block deletion."));
-                    ui.horizontal_wrapped(|ui| {
-                        keep = ui.button(t("Cancel")).clicked();
-                        confirm = ui.add_enabled(current && !busy, egui::Button::new(t("Delete FIM node"))).clicked();
-                    });
+                }, |ui, ()| {
+                    keep = widgets::secondary_button(ui, t("Cancel")).clicked();
+                    confirm = ui.add_enabled_ui(current && !busy, |ui| widgets::danger_button(ui, t("Delete FIM node"))).inner.clicked();
                 });
             if touch && (keep || result.close_requested) {
                 editor.delete_requested = false;
@@ -1931,7 +1960,7 @@ fn advanced_dialog(ctx: &Context, editor: &mut NodeEditor) {
     let labels = crate::i18n::dialog_labels();
     let mut close = false;
     let response = Dialog::new(egui::Id::unique("fim-node-advanced"), t("More schema properties"))
-        .labels(&labels).modal(false).default_width(620.0).default_height(590.0)
+        .labels(&labels).icon(thinoda_ui::icons::TUNE).modal(false).default_width(620.0).default_height(590.0)
         .min_size(egui::vec2(300.0, 250.0)).show(ctx, |ui| {
             widgets::caption(ui, t("Advanced source editing. Changes are staged with the node and validated before Apply."));
             if let Some(last) = editor.changes.last() {
@@ -1962,7 +1991,7 @@ fn advanced_dialog(ctx: &Context, editor: &mut NodeEditor) {
                     }
                 }
             }
-            if ui.add(egui::TextEdit::singleline(&mut advanced.filter).hint_text(t("Search"))).changed() { advanced.page = 0; }
+            if widgets::search_field(ui, &mut advanced.filter, t("Search")).changed() { advanced.page = 0; }
             let filter = advanced.filter.to_lowercase();
             let indices: Vec<_> = advanced.fields.iter().enumerate().filter(|(_, f)| filter.is_empty() || f.path.to_lowercase().contains(&filter)).map(|(i, _)| i).collect();
             const PAGE_SIZE: usize = 24;

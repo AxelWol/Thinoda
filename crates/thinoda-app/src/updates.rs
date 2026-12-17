@@ -201,7 +201,10 @@ impl Updates {
     fn show_translated(&mut self, ui: &mut egui::Ui, t: impl Fn(&'static str) -> &'static str) {
         let Some(notice) = &self.notice else { return };
         let mut dismiss = false;
-        egui::Panel::top("thinoda_update_notice").show(ui, |ui| {
+        let p = thinoda_ui::Palette::of_ui(ui);
+        egui::Panel::top("thinoda_update_notice")
+            .frame(egui::Frame::new().fill(p.surface_alt).inner_margin(egui::Margin::symmetric(12, 6)))
+            .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.strong(match notice.kind {
                     #[cfg(any(not(target_arch = "wasm32"), test))]
@@ -220,7 +223,8 @@ impl Updates {
                 if notice.kind == Kind::Available {
                     ui.hyperlink_to(t("Download new version"), format!("{}#assets", notice.release));
                 }
-                dismiss = ui.button(t("Dismiss")).clicked();
+                dismiss = thinoda_ui::widgets::icon_button(ui, thinoda_ui::icons::CLOSE, t("Dismiss"), false).clicked()
+                    && thinoda_ui::widgets::touch_activation_allowed(ui.ctx());
             });
         });
         if dismiss {

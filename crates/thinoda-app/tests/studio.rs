@@ -51,6 +51,29 @@ fn english() -> Settings {
 }
 
 #[test]
+fn phone_menu_replaces_the_current_level_and_back_keeps_the_document() {
+    let _guard = LOCALE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = editor(english(), Services::default(), vec2(360.0, 740.0));
+    h.get_by_role_and_label(Role::Button, "Mind Map").click();
+    h.run_steps(4);
+    let before = h.state().doc().unwrap().doc.workbook().clone();
+    for label in ["Main Menu", "Board", "Grid", "Back", "Back"] {
+        let entry = h.get_by_role_and_label(Role::Button, label);
+        assert!(h.ctx.content_rect().contains_rect(entry.rect()), "{label}");
+        entry.click();
+        h.run_steps(5);
+        if label == "Grid" {
+            h.get_by_role_and_label(Role::Button, "Dot grid");
+            assert!(h.query_by_role_and_label(Role::Button, "Layout").is_none());
+        }
+    }
+    h.get_by_role_and_label(Role::Button, "File");
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
+}
+
+#[test]
 fn create_a_live_deck_by_keyboard_and_review_a_copy_without_saving() {
     let _guard = LOCALE.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = editor(english(), Services::default(), vec2(1280.0, 840.0));
@@ -207,6 +230,26 @@ fn compact_inspector_preserves_canvas_width_and_does_not_change_the_desktop_dock
 }
 
 #[test]
+fn calendar_returns_to_the_same_settings_page() {
+    let _guard = LOCALE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = editor(english(), Services::default(), vec2(1080.0, 768.0));
+    let ctx = h.ctx.clone();
+    h.state_mut().exec(&ctx, Cmd::New);
+    h.state_mut().exec(&ctx, Cmd::Settings);
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Tab, "Editor").click();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Work Calendar")
+        .click();
+    h.run_steps(5);
+    h.get_by_role_and_label(Role::Button, "Cancel").click();
+    h.run_steps(5);
+    assert!(h.state().dialogs.settings);
+    assert_eq!(h.state().dialogs.settings_tab, SettingsTab::Editor);
+    h.get_by_role_and_label(Role::Switch, "Studio workspace");
+}
+
+#[test]
 fn returning_to_classic_is_persisted_and_keeps_the_same_document() {
     let _guard = LOCALE.lock().unwrap_or_else(|e| e.into_inner());
     let directory = tempfile::tempdir().unwrap();
@@ -255,4 +298,185 @@ fn opening_a_board_from_outline_reveals_the_drawing() {
     app.open_path(&path);
     assert_eq!(app.mode, CenterMode::Map);
     assert_eq!(app.doc().unwrap().doc.workbook(), &book);
+}
+
+#[test]
+fn studio_forms_keep_both_decisions_on_screen_and_cancel_without_a_write() {
+    let _guard = LOCALE.lock().unwrap_or_else(|e| e.into_inner());
+    for (size, language, theme) in [
+        (vec2(360.0, 640.0), Language::German, ThemeMode::Dark),
+        (vec2(1180.0, 780.0), Language::English, ThemeMode::Light),
+    ] {
+        let mut h = editor(
+            Settings {
+                language,
+                theme,
+                ..Default::default()
+            },
+            Services::default(),
+            size,
+        );
+        let ctx = h.ctx.clone();
+        h.state_mut().exec(&ctx, Cmd::NewPresentation);
+        h.run_steps(6);
+        let before = h.state().doc().unwrap().doc.workbook().clone();
+        for (cmd, primary) in [
+            (Cmd::RenameSheet, "OK"),
+            (Cmd::MaskedCopy, "Create Preview"),
+            (Cmd::WorkCalendar, "Apply"),
+            (Cmd::EditPresentation, "Apply"),
+            (Cmd::Export(thinoda_io::Format::PowerPoint), "Export"),
+        ] {
+            h.state_mut().exec(&ctx, cmd);
+            h.run_steps(5);
+            let cancel = h.get_by_role_and_label(Role::Button, t("Cancel"));
+            let bounds = ctx.content_rect();
+            let dialog = ctx.layer_id_at(cancel.rect().center()).unwrap();
+            assert_eq!(dialog.order, egui::Order::Foreground);
+            let frame = ctx.memory(|mem| mem.area_rect(dialog.id)).unwrap();
+            assert!(
+                bounds.expand(1.0).contains_rect(frame),
+                "{primary}: {frame:?} outside {bounds:?}"
+            );
+            assert!(
+                frame.contains_rect(cancel.rect()),
+                "{primary}: {:?}",
+                cancel.rect()
+            );
+            let action = h
+                .query_all_by_role_and_label(Role::Button, t(primary))
+                .find(|node| {
+                    ctx.layer_id_at(node.rect().center()) == Some(dialog)
+                        && frame.contains_rect(node.rect())
+                })
+                .unwrap_or_else(|| panic!("{primary} missing from {frame:?}"));
+            assert!(!action.rect().intersects(cancel.rect()));
+            cancel.click();
+            h.run_steps(5);
+            assert!(
+                h.query_by_role_and_label(Role::Button, t("Cancel"))
+                    .is_none()
+            );
+            assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
+        }
+    }
+}
+
+/// Optional review captures use only the bundled presentation starter.
+#[cfg(feature = "gpu-tests")]
+#[test]
+fn studio_dialog_review() {
+    let Some(directory) =
+        std::env::var_os("THINODA_STUDIO_VISUAL_DIR").map(std::path::PathBuf::from)
+    else {
+        return;
+    };
+    let _guard = LOCALE.lock().unwrap_or_else(|e| e.into_inner());
+    std::fs::create_dir_all(&directory).unwrap();
+    for (name, size, language, theme, cmd) in [
+        (
+            "preferences",
+            vec2(1192.0, 800.0),
+            Language::English,
+            ThemeMode::Light,
+            Cmd::Settings,
+        ),
+        (
+            "compact-preferences",
+            vec2(390.0, 844.0),
+            Language::German,
+            ThemeMode::Dark,
+            Cmd::Settings,
+        ),
+        (
+            "agenda",
+            vec2(1210.0, 840.0),
+            Language::English,
+            ThemeMode::Light,
+            Cmd::EditPresentation,
+        ),
+        (
+            "powerpoint",
+            vec2(1024.0, 800.0),
+            Language::English,
+            ThemeMode::Dark,
+            Cmd::Export(thinoda_io::Format::PowerPoint),
+        ),
+        (
+            "calendar",
+            vec2(390.0, 760.0),
+            Language::French,
+            ThemeMode::Light,
+            Cmd::WorkCalendar,
+        ),
+        (
+            "task",
+            vec2(1152.0, 768.0),
+            Language::English,
+            ThemeMode::Dark,
+            Cmd::TaskPlanning,
+        ),
+        (
+            "find",
+            vec2(960.0, 720.0),
+            Language::English,
+            ThemeMode::Light,
+            Cmd::FindReplace,
+        ),
+        (
+            "shortcuts",
+            vec2(1024.0, 760.0),
+            Language::English,
+            ThemeMode::Dark,
+            Cmd::Shortcuts,
+        ),
+        (
+            "guide",
+            vec2(1024.0, 760.0),
+            Language::English,
+            ThemeMode::Light,
+            Cmd::UserGuide,
+        ),
+        (
+            "board-menu",
+            vec2(1120.0, 800.0),
+            Language::English,
+            ThemeMode::Light,
+            Cmd::NewPresentation,
+        ),
+        (
+            "compact-menu",
+            vec2(390.0, 844.0),
+            Language::English,
+            ThemeMode::Dark,
+            Cmd::NewPresentation,
+        ),
+    ] {
+        let mut h = editor(
+            Settings {
+                language,
+                theme,
+                show_topic_toolbar: false,
+                ..Default::default()
+            },
+            Services::default(),
+            size,
+        );
+        let ctx = h.ctx.clone();
+        h.state_mut().exec(&ctx, Cmd::NewPresentation);
+        h.run_steps(6);
+        if matches!(cmd, Cmd::NewPresentation) {
+            for label in ["Main Menu", "Board"] {
+                h.get_by_role_and_label(Role::Button, label).click();
+                h.run_steps(6);
+            }
+        } else {
+            h.state_mut().exec(&ctx, cmd);
+            h.run_steps(6);
+        }
+        h.render()
+            .expect("Studio GPU frame")
+            .save(directory.join(format!("{name}.png")))
+            .unwrap();
+    }
 }

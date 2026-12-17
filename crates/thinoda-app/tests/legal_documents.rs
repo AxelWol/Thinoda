@@ -51,7 +51,7 @@ fn about_shows_complete_offline_legal_texts_with_modal_isolation_and_visible_clo
                 ("Third-party notices", "Third-party notices"),
                 ("Legal notice", "Impressum / Legal Notice"),
             ] {
-                h.get_by_role_and_label(Role::Button, t(title)).click();
+                h.get_by_role_and_label(Role::Tab, t(title)).click();
                 h.run_steps(3);
                 let body = h
                     .query_all(By::new().value(rendered_heading))

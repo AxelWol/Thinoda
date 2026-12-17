@@ -1,5 +1,5 @@
 use egui_kittest::{Harness, kittest::Queryable};
-use thinoda_ui::{ToastKind, Toasts, icons};
+use thinoda_ui::{ToastKind, Toasts};
 
 #[test]
 fn bottom_strip_bounds_and_scrolls_stacked_warnings_without_losing_dismissal() {
@@ -35,12 +35,12 @@ fn bottom_strip_bounds_and_scrolls_stacked_warnings_without_losing_dismissal() {
                 .memory(|memory| memory.area_rect(egui::Id::unique(("thinoda_toasts", false))))
                 .expect("warning strip");
             assert!(strip.expand(1.0).contains_rect(area), "{size:?}: {area:?}");
-            h.query_all_by_label(icons::CLOSE)
+            h.query_all_by_label("Dismiss")
                 .nth(index)
                 .expect("dismiss control")
                 .focus();
             h.run_steps(8);
-            let dismiss = h.query_all_by_label(icons::CLOSE).nth(index).unwrap();
+            let dismiss = h.query_all_by_label("Dismiss").nth(index).unwrap();
             assert!(
                 strip.contains_rect(dismiss.rect()),
                 "{size:?}: {:?} outside {strip:?}",
@@ -77,12 +77,12 @@ fn keyboard_tab_reveals_and_dismisses_stacked_warnings() {
             toasts,
         );
     h.run_steps(8);
-    h.query_all_by_label(icons::CLOSE).next().unwrap().focus();
+    h.query_all_by_label("Dismiss").next().unwrap().focus();
     h.run_steps(4);
     for index in 1..3 {
         h.key_press(egui::Key::Tab);
         h.run_steps(8);
-        let dismiss = h.query_all_by_label(icons::CLOSE).nth(index).unwrap();
+        let dismiss = h.query_all_by_label("Dismiss").nth(index).unwrap();
         assert!(dismiss.is_focused(), "Tab did not reach warning {index}");
         assert!(
             h.state()

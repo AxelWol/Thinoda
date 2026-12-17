@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use egui::{Color32, Context, Ui, vec2};
+use egui::{Context, Ui, vec2};
 use thinoda_core::{
     CanvasObjectId,
     board::BoardMember,
@@ -17,6 +17,7 @@ use thinoda_core::{
 };
 
 use crate::{app::ThinodaApp, i18n::t};
+use thinoda_ui::{Dialog, icons, widgets};
 
 #[derive(Clone)]
 struct DataDialog {
@@ -200,7 +201,10 @@ pub(crate) fn show(ctx: &Context, app: &mut ThinodaApp) {
     let state = ctx.data(|data| {
         data.get_temp::<DataDialog>(egui::Id::unique("smart_object_data_dialog_active"))
     });
-    let Some(mut state) = state else { return };
+    let Some(mut state) = state else {
+        app.dialogs.confirm_smart_discard = false;
+        return;
+    };
     let owner_matches = app.doc().is_some_and(|document| {
         document.key == state.document_key
             && document.doc.instance_id() == state.document_instance
@@ -218,49 +222,40 @@ pub(crate) fn show(ctx: &Context, app: &mut ThinodaApp) {
     let mut cancel = false;
     let mut copy_clipboard = false;
     let mut read_clipboard = false;
-    egui::Window::new(t("Smart Object data"))
-        .id(dialog_id(state.object))
+    let touch = widgets::touch_activation_allowed(ctx);
+    Dialog::new(dialog_id(state.object), t("Smart Object data"))
+        .labels(&crate::i18n::dialog_labels())
+        .icon(thinoda_ui::icons::EDIT)
         .open(&mut open)
-        .resizable(true)
-        .default_size(vec2(940.0, 620.0))
-        .min_size(vec2(460.0, 320.0))
-        .show(ctx, |ui| {
-            // Keep the footer outside the scroll area so content cannot push
-            // the actions off-screen or grow the window after a resize.
-            let footer_height = ui.spacing().interact_size.y + ui.spacing().item_spacing.y + 6.0;
-            egui::Panel::bottom("smart_data_footer")
-                .exact_size(footer_height)
-                .resizable(false)
-                .frame(egui::Frame::NONE)
-                .show(ui, |ui| {
-                    ui.separator();
-                    ui.horizontal(|ui| {
-                        if !state.locked && owner_matches && ui.button(t("Apply")).clicked() {
-                            apply = true;
-                        }
-                        if ui.button(t("Cancel")).clicked() {
-                            cancel = true;
-                        }
-                    });
-                });
-            let row_viewport_height = (ui.available_height() * 0.5).clamp(72.0, 360.0);
-            egui::ScrollArea::both()
-                .id_salt("smart_data_body")
-                .content_margin(0.0)
-                .auto_shrink(false)
-                .min_scrolled_height(0.0)
-                .min_scrolled_width(0.0)
-                .show(ui, |ui| {
-                    show_body(
-                        ui,
-                        &mut state,
-                        owner_matches,
-                        row_viewport_height,
-                        &mut copy_clipboard,
-                        &mut read_clipboard,
-                    );
-                });
-        });
+        .enabled(!app.any_modal_open())
+        .default_width(940.0)
+        .default_height(620.0)
+        .min_size(vec2(300.0, 240.0))
+        .hscroll(true)
+        .fit_content_height(false)
+        .show_with_footer(
+            ctx,
+            &[t("Apply"), t("Cancel")],
+            |ui| {
+                let rows = (ui.clip_rect().height() * 0.5).clamp(72.0, 360.0);
+                show_body(
+                    ui,
+                    &mut state,
+                    owner_matches,
+                    rows,
+                    &mut copy_clipboard,
+                    &mut read_clipboard,
+                );
+                crate::ui::reveal_changed_focus(ui);
+                !state.locked && owner_matches
+            },
+            |ui, editable| {
+                if editable && widgets::primary_button(ui, t("Apply")).clicked() && touch {
+                    apply = true;
+                }
+                cancel = widgets::secondary_button(ui, t("Cancel")).clicked() && touch;
+            },
+        );
 
     if apply {
         match apply_draft(app, &state) {
@@ -274,7 +269,19 @@ pub(crate) fn show(ctx: &Context, app: &mut ThinodaApp) {
             Err(error) => state.error = Some(error),
         }
     }
-    if !open || cancel {
+    if cancel
+        || crate::ui::dismiss_draft(
+            ctx,
+            t("Smart Object data"),
+            &mut app.dialogs.confirm_smart_discard,
+            !open,
+            || {
+                !state.undo.is_empty()
+                    || state.pending_paste.is_some()
+                    || state.pending_kind.is_some()
+            },
+        )
+    {
         ctx.data_mut(|data| {
             data.remove::<DataDialog>(dialog_id(state.object));
             data.remove::<DataDialog>(egui::Id::unique("smart_object_data_dialog_active"));
@@ -339,11 +346,11 @@ fn show_body(
     });
     ui.separator();
     if let Some(message) = &state.error {
-        ui.colored_label(Color32::LIGHT_RED, message);
+        ui.colored_label(ui.visuals().error_fg_color, message);
     }
     if !owner_matches {
         ui.colored_label(
-            Color32::LIGHT_RED,
+            ui.visuals().error_fg_color,
             t("The original document or sheet is no longer active. Cancel and reopen this dialog."),
         );
     }
@@ -541,7 +548,7 @@ fn show_grid(
         }
     });
 
-    if !state.locked {
+    if ui.is_enabled() && !state.locked {
         let paste_shortcut = state.grid_focused
             && state.editing_cell.is_none()
             && ui.input(|input| input.modifiers.command && input.key_pressed(egui::Key::V));
@@ -1296,26 +1303,42 @@ fn show_bindings(ui: &mut Ui, state: &mut DataDialog) {
                                 |column| column.name.clone(),
                             );
                         ui.horizontal(|ui| {
-                            ui.label(name);
-                            if ui
-                                .add_enabled(!state.locked && index > 0, egui::Button::new("↑"))
-                                .clicked()
-                            {
-                                state.checkpoint();
-                                if let Some(values) = state.bindings.get_mut(&role) {
-                                    values.swap(index, index - 1);
-                                }
-                            }
-                            if ui
-                                .add_enabled(
-                                    !state.locked && index + 1 < current.len(),
-                                    egui::Button::new("↓"),
-                                )
-                                .clicked()
-                            {
-                                state.checkpoint();
-                                if let Some(values) = state.bindings.get_mut(&role) {
-                                    values.swap(index, index + 1);
+                            let controls = 2.0
+                                * (thinoda_ui::Tokens::ICON_BUTTON + ui.spacing().item_spacing.x);
+                            ui.add_sized(
+                                [
+                                    (ui.available_width() - controls).max(1.0),
+                                    thinoda_ui::Tokens::ICON_BUTTON,
+                                ],
+                                egui::Label::new(&name).truncate(),
+                            )
+                            .on_hover_text(&name);
+                            for (icon, label, target) in [
+                                (icons::ARROW_UP, "Move Up", index.checked_sub(1)),
+                                (
+                                    icons::ARROW_DOWN,
+                                    "Move Down",
+                                    (index + 1 < current.len()).then_some(index + 1),
+                                ),
+                            ] {
+                                let move_series = ui
+                                    .add_enabled_ui(!state.locked && target.is_some(), |ui| {
+                                        widgets::icon_button(
+                                            ui,
+                                            icon,
+                                            &format!("{}: {name}", t(label)),
+                                            false,
+                                        )
+                                    })
+                                    .inner;
+                                if move_series.clicked()
+                                    && widgets::touch_activation_allowed(ui.ctx())
+                                    && let Some(target) = target
+                                {
+                                    state.checkpoint();
+                                    if let Some(values) = state.bindings.get_mut(&role) {
+                                        values.swap(index, target);
+                                    }
                                 }
                             }
                         });
@@ -1945,6 +1968,42 @@ mod tests {
             active.draft.rows[0].cells[0],
             Cell::Text("Draft only".into())
         );
+    }
+
+    #[test]
+    fn closing_a_modified_table_preserves_the_draft_until_confirmed() {
+        let mut app = ThinodaApp::headless();
+        let doc = app.doc_mut().unwrap();
+        let id = doc
+            .view
+            .insert_board_smart_object(&mut doc.doc, "chart.line")
+            .unwrap();
+        let before = doc.doc.workbook().clone();
+        let mut h = Harness::builder()
+            .with_size(vec2(1080.0, 800.0))
+            .build_ui_state(
+                |ui, app: &mut ThinodaApp| {
+                    app.draw(ui);
+                    show(ui.ctx(), app);
+                },
+                app,
+            );
+        open(&h.ctx, h.state().doc().unwrap(), id).unwrap();
+        h.run_steps(5);
+        for label in [
+            "Add row",
+            "Close Window",
+            "Keep editing",
+            "Close Window",
+            "Discard draft",
+        ] {
+            h.get_by_role_and_label(egui::Role::Button, t(label))
+                .click();
+            h.run_steps(5);
+        }
+        assert!(h.query_by_label(t("Smart Object data")).is_none());
+        assert!(!h.state().any_modal_open());
+        assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
     }
 
     #[test]

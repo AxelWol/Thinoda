@@ -30,6 +30,8 @@ pub(crate) enum ThemeDialog {
 pub(crate) struct ThemeDraft {
     source: (String, usize, u64),
     theme: CustomTheme,
+    original: CustomTheme,
+    confirm_discard: bool,
     role: usize,
     error: Option<String>,
     gesture: Option<ThemeGesture>,
@@ -74,6 +76,8 @@ impl ThinodaApp {
         let source = (doc.key.clone(), doc.doc.active_index(), doc.doc.state_id());
         self.theme_dialog = Some(ThemeDialog::Edit(Box::new(ThemeDraft {
             source,
+            original: theme.clone(),
+            confirm_discard: false,
             theme,
             role: 0,
             error: None,
@@ -230,11 +234,6 @@ impl ThinodaApp {
         let Some(mut dialog) = self.theme_dialog.take() else {
             return;
         };
-        if !egui::Popup::is_any_open(ctx)
-            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-        {
-            return;
-        }
         let mut keep = true;
         match &mut dialog {
             ThemeDialog::Remove(name) => {
@@ -330,144 +329,143 @@ impl ThinodaApp {
                 .icon(thinoda_ui::icons::THEME)
                 .labels(&labels)
                 .modal(true)
-                .close_on_backdrop(true)
-                .default_width(600.0)
+                .enabled(!draft.confirm_discard)
+                .default_width(660.0)
                 .default_height(700.0)
                 .min_size(egui::vec2(400.0, 360.0))
-                .scroll(false)
-                .show(ctx, |ui| {
-                    egui::ScrollArea::vertical()
-                        .auto_shrink([false, false])
-                        .min_scrolled_height((ctx.content_rect().height() - 200.0).max(180.0))
-                        .max_height((ctx.content_rect().height() - 200.0).max(180.0))
-                        .show(ui, |ui| {
-                            let label = ui.label(t("Theme name"));
-                            ui.text_edit_singleline(&mut draft.theme.name)
-                                .labelled_by(label.id);
-                            widgets::property_field(ui, t("Base theme"), |ui| {
-                                egui::ComboBox::from_id_salt("custom_base")
-                                    .selected_text(t(
-                                        Theme::builtin(&draft.theme.base_theme_id).name
-                                    ))
-                                    .show_ui(ui, |ui| {
-                                        for id in Theme::IDS {
-                                            ui.selectable_value(
-                                                &mut draft.theme.base_theme_id,
-                                                id.into(),
-                                                t(Theme::builtin(id).name),
-                                            );
-                                        }
-                                    })
-                                    .response
-                            });
-                            widgets::property_field(ui, t("Theme Font"), |ui| {
-                                font_selector(
-                                    ui,
-                                    &mut self.fonts,
-                                    &mut draft.theme.font_family,
-                                    t("Default"),
-                                )
-                            });
-                            edit_color(
+                .fit_content_height(false)
+                .show_with_footer(
+                    ctx,
+                    &[t("Apply Theme"), t("Save to Library"), t("Cancel")],
+                    |ui| {
+                        let label = ui.strong(t("Theme name"));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut draft.theme.name)
+                                .desired_width(f32::INFINITY),
+                        )
+                        .labelled_by(label.id);
+                        widgets::property_field(ui, t("Base theme"), |ui| {
+                            egui::ComboBox::from_id_salt("custom_base")
+                                .selected_text(t(Theme::builtin(&draft.theme.base_theme_id).name))
+                                .show_ui(ui, |ui| {
+                                    for id in Theme::IDS {
+                                        ui.selectable_value(
+                                            &mut draft.theme.base_theme_id,
+                                            id.into(),
+                                            t(Theme::builtin(id).name),
+                                        );
+                                    }
+                                })
+                                .response
+                        });
+                        widgets::property_field(ui, t("Theme Font"), |ui| {
+                            font_selector(
                                 ui,
-                                t("Light background"),
-                                &mut draft.theme.light_background,
-                            );
-                            edit_color(ui, t("Dark background"), &mut draft.theme.dark_background);
-                            let columns = ((ui.available_width() / 180.0).floor() as usize).max(1);
-                            egui::Grid::new("theme_palette")
-                                .num_columns(columns)
-                                .show(ui, |ui| {
-                                    for (index, color) in draft.theme.palette.iter_mut().enumerate()
-                                    {
-                                        ui.vertical(|ui| {
-                                            ui.set_width(170.0);
-                                            edit_color(
-                                                ui,
-                                                &format!("{} {}", t("Palette color"), index + 1),
-                                                color,
-                                            );
-                                        });
-                                        if (index + 1) % columns == 0 {
-                                            ui.end_row();
+                                &mut self.fonts,
+                                &mut draft.theme.font_family,
+                                t("Default"),
+                            )
+                        });
+                        edit_color(ui, t("Light background"), &mut draft.theme.light_background);
+                        edit_color(ui, t("Dark background"), &mut draft.theme.dark_background);
+                        let columns = ((ui.available_width() / 180.0).floor() as usize).max(1);
+                        let cell_width = (ui.available_width()
+                            - ui.spacing().item_spacing.x * (columns - 1) as f32)
+                            / columns as f32;
+                        egui::Grid::new("theme_palette")
+                            .num_columns(columns)
+                            .show(ui, |ui| {
+                                for (index, color) in draft.theme.palette.iter_mut().enumerate() {
+                                    ui.vertical(|ui| {
+                                        ui.set_width(cell_width.min(170.0));
+                                        edit_color(
+                                            ui,
+                                            &format!("{} {}", t("Palette color"), index + 1),
+                                            color,
+                                        );
+                                    });
+                                    if (index + 1) % columns == 0 {
+                                        ui.end_row();
+                                    }
+                                }
+                            });
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .add_enabled(
+                                    draft.theme.palette.len() < 16,
+                                    egui::Button::new(t("Add color")),
+                                )
+                                .clicked()
+                            {
+                                draft.theme.palette.push(Color::rgb(46, 124, 246));
+                            }
+                            if ui
+                                .add_enabled(
+                                    draft.theme.palette.len() > 1,
+                                    egui::Button::new(t("Remove last color")),
+                                )
+                                .clicked()
+                            {
+                                draft.theme.palette.pop();
+                            }
+                        });
+                        widgets::section_heading(ui, t("Preview"));
+                        let (sheet, ids) = preview(&draft.theme);
+                        let layout = layout_sheet(
+                            &sheet,
+                            &thinoda_canvas::EguiMeasure::new(ui.ctx()),
+                            ui.visuals().dark_mode,
+                        );
+                        let (rect, _) = ui.allocate_exact_size(
+                            vec2(ui.available_width(), 160.0),
+                            egui::Sense::hover(),
+                        );
+                        thinoda_canvas::paint_thumbnail(
+                            ui.painter(),
+                            &sheet,
+                            &layout,
+                            rect,
+                            ui.visuals().dark_mode,
+                        );
+                        widgets::property_field(ui, t("Topic role"), |ui| {
+                            egui::ComboBox::from_id_salt("custom_role")
+                                .selected_text(t(ROLES[draft.role].1))
+                                .show_ui(ui, |ui| {
+                                    for (index, (_, label)) in ROLES.into_iter().enumerate() {
+                                        ui.selectable_value(&mut draft.role, index, t(label));
+                                    }
+                                })
+                                .response
+                        });
+                        let resolved =
+                            resolve_style(&sheet, ids[draft.role], ui.visuals().dark_mode);
+                        let style = draft.theme.roles.get_mut(ROLES[draft.role].0);
+                        ui.push_id(draft.role, |ui| {
+                            edit_role(ui, style, &resolved, &mut self.fonts)
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button(t("Reset role")).clicked() && activation_allowed {
+                                *style = TopicStyle::default();
+                            }
+                            egui::ComboBox::from_id_salt("role_preset")
+                                .selected_text(t("Role preset"))
+                                .show_ui(ui, |ui| {
+                                    for name in PRESETS {
+                                        if ui.button(t(name)).clicked() && activation_allowed {
+                                            *style = preset(name).unwrap().style;
+                                            ui.close();
                                         }
                                     }
-                                });
-                            ui.horizontal(|ui| {
-                                if ui
-                                    .add_enabled(
-                                        draft.theme.palette.len() < 16,
-                                        egui::Button::new(t("Add color")),
-                                    )
-                                    .clicked()
-                                {
-                                    draft.theme.palette.push(Color::rgb(46, 124, 246));
-                                }
-                                if ui
-                                    .add_enabled(
-                                        draft.theme.palette.len() > 1,
-                                        egui::Button::new(t("Remove last color")),
-                                    )
-                                    .clicked()
-                                {
-                                    draft.theme.palette.pop();
-                                }
-                            });
-                            let (sheet, ids) = preview(&draft.theme);
-                            let layout = layout_sheet(
-                                &sheet,
-                                &thinoda_canvas::EguiMeasure::new(ui.ctx()),
-                                ui.visuals().dark_mode,
-                            );
-                            let (rect, _) = ui.allocate_exact_size(
-                                vec2(ui.available_width(), 160.0),
-                                egui::Sense::hover(),
-                            );
-                            thinoda_canvas::paint_thumbnail(
-                                ui.painter(),
-                                &sheet,
-                                &layout,
-                                rect,
-                                ui.visuals().dark_mode,
-                            );
-                            widgets::property_field(ui, t("Topic role"), |ui| {
-                                egui::ComboBox::from_id_salt("custom_role")
-                                    .selected_text(t(ROLES[draft.role].1))
-                                    .show_ui(ui, |ui| {
-                                        for (index, (_, label)) in ROLES.into_iter().enumerate() {
-                                            ui.selectable_value(&mut draft.role, index, t(label));
-                                        }
-                                    })
-                                    .response
-                            });
-                            let resolved =
-                                resolve_style(&sheet, ids[draft.role], ui.visuals().dark_mode);
-                            let style = draft.theme.roles.get_mut(ROLES[draft.role].0);
-                            ui.push_id(draft.role, |ui| {
-                                edit_role(ui, style, &resolved, &mut self.fonts)
-                            });
-                            ui.horizontal(|ui| {
-                                if ui.button(t("Reset role")).clicked() && activation_allowed {
-                                    *style = TopicStyle::default();
-                                }
-                                egui::ComboBox::from_id_salt("role_preset")
-                                    .selected_text(t("Role preset"))
-                                    .show_ui(ui, |ui| {
-                                        for name in PRESETS {
-                                            if ui.button(t(name)).clicked() && activation_allowed {
-                                                *style = preset(name).unwrap().style;
-                                                ui.close();
-                                            }
-                                        }
-                                    })
-                                    .response
-                                    .accessible_name(t("Role preset"));
-                            });
+                                })
+                                .response
+                                .accessible_name(t("Role preset"));
                         });
-                    if let Some(error) = &draft.error {
-                        ui.colored_label(ui.visuals().error_fg_color, error);
-                    }
-                    ui.horizontal_wrapped(|ui| {
+                        if let Some(error) = &draft.error {
+                            ui.colored_label(ui.visuals().error_fg_color, error);
+                        }
+                        crate::ui::reveal_changed_focus(ui);
+                    },
+                    |ui, ()| {
                         apply = widgets::primary_button(ui, t("Apply Theme")).clicked()
                             && activation_allowed;
                         save = widgets::secondary_button(ui, t("Save to Library")).clicked()
@@ -477,8 +475,8 @@ impl ThinodaApp {
                         {
                             keep = false;
                         }
-                    });
-                });
+                    },
+                );
                 if !activation_allowed {
                     if let Some(gesture) = &draft.gesture {
                         draft.theme = gesture.theme.clone();
@@ -491,7 +489,13 @@ impl ThinodaApp {
                 if !pointer_down {
                     draft.gesture = None;
                 }
-                if response.close_requested && activation_allowed {
+                if crate::ui::dismiss_draft(
+                    ctx,
+                    t("Custom Theme Editor"),
+                    &mut draft.confirm_discard,
+                    response.close_requested && activation_allowed,
+                    || draft.theme != draft.original,
+                ) {
                     keep = false;
                 }
                 if keep && (apply || save) {
@@ -503,6 +507,7 @@ impl ThinodaApp {
                         themes.push(draft.theme.clone());
                         match self.store_custom_themes(themes) {
                             Ok(()) => {
+                                draft.original = draft.theme.clone();
                                 draft.error = None;
                                 self.toasts.success(if self.services.paths.is_some() {
                                     t("Theme saved")

@@ -234,11 +234,7 @@ impl ThinodaApp {
             _ => "Delete Relationship",
         };
         delete.push(canvas(label, Action::Delete));
-        grouped(vec![
-            vec![self.view_menu(true)],
-            vec![cmd("Command Palette…", Cmd::Palette)],
-            delete,
-        ])
+        grouped(vec![vec![self.view_menu(true)], delete])
     }
 
     fn blank_menu(&self) -> Vec<CtxEntry> {
@@ -256,7 +252,6 @@ impl ThinodaApp {
                 self.short_select_menu(),
                 self.board_options_menu(None),
                 self.grid_menu(),
-                self.align_menu(false),
                 self.view_menu(false),
                 cmd("Manage Zones", Cmd::Zones),
             ],
@@ -274,7 +269,6 @@ impl ThinodaApp {
                     ),
                 ],
             }],
-            vec![cmd("Command Palette…", Cmd::Palette)],
         ])
     }
 
@@ -282,15 +276,30 @@ impl ThinodaApp {
         if !self.command_available(&Cmd::EditFimNode) {
             return Vec::new();
         }
-        vec![
-            cmd("Edit FIM node", Cmd::EditFimNode),
-            cmd("Add FIM child", Cmd::AddFimChild),
-            cmd("Insert FIM node before", Cmd::InsertFimBefore),
-            cmd("Insert FIM node after", Cmd::InsertFimAfter),
-        ]
+        vec![submenu(
+            "FIM",
+            vec![
+                cmd("Insert FIM node before", Cmd::InsertFimBefore),
+                cmd("Insert FIM node after", Cmd::InsertFimAfter),
+            ],
+        )]
     }
 
     fn topic_menu(&self, target: Target) -> Vec<CtxEntry> {
+        let mut primary = if self.command_available(&Cmd::EditFimNode) {
+            vec![
+                cmd("Edit FIM node", Cmd::EditFimNode),
+                cmd("Add FIM child", Cmd::AddFimChild),
+            ]
+        } else {
+            vec![
+                canvas("Topic", Action::InsertSibling),
+                canvas("Subtopic", Action::InsertChild),
+            ]
+        };
+        if target.branch {
+            primary.push(canvas("Collapse / Expand", Action::ToggleCollapse));
+        }
         let mut submenus = Vec::new();
         if target.link {
             submenus.push(cmd("Open Link", Cmd::OpenLink));
@@ -299,34 +308,11 @@ impl ThinodaApp {
             self.add_menu(),
             self.structure_menu(),
             self.format_menu(target),
-            self.zones_menu(),
-            self.board_options_menu(None),
-            self.grid_menu(),
-            self.align_menu(false),
-        ]);
-        submenus.extend([
-            self.select_menu(),
-            self.tools_menu(),
+            self.topic_board_menu(),
             self.ai_menu(),
             self.view_menu(false),
         ]);
-        let mut collapse = Vec::new();
-        if target.branch {
-            collapse.push(canvas("Collapse / Expand", Action::ToggleCollapse));
-        }
-        grouped(vec![
-            self.fim_group(),
-            vec![
-                canvas("Topic", Action::InsertSibling),
-                canvas("Subtopic", Action::InsertChild),
-                canvas("Parent Topic", Action::InsertParent),
-            ],
-            clipboard(),
-            collapse,
-            submenus,
-            vec![cmd("Command Palette…", Cmd::Palette)],
-            delete_group(target),
-        ])
+        grouped(vec![primary, clipboard(), submenus, delete_group(target)])
     }
 
     fn board_menu(&self, target: Target) -> Vec<CtxEntry> {
@@ -337,23 +323,14 @@ impl ThinodaApp {
         if target.link {
             create.push(cmd("Open Link", Cmd::OpenLink));
         }
-        let mut submenus = Vec::new();
+        let mut submenus = vec![self.format_menu(target)];
         if target.cards && !target.objects {
             submenus.push(self.add_menu());
         }
         submenus.extend([
             self.board_options_menu(Some(target)),
-            self.grid_menu(),
             self.align_menu(true),
-            submenu(
-                "Layout",
-                Self::layout_commands()
-                    .into_iter()
-                    .map(|(command, label)| cmd(label, command))
-                    .collect(),
-            ),
-            self.short_select_menu(),
-            self.tools_menu(),
+            self.zones_menu(),
         ]);
         if target.cards || target.objects {
             submenus.push(self.ai_menu());
@@ -361,17 +338,13 @@ impl ThinodaApp {
         submenus.push(self.view_menu(false));
         let mut clipboard = clipboard();
         clipboard.insert(2, cmd("Copy as draw.io", Cmd::CopyAsDrawio));
-        let mut properties = vec![self.format_menu(target)];
         if self.selected_smart_object().is_some() {
-            properties.push(submenu("Data", vec![cmd("Edit data…", Cmd::EditSmartData)]));
+            create.push(cmd("Edit data…", Cmd::EditSmartData));
         }
-        properties.push(self.zones_menu());
         grouped(vec![
             create,
             clipboard,
-            properties,
             submenus,
-            vec![cmd("Command Palette…", Cmd::Palette)],
             vec![canvas("Delete", Action::Delete)],
         ])
     }
@@ -431,7 +404,9 @@ impl ThinodaApp {
         submenu(
             "Structure",
             grouped(vec![
+                vec![self.select_menu()],
                 vec![
+                    canvas("Parent Topic", Action::InsertParent),
                     canvas("Indent", Action::Indent),
                     canvas("Outdent", Action::Outdent),
                 ],
@@ -444,6 +419,7 @@ impl ThinodaApp {
                     canvas("Sort Children Descending", Action::SortDescending),
                 ],
                 vec![cmd("New Sheet from Topic", Cmd::NewSheetFromTopic)],
+                self.fim_group(),
             ]),
         )
     }
@@ -567,7 +543,7 @@ impl ThinodaApp {
         }
     }
 
-    fn board_options_menu(&self, target: Option<Target>) -> CtxEntry {
+    fn board_view_actions(&self) -> Vec<CtxEntry> {
         let (root, minimap) = self.doc().map_or((SheetRootMode::Central, false), |doc| {
             let sheet = doc.doc.sheet();
             (sheet.root_mode, doc.view.show_minimap)
@@ -577,11 +553,15 @@ impl ThinodaApp {
         } else {
             cmd("Hide central topic", Cmd::BoardRoot(SheetRootMode::Hidden))
         };
-        let mut groups = vec![vec![
+        vec![
             cmd("Zoom to selection", Cmd::BoardZoomSelection),
             root,
             check("Board minimap", Cmd::BoardMinimap, minimap),
-        ]];
+        ]
+    }
+
+    fn board_options_menu(&self, target: Option<Target>) -> CtxEntry {
+        let mut groups = vec![self.board_view_actions()];
         if let Some(target) = target {
             let mut organize = vec![
                 cmd(
@@ -608,14 +588,41 @@ impl ThinodaApp {
             }
             groups.push(organize);
             if target.objects {
-                groups.push(layer_commands());
+                groups.push(vec![submenu("Layers", layer_commands())]);
             }
             groups.push(vec![
                 cmd("Rotate left", Cmd::BoardAction(BoardAction::Rotate(-15.0))),
                 cmd("Rotate right", Cmd::BoardAction(BoardAction::Rotate(15.0))),
             ]);
+            groups.push(vec![
+                submenu(
+                    "Layout",
+                    Self::layout_commands()
+                        .into_iter()
+                        .map(|(command, label)| cmd(label, command))
+                        .collect(),
+                ),
+                self.grid_menu(),
+                self.tools_menu(),
+                self.short_select_menu(),
+            ]);
         }
         submenu("Board", grouped(groups))
+    }
+
+    fn topic_board_menu(&self) -> CtxEntry {
+        submenu(
+            "Board",
+            grouped(vec![
+                self.board_view_actions(),
+                vec![
+                    self.tools_menu(),
+                    self.grid_menu(),
+                    self.align_menu(false),
+                    self.zones_menu(),
+                ],
+            ]),
+        )
     }
 
     fn grid_menu(&self) -> CtxEntry {
@@ -657,6 +664,7 @@ impl ThinodaApp {
                 } else {
                     Vec::new()
                 },
+                vec![cmd("Command Palette…", Cmd::Palette)],
             ]),
         )
     }
@@ -778,7 +786,7 @@ mod tests {
             if let CtxEntry::Submenu { label, entries, .. } = entry {
                 assert!(!entries.is_empty());
                 let limit = match *label {
-                    "Board" => 14,
+                    "Board" => 13,
                     "Tools" => 13,
                     _ => 12,
                 };
@@ -813,7 +821,7 @@ mod tests {
             app.annotation_menu(),
         ] {
             assert!(depth(&entries) <= 2, "{entries:#?}");
-            check_limits(&entries, 23);
+            check_limits(&entries, 16);
             let mut seen = Vec::new();
             for_each_command(&entries, &mut |command| {
                 assert!(!seen.contains(command), "duplicate {command:?}");
@@ -845,7 +853,16 @@ mod tests {
     }
 
     #[test]
-    fn context_groups_keep_image_grid_and_alignment_in_the_requested_menus() {
+    fn context_groups_keep_drawing_tools_reachable_without_repeating_them_at_the_root() {
+        fn find<'a>(entries: &'a [CtxEntry], name: &str) -> Option<&'a [CtxEntry]> {
+            entries.iter().find_map(|entry| match entry {
+                CtxEntry::Submenu { label, entries, .. } if *label == name => {
+                    Some(entries.as_slice())
+                }
+                CtxEntry::Submenu { entries, .. } => find(entries, name),
+                _ => None,
+            })
+        }
         let app = ThinodaApp::headless();
         let target = Target {
             topics: true,
@@ -859,29 +876,7 @@ mod tests {
         let topic = app.topic_menu(target);
         let board = app.board_menu(target);
         for entries in [&blank, &topic, &board] {
-            let labels: Vec<_> = entries
-                .iter()
-                .filter_map(|entry| match entry {
-                    CtxEntry::Submenu { label, .. } => Some(*label),
-                    _ => None,
-                })
-                .collect();
-            assert!(
-                labels
-                    .windows(3)
-                    .any(|group| group == ["Board", "Grid", "Align"])
-            );
-            let submenu_entries = |name| {
-                entries
-                    .iter()
-                    .find_map(|entry| match entry {
-                        CtxEntry::Submenu { label, entries, .. } if *label == name => {
-                            Some(entries.as_slice())
-                        }
-                        _ => None,
-                    })
-                    .unwrap()
-            };
+            let submenu_entries = |name| find(entries, name).unwrap();
             let tools = submenu_entries("Tools");
             let tool_labels: Vec<_> = tools
                 .iter()
@@ -927,24 +922,31 @@ mod tests {
                     ..
                 }
             )));
+        }
+        assert!(find(&blank, "Align").is_none());
+        for entries in [&topic, &board] {
             assert_eq!(
-                submenu_entries("Align")
+                find(entries, "Align")
+                    .unwrap()
                     .iter()
                     .filter(|entry| matches!(entry, CtxEntry::Command { .. }))
                     .count(),
                 11
             );
-        }
-        for entries in [&topic, &board] {
-            assert!(entries.windows(2).any(|pair| matches!(
-                pair,
-                [
-                    CtxEntry::Submenu {
-                        label: "Styles",
-                        ..
-                    },
-                    CtxEntry::Submenu { label: "Zones", .. }
-                ]
+            assert!(find(entries, "Zones").is_some());
+            assert!(entries.iter().any(|e| matches!(
+                e,
+                CtxEntry::Submenu {
+                    label: "Styles",
+                    ..
+                }
+            )));
+            assert!(!entries.iter().any(|e| matches!(
+                e,
+                CtxEntry::Submenu {
+                    label: "Tools" | "Grid",
+                    ..
+                }
             )));
         }
     }
@@ -983,6 +985,7 @@ mod tests {
         for command in ThinodaApp::board_commands()
             .into_iter()
             .map(|(command, _)| command)
+            .filter(|command| !matches!(command, Cmd::BoardRoot(mode) if app.doc().unwrap().doc.sheet().root_mode == *mode))
             .chain(
                 ThinodaApp::arrangement_commands()
                     .into_iter()

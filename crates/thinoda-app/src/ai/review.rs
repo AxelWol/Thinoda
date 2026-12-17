@@ -136,6 +136,12 @@ impl ThinodaApp {
         let mut discard = false;
         let allowed = widgets::touch_activation_allowed(ctx);
         let labels = crate::i18n::dialog_labels();
+        let display_only = review.target.display_only;
+        let actions = if display_only {
+            &[t("Close")][..]
+        } else {
+            &[t("Apply AI Result"), t("Discard AI Result")][..]
+        };
         let _ = thinoda_ui::Dialog::new(
             egui::Id::unique("thinoda_ai_response"),
             t("Review AI Result"),
@@ -143,96 +149,89 @@ impl ThinodaApp {
         .icon(thinoda_ui::icons::AI)
         .labels(&labels)
         .open(&mut open)
-        .default_width(520.0)
-        .scroll(false)
-        .show(ctx, |ui| {
-            ui.set_max_width((ctx.content_rect().width() - 48.0).max(1.0));
-            ui.label(t(review.target.command.label()));
-            if let Some(doc) = self
-                .docs
-                .iter()
-                .find(|doc| Some(&doc.key) == review.target.doc_key.as_ref())
-                && let Some(topic) = review.target.topic.and_then(|id| doc.doc.sheet().topic(id))
-            {
-                ui.label(&topic.title);
-            }
-            if review.target.display_only {
-                widgets::caption(ui, t("This answer is shown only and is not applied."));
-            } else {
-                widgets::caption(ui, t("Nothing changes until you apply this result."));
-            }
-            if review.target.context_truncated {
-                widgets::caption(ui, t("Some items were left out of the AI context."));
-            }
-            ui.label(format!("{}: {}", t("Model"), review.result.model));
-            if review.result.kind == OutputKind::Map {
-                ui.label(t("This result creates a new map."));
-            }
-            if review.result.kind == OutputKind::Sheet
-                || review.target.board.as_ref().is_some_and(|r| r.new_sheet)
-            {
-                ui.label(t("Apply creates a new sheet. The source stays unchanged."));
-            }
-            if let Err(error) = validation
-                && !review.target.display_only
-            {
-                ui.label(RichText::new(error).color(ui.visuals().error_fg_color));
-            }
-            let any = review.proposal.is_none() || review.accepted.iter().any(|a| *a);
-            ui.horizontal_wrapped(|ui| {
+        .default_width(564.0)
+        .default_height(460.0)
+        .show_with_footer(
+            ctx,
+            actions,
+            |ui| {
+                ui.heading(t(review.target.command.label()));
+                if let Some(doc) = self
+                    .docs
+                    .iter()
+                    .find(|doc| Some(&doc.key) == review.target.doc_key.as_ref())
+                    && let Some(topic) =
+                        review.target.topic.and_then(|id| doc.doc.sheet().topic(id))
+                {
+                    ui.strong(&topic.title);
+                }
                 if review.target.display_only {
-                    discard = ui.button(t("Close")).clicked() && allowed;
-                    return;
+                    widgets::caption(ui, t("This answer is shown only and is not applied."));
+                } else {
+                    widgets::caption(ui, t("Nothing changes until you apply this result."));
                 }
-                apply = ui
-                    .add_enabled(
-                        validation.is_ok() && any,
-                        egui::Button::new(t("Apply AI Result")),
-                    )
-                    .clicked()
-                    && allowed;
-                discard = ui.button(t("Discard AI Result")).clicked() && allowed;
-            });
-            ui.separator();
-            if let (Some(lines), Some(proposal)) = (&lines, &review.proposal) {
-                if !proposal.summary.trim().is_empty() {
-                    widgets::caption(ui, &proposal.summary);
+                if review.target.context_truncated {
+                    widgets::caption(ui, t("Some items were left out of the AI context."));
                 }
-                widgets::caption(ui, t("Choose the changes to apply."));
-                let mut toggled = None;
-                egui::ScrollArea::vertical()
-                    .max_height((ctx.content_rect().height() - 250.0).max(40.0))
-                    .show(ui, |ui| {
-                        for (i, line) in lines.iter().enumerate() {
-                            let mut on = review.accepted[i];
-                            if ui.checkbox(&mut on, line.as_str()).changed() && allowed {
-                                toggled = Some((i, on));
-                            }
+                widgets::caption(ui, format!("{}: {}", t("Model"), review.result.model));
+                if review.result.kind == OutputKind::Map {
+                    ui.label(t("This result creates a new map."));
+                }
+                if review.result.kind == OutputKind::Sheet
+                    || review.target.board.as_ref().is_some_and(|r| r.new_sheet)
+                {
+                    ui.label(t("Apply creates a new sheet. The source stays unchanged."));
+                }
+                if let Err(error) = validation
+                    && !review.target.display_only
+                {
+                    ui.label(RichText::new(error).color(ui.visuals().error_fg_color));
+                }
+                ui.separator();
+                if let (Some(lines), Some(proposal)) = (&lines, &review.proposal) {
+                    if !proposal.summary.trim().is_empty() {
+                        widgets::caption(ui, &proposal.summary);
+                    }
+                    widgets::caption(ui, t("Choose the changes to apply."));
+                    let mut toggled = None;
+                    for (i, line) in lines.iter().enumerate() {
+                        let mut on = review.accepted[i];
+                        if ui.checkbox(&mut on, line.as_str()).changed() && allowed {
+                            toggled = Some((i, on));
                         }
-                    });
-                if let Some((i, on)) = toggled {
-                    set_accepted(proposal, &mut review.accepted, i, on);
+                    }
+                    if let Some((i, on)) = toggled {
+                        set_accepted(proposal, &mut review.accepted, i, on);
+                    }
+                    crate::ui::reveal_changed_focus(ui);
+                    return validation.is_ok() && review.accepted.iter().any(|a| *a);
                 }
-                return;
-            }
-            let text = match &review.result.output {
-                AiOutput::Text(text) => text.clone(),
-                AiOutput::Outline(outline) => {
-                    let mut text = outline.title.clone().unwrap_or_default();
-                    text.push('\n');
-                    outline_text(&outline.items, 0, &mut text);
-                    text
+                let text = match &review.result.output {
+                    AiOutput::Text(text) => text.clone(),
+                    AiOutput::Outline(outline) => {
+                        let mut text = outline.title.clone().unwrap_or_default();
+                        text.push('\n');
+                        outline_text(&outline.items, 0, &mut text);
+                        text
+                    }
+                };
+                ui.add(egui::TextEdit::multiline(&mut text.as_str()).desired_width(f32::INFINITY));
+                validation.is_ok() && review.proposal.is_none()
+            },
+            |ui, ready| {
+                if display_only {
+                    discard = widgets::secondary_button(ui, t("Close")).clicked() && allowed;
+                } else {
+                    apply = ui
+                        .add_enabled(ready, widgets::primary(ui, t("Apply AI Result")))
+                        .clicked()
+                        && allowed;
+                    discard =
+                        widgets::secondary_button(ui, t("Discard AI Result")).clicked() && allowed;
                 }
-            };
-            egui::ScrollArea::vertical()
-                .max_height((ctx.content_rect().height() - 250.0).max(40.0))
-                .show(ui, |ui| {
-                    ui.add(
-                        egui::TextEdit::multiline(&mut text.as_str()).desired_width(f32::INFINITY),
-                    );
-                });
-        });
-        if apply && !review.target.display_only {
+            },
+        );
+        if apply && open && !discard && !review.target.display_only {
             let result = if review.target.board.is_some() {
                 self.apply_board_ai(&review).map(|_| ())
             } else {
@@ -266,25 +265,23 @@ impl ThinodaApp {
         .labels(&labels)
         .open(&mut open)
         .default_width(520.0)
-        .scroll(false)
-        .show(ctx, |ui| {
-            ui.set_max_width((ctx.content_rect().width() - 48.0).max(1.0));
-            ui.label(t(pending.target.command.label()));
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(format!("{:.0}s", pending.started.elapsed().as_secs_f32()));
-                cancel = ui.button(t("Cancel AI Request")).clicked() && allowed;
-            });
-            widgets::caption(ui, t("Nothing changes until you apply this result."));
-            egui::ScrollArea::vertical()
-                .max_height((ctx.content_rect().height() - 220.0).max(40.0))
-                .show(ui, |ui| {
-                    ui.add(
-                        egui::TextEdit::multiline(&mut pending.preview.as_str())
-                            .desired_width(f32::INFINITY),
-                    );
+        .default_height(360.0)
+        .show_with_footer(
+            ctx,
+            &[t("Cancel AI Request")],
+            |ui| {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.strong(t(pending.target.command.label()));
+                    ui.label(format!("{:.0}s", pending.started.elapsed().as_secs_f32()));
                 });
-        });
+                widgets::caption(ui, t("Nothing changes until you apply this result."));
+                ui.add(egui::Label::new(&pending.preview).selectable(true).wrap());
+            },
+            |ui, ()| {
+                cancel = widgets::secondary_button(ui, t("Cancel AI Request")).clicked() && allowed;
+            },
+        );
         if cancel || (!open && allowed) {
             self.cancel_ai();
         }

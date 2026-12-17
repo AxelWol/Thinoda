@@ -492,12 +492,16 @@ impl ThinodaApp {
             .default_width(860.0)
             .default_height(700.0)
             .min_size(egui::vec2(360.0, 300.0))
-            .scroll(false)
-            .show(ctx, |ui| {
-            ui.label(RichText::new(&editor.title).weak());
-            ui.separator();
-            egui::ScrollArea::vertical().max_height((ctx.content_rect().height() - 190.0).max(140.0))
-                .show(ui, |ui| {
+            .fit_content_height(false)
+            .show_with_footer(ctx, &[t("Continue to print…"), t("Save print PDF…"), t("Close")], |ui| {
+                    ui.add(egui::Label::new(RichText::new(&editor.title).strong().size(15.0)).wrap());
+                    if let Some(message) = &self.printing.message {
+                        match message {
+                            Ok(key) => { ui.label(t(key)); }
+                            Err(error) => { ui.colored_label(Palette::of(ctx).danger, format!("{}: {error}", t("Printing failed"))); }
+                        }
+                    }
+                    ui.separator();
                     if ui.available_width() >= 680.0 {
                         ui.columns(2, |columns| {
                             columns[0].add_enabled_ui(!busy, |ui| editor.controls(ui));
@@ -514,36 +518,30 @@ impl ThinodaApp {
                     } else {
                         t("Continue opens the OS print dialog with printer selection and driver settings. The whole preview page, including margins, is fitted proportionally inside the selected printable area. Changing OS paper or orientation scales the page without reflow; driver options may further change output. Resolution here controls source detail, not printer quality.")
                     };
-                    ui.label(RichText::new(hint).small().weak());
+                    widgets::caption(ui, hint);
                     if editor.failed.is_some() && ui.button(t("Retry preview")).clicked() && activation_allowed {
                         editor.failed = None;
                     }
-                    if let Some(message) = &self.printing.message {
-                        match message {
-                            Ok(key) => { ui.label(t(key)); }
-                            Err(error) => { ui.colored_label(Palette::of(ctx).danger, format!("{}: {error}", t("Printing failed"))); }
-                        }
-                    }
-                });
-            ui.separator();
-            ui.horizontal_wrapped(|ui| {
-                ui.add_enabled_ui(editor.ready() && !busy, |ui| {
-                    print = widgets::primary_button(ui, t("Continue to print…")).clicked() && activation_allowed;
-                    save = widgets::secondary_button(ui, t("Save print PDF…")).clicked() && activation_allowed;
-                });
-                close = ui.add_enabled(!busy, egui::Button::new(t("Close"))).clicked() && activation_allowed;
+                    crate::ui::reveal_changed_focus(ui);
+                    editor.ready() && !busy
+            }, |ui, ready| {
+                print = ui.add_enabled(ready, widgets::primary(ui, t("Continue to print…"))).clicked() && activation_allowed;
+                save = ui.add_enabled_ui(ready, |ui| widgets::secondary_button(ui, t("Save print PDF…"))).inner.clicked() && activation_allowed;
+                close = ui.add_enabled_ui(!busy, |ui| widgets::secondary_button(ui, t("Close"))).inner.clicked() && activation_allowed;
                 if busy {
                     ui.spinner();
                     ui.label(t("Preparing print document…"));
                 }
             });
-            if !activation_allowed {
-                editor.settings = editor.gesture.as_ref().map_or(settings_before, |gesture| gesture.settings);
-            }
-            if !pointer_down {
-                editor.gesture = None;
-            }
-        });
+        if !activation_allowed {
+            editor.settings = editor
+                .gesture
+                .as_ref()
+                .map_or(settings_before, |gesture| gesture.settings);
+        }
+        if !pointer_down {
+            editor.gesture = None;
+        }
         if print || save {
             let document = Arc::clone(editor.rendered.as_ref().expect("ready print document"));
             if editor.gantt {

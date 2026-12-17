@@ -117,7 +117,10 @@ async function startBoard(page: Page) {
     return waitForSnapshot(page, "Before takeover");
 }
 
-async function recoveryTabs(page: Page, count: number) {
+// Initial focus starts before Maximize and Close. Individual raw downloads
+// follow the session's Restore action, then Restore All and Keep recovery data.
+async function recoveryTabs(page: Page, target: "restore" | "raw" | "keep" | number) {
+    const count = typeof target === "number" ? target : { restore: 3, raw: 4, keep: 6 }[target];
     await page.locator("#thinoda_canvas").focus();
     for (let i = 0; i < count; i++) {
         await page.keyboard.press("Tab");
@@ -182,7 +185,7 @@ test("held ink survives browser reload and repeated recovery handoffs", async ({
         await page.reload();
         await expect(page.locator("#loading")).toBeHidden({ timeout: 120_000 });
         const orphan = await waitForPendingInk(page, previousKey);
-        await recoveryTabs(page, 4);
+        await recoveryTabs(page, "restore");
         await page.keyboard.press("Enter");
         await expect.poll(async () => {
             const snapshots = await pendingInkSnapshots(page);
@@ -738,8 +741,7 @@ test("unreadable recovery data can be kept for a later launch", async ({ page },
     await page.setViewportSize({ width: 390, height: 844 });
     await frames(page);
     await page.screenshot({ path: testInfo.outputPath("incomplete-recovery-mobile.png") });
-    // Three title controls, Restore, Download raw, Restore All, Keep recovery data.
-    await recoveryTabs(page, 7);
+    await recoveryTabs(page, "keep");
     await page.keyboard.press("Enter");
     await frames(page);
     await page.setViewportSize({ width: 1252, height: 1278 });
@@ -790,8 +792,7 @@ test("raw recovery downloads preserve each corrupt stored value and other docume
         };
     }, [first.key, second.key, sourceKey]);
 
-    // Navigate the modal with the keyboard: title controls, first Restore, first raw download.
-    await recoveryTabs(page, 5);
+    await recoveryTabs(page, "raw");
     const firstRequest = page.waitForEvent("download", { timeout: 30_000 });
     await page.keyboard.press("Enter");
     const firstDownload = await firstRequest;
@@ -802,8 +803,8 @@ test("raw recovery downloads preserve each corrupt stored value and other docume
     await expect(alert).toHaveAttribute("lang", "en");
     expect(await page.evaluate(() => Reflect.get(window, "__rescueMediaType"))).toBe("application/octet-stream");
 
-    // The next two controls are the second Restore and the second raw download.
-    await recoveryTabs(page, 2);
+    // Restore acts on the entire session; each raw download is still a separate choice.
+    await recoveryTabs(page, 1);
     const secondRequest = page.waitForEvent("download", { timeout: 30_000 });
     await page.keyboard.press("Enter");
     const secondDownload = await secondRequest;
@@ -869,7 +870,7 @@ test("raw recovery preserves every JavaScript UTF-16 code unit without substitut
         };
     }, { key, emptyKey });
 
-    await recoveryTabs(page, 5);
+    await recoveryTabs(page, "raw");
     const request = page.waitForEvent("download", { timeout: 30_000 });
     await page.keyboard.press("Enter");
     const download = await request;
@@ -880,7 +881,7 @@ test("raw recovery preserves every JavaScript UTF-16 code unit without substitut
     units.forEach((unit, index) => expected.writeUInt16LE(unit, index * 2));
     expect(actual.length).toBe(expected.length);
     expect(actual.findIndex((byte, index) => byte !== expected[index]), "first mismatched byte").toBe(-1);
-    await recoveryTabs(page, 2);
+    await recoveryTabs(page, 1);
     const emptyRequest = page.waitForEvent("download", { timeout: 30_000 });
     await page.keyboard.press("Enter");
     const emptyDownload = await emptyRequest;
@@ -903,7 +904,7 @@ test("raw recovery refuses ambiguous storage keys without changing either record
     await openRescueFixture(page, records);
     const downloads: string[] = [];
     page.on("download", (download) => downloads.push(download.suggestedFilename()));
-    await recoveryTabs(page, 5);
+    await recoveryTabs(page, "raw");
     await page.keyboard.press("Enter");
     await expect(page.locator("#thinoda-recovery-download")).toHaveText(rescueError);
     expect(downloads).toEqual([]);
@@ -938,7 +939,7 @@ test("raw recovery failures report an error, keep originals, and allow retry", a
             return clear.call(this);
         };
     }, [record.key, sourceKey]);
-    await recoveryTabs(page, 5);
+    await recoveryTabs(page, "raw");
 
     async function expectFailure() {
         await page.evaluate(() => {
@@ -1056,7 +1057,7 @@ test("a recovery load that fails after discovery offers raw download without dis
     await page.evaluate(({ key, value }) => localStorage.setItem(key, value), {
         key: snapshot.key, value: corrupt,
     });
-    await recoveryTabs(page, 4);
+    await recoveryTabs(page, "restore");
     await page.keyboard.press("Enter");
     await expect(page.locator("#thinoda-recovery-discovery")).toHaveText(
         "Some recovery data could not be checked. Keep existing storage and save your work.",
@@ -1064,7 +1065,7 @@ test("a recovery load that fails after discovery offers raw download without dis
     expect(await page.evaluate((key) => localStorage.getItem(key), snapshot.key)).toBe(corrupt);
 
     // The failed restore changes the dialog contents, so its focus order restarts.
-    await recoveryTabs(page, 5);
+    await recoveryTabs(page, "raw");
     const request = page.waitForEvent("download", { timeout: 30_000 });
     await page.keyboard.press("Enter");
     const download = await request;
@@ -1085,7 +1086,7 @@ test.describe("raw recovery on a narrow German viewport", () => {
             Reflect.set(window, "__restoreRescueUrl", () => { URL.createObjectURL = original; });
             URL.createObjectURL = () => { throw new DOMException("download denied", "SecurityError"); };
         });
-        await recoveryTabs(page, 5);
+        await recoveryTabs(page, "raw");
         await page.keyboard.press("Enter");
         const alert = page.locator("#thinoda-recovery-download");
         await expect(alert).toHaveAttribute("lang", "de");

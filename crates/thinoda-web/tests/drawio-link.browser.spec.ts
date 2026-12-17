@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { command, frames, saveAs, zipEntry } from "./board-browser-helpers";
+import { command, dialogAction, frames, saveAs, zipEntry } from "./board-browser-helpers";
 
 test.use({
     viewport: { width: 1252, height: 1278 },
@@ -45,15 +45,6 @@ function publishedLink() {
         + `<mxGeometry x="20" y="30" width="100" height="60" as="geometry"/>`
         + `</mxCell></root></mxGraphModel></diagram></mxfile>`;
     return `https://example.invalid/published#R${encodeURIComponent(xml)}`;
-}
-
-async function clickAction(page: Page, x: number, y: number) {
-    await page.mouse.move(x, y);
-    await expect.poll(() => page.locator("#thinoda_canvas").evaluate(
-        (canvas) => (canvas as HTMLCanvasElement).style.cursor,
-    )).toBe("pointer");
-    await page.mouse.click(x, y);
-    await frames(page);
 }
 
 async function enterLink(page: Page, link = publishedLink()) {
@@ -107,7 +98,7 @@ test("imports published links locally with cancelable conversion consent", async
     expect(canceled.sheets[canceled.active_sheet]).toEqual(before.sheets[before.active_sheet]);
 
     await enterLink(page);
-    await clickAction(page, 670, 832);
+    await dialogAction(page, "import");
     const imported = contentFrom(await saveAs(page, "link-imported.thinoda"));
     const sheet = imported.sheets[imported.active_sheet];
     expect(sheet.title).toBe("Linked page");

@@ -1122,6 +1122,22 @@ fn map_double_click_opens_the_schema_editor_instead_of_inline_title_editing() {
     let doc = &h.state().docs[0];
     let center = doc.view.selected_topic_rect(&doc.doc).unwrap().center();
     assert!(doc.view.canvas_rect().contains(center));
+    assert_fim_editor_on_double_click(&mut h, center);
+}
+
+#[test]
+fn outliner_double_click_opens_the_same_fim_editor_as_the_map() {
+    let mut app = app();
+    app.mode = thinoda_app::app::CenterMode::Outliner;
+    let mut h = harness(app);
+    let center = h
+        .get_by_role_and_label(Role::Button, "Postal code")
+        .rect()
+        .center();
+    assert_fim_editor_on_double_click(&mut h, center);
+}
+
+fn assert_fim_editor_on_double_click(h: &mut Harness<'_, ThinodaApp>, center: egui::Pos2) {
     h.hover_at(center);
     for _ in 0..2 {
         for pressed in [true, false] {

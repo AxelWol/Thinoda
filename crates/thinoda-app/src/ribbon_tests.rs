@@ -452,7 +452,7 @@ fn desktop_outliner_category_switch_reveals_the_new_menu_start() {
     h.run_steps(4);
     h.key_press_modifiers(Modifiers::ALT, Key::Num7);
     h.run_steps(4);
-    h.get_by_role_and_label(Role::Button, t("Rotate right"))
+    h.get_by_role_and_label(Role::Button, t("Canvas settings"))
         .scroll_to_me();
     h.run_steps(5);
     h.key_press_modifiers(Modifiers::ALT, Key::Num4);

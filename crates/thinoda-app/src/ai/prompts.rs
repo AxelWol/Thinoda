@@ -29,6 +29,7 @@ pub struct PromptEditor {
     prompt: SavedPrompt,
     existing: bool,
     confirm_delete: bool,
+    confirm_discard: bool,
     error: Option<String>,
     viewport: egui::ViewportId,
     composing: bool,
@@ -46,6 +47,7 @@ impl ThinodaApp {
             }),
             existing,
             confirm_delete: false,
+            confirm_discard: false,
             error: None,
             viewport: self.current_viewport,
             composing: false,
@@ -114,22 +116,20 @@ impl ThinodaApp {
         let mut delete = false;
         let mut cancel = false;
         let labels = crate::i18n::dialog_labels();
-        let response = thinoda_ui::Dialog::new(
-            egui::Id::unique("saved_prompt_editor"),
-            t("Edit saved prompt"),
-        )
+        let title = t(if editor.existing {
+            "Edit saved prompt"
+        } else {
+            "New prompt"
+        });
+        let response = thinoda_ui::Dialog::new(egui::Id::unique("saved_prompt_editor"), title)
         .icon(thinoda_ui::icons::AI)
         .labels(&labels)
         .modal(true)
-        .close_on_backdrop(true)
-        .default_width(440.0)
+        .enabled(!editor.confirm_discard)
+        .default_width(480.0)
         .default_height(520.0)
         .min_size(egui::vec2(320.0, 240.0))
-        .scroll(false)
-        .show(ctx, |ui| {
-            egui::ScrollArea::vertical()
-                .max_height((ctx.content_rect().height() - 160.0).max(80.0))
-                .show(ui, |ui| {
+        .show_with_footer(ctx, &[t("Save prompt"), t("Cancel")], |ui| {
                     widgets::caption(ui, t("Prompts are saved locally in settings. Do not include passwords or secrets."));
                     let name = ui.label(t("Prompt name"));
                     ui.add(egui::TextEdit::singleline(&mut editor.prompt.name)
@@ -147,22 +147,35 @@ impl ThinodaApp {
                     if editor.confirm_delete {
                         ui.label(t("Delete this saved prompt?"));
                         ui.horizontal_wrapped(|ui| {
-                            delete = ui.button(t("Confirm Delete")).clicked() && allowed;
+                            delete = widgets::danger_button(ui, t("Confirm Delete")).clicked() && allowed;
                             if ui.button(t("Keep prompt")).clicked() && allowed {
                                 editor.confirm_delete = false;
                             }
                         });
+                    } else if editor.existing && widgets::danger_button(ui, t("Delete prompt")).clicked() && allowed {
+                        editor.confirm_delete = true;
                     }
-                });
-            ui.horizontal_wrapped(|ui| {
-                save = ui.add_enabled(!editor.confirm_delete && !editor.composing, egui::Button::new(t("Save prompt"))).clicked() && allowed;
-                cancel = ui.button(t("Cancel")).clicked() && allowed;
-                if editor.existing && ui.button(t("Delete prompt")).clicked() && allowed {
-                    editor.confirm_delete = true;
-                }
-            });
+                    crate::ui::reveal_changed_focus(ui);
+                    !editor.confirm_delete && !editor.composing
+        }, |ui, ready| {
+                save = ui.add_enabled(ready, widgets::primary(ui, t("Save prompt"))).clicked() && allowed;
+                cancel = widgets::secondary_button(ui, t("Cancel")).clicked() && allowed;
         });
-        if cancel || (response.close_requested && allowed && !editor.composing) {
+        if cancel
+            || crate::ui::dismiss_draft(
+                ctx,
+                title,
+                &mut editor.confirm_discard,
+                response.close_requested && allowed && !editor.composing,
+                || {
+                    if editor.existing {
+                        !editor.original.contains(&editor.prompt)
+                    } else {
+                        !editor.prompt.name.is_empty() || !editor.prompt.text.is_empty()
+                    }
+                },
+            )
+        {
             return;
         }
         if save || delete {

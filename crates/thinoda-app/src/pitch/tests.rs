@@ -518,6 +518,49 @@ fn presentation_order_controls_commit_only_on_apply() {
 }
 
 #[test]
+fn closing_an_edited_deck_requires_a_choice_and_escape_preserves_the_draft() {
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(390.0, 740.0))
+        .build_ui_state(|ui, app: &mut ThinodaApp| app.draw(ui), setup(true));
+    let ctx = h.ctx.clone();
+    let before = h.state().doc().unwrap().doc.workbook().clone();
+    h.state_mut().exec(&ctx, Cmd::EditPresentation);
+    h.run_steps(5);
+    h.state_mut()
+        .pitch
+        .editor
+        .as_mut()
+        .unwrap()
+        .sheet
+        .presentation
+        .slides[0]
+        .title = "Keep this".into();
+    h.key_press(egui::Key::Escape);
+    h.run_steps(5);
+    h.get_by_label(t("Discard draft"));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(5);
+    assert!(h.query_by_label(t("Discard draft")).is_none());
+    assert_eq!(
+        h.state()
+            .pitch
+            .editor
+            .as_ref()
+            .unwrap()
+            .sheet
+            .presentation
+            .slides[0]
+            .title,
+        "Keep this"
+    );
+    h.get_by_role_and_label(egui::Role::Button, t("Cancel"))
+        .click();
+    h.run_steps(4);
+    assert!(h.state().pitch.editor.is_none());
+    assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
+}
+
+#[test]
 fn small_presentation_dialog_is_read_only_until_apply_and_cancel_is_reachable() {
     let app = setup(false);
     let mut h = Harness::builder()
@@ -677,6 +720,8 @@ fn powerpoint_editor_action_applies_one_draft_and_opens_the_existing_export_flow
         .slides[0]
         .title = "Export this draft".into();
     h.run_steps(3);
+    h.get_by_label("Export a copy").click();
+    h.run_steps(3);
     let export = h.get_by_label("Apply and export PowerPoint");
     assert!(
         h.ctx.content_rect().contains_rect(export.rect()),
@@ -733,7 +778,7 @@ fn viewport_editor_footer_actions_are_clickable_at_wide_and_narrow_sizes() {
         let ctx = h.ctx.clone();
         h.state_mut().exec(&ctx, Cmd::EditPresentation);
         h.run_steps(4);
-        for label in ["Apply", "Cancel", "Apply and export PowerPoint"] {
+        for label in ["Apply", "Cancel", "Export a copy"] {
             let rect = h
                 .get_by_role_and_label(egui::accesskit::Role::Button, t(label))
                 .rect();
@@ -750,6 +795,9 @@ fn viewport_editor_footer_actions_are_clickable_at_wide_and_narrow_sizes() {
                 "{label} is clipped at {size:?}: {rect:?}"
             );
         }
+        h.get_by_role_and_label(egui::accesskit::Role::Button, t("Export a copy"))
+            .click();
+        h.run_steps(3);
         h.get_by_role_and_label(
             egui::accesskit::Role::Button,
             t("Apply and export PowerPoint"),

@@ -477,6 +477,25 @@ fn failed_binding_advance_cannot_be_hidden_by_a_successful_transcript_write() {
 }
 
 #[test]
+fn local_history_confirmation_blocks_workspace_shortcuts_until_dismissed() {
+    let (_dir, mut app, _) = fixture();
+    app.ai.chat.open = true;
+    app.ai.chat.history.confirm = Some(Action::DeleteAll);
+    let mut h = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(1024.0, 720.0))
+        .build_ui_state(|ui, app: &mut ThinodaApp| app.draw(ui), app);
+    h.run_steps(4);
+    assert!(h.state().any_modal_open());
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::N);
+    h.run_steps(3);
+    assert_eq!(h.state().docs.len(), 1);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    assert!(!h.state().any_modal_open());
+    assert!(h.state().ai.chat.open);
+}
+
+#[test]
 fn history_confirmation_cannot_follow_a_document_or_viewport_switch() {
     let (_dir, mut app, key) = fixture();
     app.ai.chat.history.confirm = Some(Action::Enable);

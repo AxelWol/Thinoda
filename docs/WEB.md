@@ -108,7 +108,7 @@ features work differently:
 | Show in folder, settings folder, cloud folder picker | Native folder actions are hidden. Settings > Cloud offers browser storage usage/persistence controls; API connections are unavailable in default builds during the provider-registration pause. See [CLOUD-STORAGE.md](CLOUD-STORAGE.md). |
 | Single instance, file associations, CLI `--convert` | Not applicable. Each tab is independent. |
 | Separate native Gantt window | **View > Gantt Chart** opens an in-app window over the same document instead of a separate OS window. |
-| Native Pitch window/fullscreen | **View > Pitch** opens an embedded player. **Expand Player** fills more of the tab, not the operating system's fullscreen mode. |
+| Native Pitch window/fullscreen | **View > Slides > Pitch** opens an embedded player. **Expand Player** fills more of the tab, not the operating system's fullscreen mode. |
 
 **Export > draw.io SVG (editable)** and **draw.io PNG (editable)** download an
 image containing an editable draw.io diagram for the current sheet only. The
@@ -317,7 +317,8 @@ An older copy is never silently substituted for a newer saved version.
 
 When copies exist, a sticky notice points to **File > Recovered browser
 documents**, which lists every preserved version by its original path and a
-content identifier. The menu remains available if the notice is dismissed.
+content identifier. After the first ten, numbered groups lead to the remaining
+copies. The menu remains available if the notice is dismissed.
 Opening one creates an unsaved editable document; saving it
 chooses a separate destination and does not change the preserved source. During
 migration, a conflicting or unverifiable recovery-copy destination blocks
@@ -574,8 +575,9 @@ establish every embedding provider's model or CORS compatibility.
 
 ### Guided map transformations
 
-The **AI** menu and topic context menu offer **Rewrite Topic**, **Translate Branch**,
-**Grow Ideas**, **Reorganize Branch** and **Refine Branch**. Choose topics, enter
+Choose **AI > Grow Ideas** or open **AI > Edit** for **Rewrite Topic**,
+**Translate Branch**, **Reorganize Branch** and **Refine Branch**. All five are
+also in the topic context menu. Choose topics, enter
 instructions (or the target language), inspect the context and server, then **Send**.
 Opening the dialog is offline. These commands include selected subtrees' complete
 titles/hierarchy, not notes or attachments, with the primary topic identified for
@@ -593,8 +595,8 @@ and at most 1024 bytes; transformed outlines are bounded to 64 KiB/500 lines.
 
 ## Zones
 
-Select one or more floating root topics and choose **Insert > Create Zone** or
-**Zones > Create Zone** in the context menu. Central-tree topics cannot become Zone
+Select one or more floating root topics and choose **Zone > Create Zone** or
+**Zones > Create Zone** in the board context menu. Central-tree topics cannot become Zone
 members. The frame initially includes the selected topics and their visible
 descendants. **Apply** saves the name and frame as one undoable change;
 **Cancel** discards the draft.
@@ -604,7 +606,7 @@ its topics together, or drag the lower-right handle to resize the frame (minimum
 100 by 100). Changes commit only when released inside the map; Escape, focus
 loss or an intervening document change cancels the gesture. Use **Edit Zone**
 in the context menu or Style inspector for precise position and size.
-**Tools > Zones** lists Zones in order with rename/edit, Move Up/Down and Remove
+**Zone > Manage Zones** lists Zones in order with rename/edit, Move Up/Down and Remove
 controls. Removing a Zone preserves its topics. Overlapping frames are allowed;
 the last Zone in the order is on top.
 
@@ -628,10 +630,11 @@ and 64 KiB of output; each suggested title is at most 256 UTF-8 bytes.
 
 ## Pitch and slide exports
 
-Choose **View > Edit Presentation**. **Generate Slides** replaces only the
+Choose **View > Slides > Edit Presentation**. **Generate Slides** replaces only the
 current draft with central-topic child branches in map order, then Zones in Zone
 order. Alternatively, select a branch or Zone before opening the editor and use
-**Add Selected Branch or Zone**. The vector slide workspace supports title,
+**Add Selected Branch or Zone**. **Capture current view** uses the canvas
+position and zoom at the time the editor opened. The slide workspace supports title,
 order, visibility and framing edits. New slides isolate their source branch or
 Zone; legacy slides retain contextual framing until changed. Automatic framing
 tracks current visible content; manual framing preserves the saved viewport.
@@ -639,7 +642,7 @@ Hiding a subtree never deletes it from the map. The preview and exports share
 the same semantic visibility rules. **Apply** saves all changes as
 one Undo entry; **Cancel** leaves the saved presentation unchanged.
 
-Choose **View > Pitch** to play the saved presentation, or **Presenter View** to
+Choose **View > Slides > Pitch** to play the saved presentation, or **Presenter View** to
 show the slide alongside its map and highlighted crop. If no slides exist, Pitch
 opens the editor first; apply the slides and choose Pitch again. Use the
 **Previous Slide** / **Next Slide** buttons, Left/Right, Page Up/Down or Space
@@ -652,10 +655,12 @@ ends playback with an explanation instead of showing unrelated content.
 Pitch/editor/presenter entry commands can be rebound in keyboard settings;
 playback arrows are local, not global map shortcuts.
 
+Choose **Export a copy** in the editor footer or **Export** in the player.
 **Export PDF** produces a multipage vector presentation. **Export Slide Images**
 produces a ZIP with ordered `slides/slide-001.png` files. The editor exports its
 current draft without applying it; the player exports its current saved
-presentation. Neither changes the map. The browser downloads these outputs;
+presentation. Neither changes the map. **Apply and export PowerPoint**, in
+contrast, commits the draft before choosing slide size. The browser downloads these outputs;
 native builds use a save dialog. Oversized frames/outputs fail visibly rather
 than being truncated. **File > Export > PowerPoint** offers 16:9/4:3 and native
 editable text, vector shapes and connecting paths; original photos remain
@@ -676,8 +681,8 @@ topic headings. Markdown preview stays in Notes; Equation is a separate group.
 Notes and notes equations offer explicit **Enlarge** actions using the same
 resizable nonmodal dialog as desktop (translated header, minimize/maximize,
 restore and close). Enlarging an equation transfers its scratch source.
-**Apply notes** / **Apply notes equation** commits one undoable change; Cancel
-or Close discards scratch. Unapplied dialog edits are not included in save or
+**Apply notes** / **Apply notes equation** commits one undoable change. Cancel
+discards scratch; closing a changed editor asks first. Unapplied dialog edits are not included in save or
 recovery. Switching tabs/selection/document or editing the source revision
 invalidates scratch rather than applying it elsewhere. The map stays interactive.
 
@@ -697,12 +702,23 @@ checkbox.
 sheet's working weekdays and dated working/non-working exceptions. These are
 document data, not global preferences, and are saved with the map.
 
-**View > Gantt Chart** shows the same tasks, dates, progress and dependencies.
-Select a task name to edit its details. Drag a dated bar to move it, drag its
-right edge to change duration, or use its progress slider; release commits one
-Undo step. Escape, focus loss or a concurrent document edit cancels a pending
-bar gesture. The date fields provide a keyboard alternative. Closing this view
-does not close the map.
+**View > Gantt Chart** opens an in-app window for the same sheet. With no
+tasks, choose a topic directly. **Add task** lists topics without a task,
+including those inside collapsed branches. Search longer lists by topic name.
+Choosing a topic or an existing task opens **Task Planning**; only **Apply**
+saves the draft. When all tasks lack complete dates, the list uses the full
+width instead of showing an empty timeline.
+
+Task names, dates and progress stay on the left while the date ruler scrolls
+with the bars. On narrow screens, progress moves below each name. Shaded days
+follow the sheet's calendar, including exceptions. **Timeline zoom** adjusts
+the day width. **Fit timeline** shows the full date range when it fits at the
+minimum zoom. In very narrow windows, open the zoom menu to find both controls.
+
+Drag a dated bar to move it, drag its right edge to change duration, or use
+its progress slider; release commits one Undo step. Escape, focus loss or a
+concurrent document edit cancels a pending bar gesture. The date fields provide
+a keyboard alternative. Closing the chart does not close the map.
 
 The chart's **Export** menu produces complete SVG, PNG, vector PDF or task CSV
 from a captured sheet snapshot. **Print** uses the Gantt-specific page preview,
@@ -759,9 +775,12 @@ actions. Two/three-finger holds do not open context menus or mutate maps, includ
 after returning to one finger until every contact lifts. This uses egui's standard
 long-touch recognizer, not a separate platform-specific timer.
 
-In Outline, one-finger swipes scroll deep content horizontally and vertically
-without activating rows. Canceled and two/three-finger sequences cannot activate
-disclosure buttons, titles or the command toolbar. Both Outline and canvas keep
+In **View > Outliner**, use the chevrons to fold branches. A checkbox updates
+the To-Dos in that subtree, not the task percentage. Tap the percentage to
+edit a scheduled task or the note icon to open **Data** in place.
+One-finger swipes scroll deep outlines horizontally and vertically
+without activating rows. Canceled and multi-finger sequences cannot activate
+disclosure buttons, titles, row actions or the command toolbar. Both Outline and canvas keep
 the rejection guard through a synthesized primary-pointer release delivered after
 the raw touch contacts end, preventing late click-through.
 

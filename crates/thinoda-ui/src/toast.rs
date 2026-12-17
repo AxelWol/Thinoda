@@ -104,7 +104,7 @@ impl Toasts {
 
     /// Keep notifications below modal controls instead of intercepting their clicks.
     pub fn show_with_modal(&mut self, ctx: &Context, modal_open: bool) {
-        self.show_at_bottom(ctx, modal_open, None);
+        self.show_localized(ctx, modal_open, None, "Dismiss");
     }
 
     /// Reserve a bounded, scrollable strip when a nonmodal dialog needs unobscured controls.
@@ -123,10 +123,16 @@ impl Toasts {
 
     /// Show notifications in the strip returned by [`Self::bottom_strip`].
     pub fn show_in_bottom_strip(&mut self, ctx: &Context, strip: Rect) {
-        self.show_at_bottom(ctx, false, Some(strip));
+        self.show_localized(ctx, false, Some(strip), "Dismiss");
     }
 
-    fn show_at_bottom(&mut self, ctx: &Context, modal_open: bool, strip: Option<Rect>) {
+    pub fn show_localized(
+        &mut self,
+        ctx: &Context,
+        modal_open: bool,
+        strip: Option<Rect>,
+        dismiss_label: &str,
+    ) {
         if self.items.is_empty() {
             return;
         }
@@ -172,13 +178,18 @@ impl Toasts {
                                                 .wrap(),
                                         );
                                     });
-                                    let response = ui
-                                        .small_button(crate::icons::CLOSE)
-                                        .on_hover_text("Dismiss");
+                                    let response = crate::widgets::icon_button(
+                                        ui,
+                                        crate::icons::CLOSE,
+                                        dismiss_label,
+                                        false,
+                                    );
                                     if strip.is_some() && response.gained_focus() {
                                         response.scroll_to_me(Some(egui::Align::Center));
                                     }
-                                    if response.clicked() {
+                                    if response.clicked()
+                                        && crate::widgets::touch_activation_allowed(ctx)
+                                    {
                                         dismiss = Some(t.id);
                                     }
                                 });
@@ -285,7 +296,7 @@ mod tests {
                 h.ctx.content_rect().contains_rect(rect),
                 "{width}: {rect:?}"
             );
-            let dismiss = h.get_by_label(crate::icons::CLOSE);
+            let dismiss = h.get_by_label("Dismiss");
             assert!(
                 h.ctx.content_rect().contains_rect(dismiss.rect()),
                 "{width}: {:?}",

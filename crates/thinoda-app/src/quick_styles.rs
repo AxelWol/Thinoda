@@ -600,18 +600,26 @@ impl ThinodaApp {
                 .default_height(220.0)
                 .min_size(egui::vec2(300.0, 160.0))
                 .resizable(false)
-                .show(ctx, |ui| {
-                    ui.label(t(
-                        "Saves fixed colors and typography, without topic content.",
-                    ));
-                    let label = ui.label(t("Style name"));
-                    let edit = ui
-                        .text_edit_singleline(&mut draft.name)
-                        .labelled_by(label.id);
-                    if let Some(error) = error.as_ref() {
-                        ui.colored_label(ui.visuals().error_fg_color, error);
-                    }
-                    ui.horizontal(|ui| {
+                .show_with_footer(
+                    ctx,
+                    &[t("Save"), t("Cancel")],
+                    |ui| {
+                        ui.label(t(
+                            "Saves fixed colors and typography, without topic content.",
+                        ));
+                        let label = ui.strong(t("Style name"));
+                        let edit = ui
+                            .add(
+                                egui::TextEdit::singleline(&mut draft.name)
+                                    .desired_width(f32::INFINITY),
+                            )
+                            .labelled_by(label.id);
+                        if let Some(error) = error.as_ref() {
+                            ui.colored_label(ui.visuals().error_fg_color, error);
+                        }
+                        edit
+                    },
+                    |ui, edit| {
                         save = (widgets::primary_button(ui, t("Save")).clicked()
                             || (edit.lost_focus()
                                 && ui.input_mut(|input| {
@@ -621,8 +629,8 @@ impl ThinodaApp {
                         if widgets::secondary_button(ui, t("Cancel")).clicked() && touch_allowed {
                             keep = false;
                         }
-                    });
-                });
+                    },
+                );
                 if response.close_requested && touch_allowed {
                     keep = false;
                 }

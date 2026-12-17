@@ -182,14 +182,14 @@ should be retained rather than reimplemented as new scope.
 
 ## Authoring and playback
 
-Open **View > Edit Presentation** and generate a draft or add the branch/Zone
+Open **View > Slides > Edit Presentation** and generate a draft or add the branch/Zone
 selected in the map. The slide strip becomes a vertical rail in a wide workspace
 and a horizontal strip in a narrow one. Select a thumbnail to edit that slide;
 use **Duplicate Slide**, **Move Up**, **Move Down** and **Remove Slide** to shape
 the narrative without changing map topics.
 
 To add the current board view, position and zoom the canvas before opening the
-editor, then choose **Capture** next to **View** in the editor. This adds a slide
+editor, then choose **Capture current view** in the editor. This adds a slide
 with a fixed viewport containing board objects and map content; its
 X/Y/Width/Height can be adjusted in the slide settings. The viewport is captured
 when the editor opens, not continuously while the editor is open.
@@ -213,10 +213,12 @@ through chains of connectors. Context and View slides retain all Zone objects,
 subject to topic visibility and the slide frame. The editor, player and export
 paths use the same object-visibility rules.
 
-**Apply** saves the draft as one undoable edit; **Cancel** discards it.
-**Apply and export PowerPoint** deliberately saves the draft before opening the
-ratio/export flow. PDF and slide-image actions export the draft without applying
-it. AI suggestions remain reviewable and do not bypass Apply.
+**Apply** saves the draft as one undoable edit; **Cancel** discards it. Closing
+a changed draft or pressing Escape offers **Keep editing** and **Discard draft**.
+Use **Export a copy** in the footer for all three handoffs. **Apply and export
+PowerPoint** saves the draft before opening the ratio/export flow. **Export PDF**
+and **Export Slide Images** export the draft without applying it. AI suggestions
+remain reviewable and do not bypass Apply.
 
 GUI PowerPoint export uses the current resolved light or dark app appearance,
 including the system setting, as shown in the slide preview. This changes

@@ -24,10 +24,14 @@ struct PlanningEditor {
     sheet: usize,
     revision: u64,
     draft: PlanningDraft,
+    original: Option<PlanningDraft>,
+    confirm_discard: bool,
+    predecessor_query: String,
     error: Option<String>,
     composing: bool,
 }
 
+#[derive(Clone, PartialEq)]
 enum PlanningDraft {
     Task {
         topic: TopicId,
@@ -63,6 +67,9 @@ impl ThinodaApp {
             .doc()
             .ok_or_else(|| t("The document changed. Try again.").to_string())?;
         let editor = PlanningEditor {
+            predecessor_query: String::new(),
+            original: None,
+            confirm_discard: false,
             viewport: ctx.viewport_id(),
             document: doc.key.clone(),
             sheet: doc.doc.active_index(),
@@ -129,6 +136,9 @@ impl ThinodaApp {
             }
         };
         self.planning.editor = Some(PlanningEditor {
+            predecessor_query: String::new(),
+            original: Some(draft.clone()),
+            confirm_discard: false,
             viewport: ctx.viewport_id(),
             document: doc.key.clone(),
             sheet: doc.doc.active_index(),
@@ -324,16 +334,12 @@ impl ThinodaApp {
             .icon(icon)
             .labels(&labels)
             .modal(true)
-            .close_on_backdrop(true)
-            .default_width(480.0_f32.min(bounds.width()))
+            .enabled(!editor.confirm_discard)
+            .default_width(512.0_f32.min(bounds.width()))
             .default_height(560.0)
             .min_size(egui::vec2(320.0, 260.0))
-            .scroll(false)
-            .show(ctx, |ui| {
-                let footer = 100.0;
-                egui::ScrollArea::vertical()
-                    .max_height((bounds.height() - footer).max(40.0))
-                    .show(ui, |ui| match &mut editor.draft {
+            .show_with_footer(ctx, &[t("Apply"), t("Cancel")], |ui| {
+                    match &mut editor.draft {
                         PlanningDraft::Task {
                             topic,
                             task,
@@ -342,12 +348,15 @@ impl ThinodaApp {
                             predecessors,
                         } => {
                             if let Some(topic) = sheet.topic(*topic) {
-                                ui.label(&topic.title);
+                                ui.heading(&topic.title);
                             }
                             ui.label(t(
                                 "Dates use YYYY-MM-DD. Duration counts inclusive working days.",
                             ));
-                            for (label, value) in [("Start date", start), ("Due date", finish)] {
+                            let columns = if ui.available_width() >= 368.0 { 2 } else { 1 };
+                            ui.columns(columns, |panes| {
+                            for (index, (label, value)) in [("Start date", start), ("Due date", finish)].into_iter().enumerate() {
+                                let ui = &mut panes[index % columns];
                                 let label = ui.label(t(label));
                                 thinoda_ui::date_field(
                                     ui,
@@ -369,6 +378,7 @@ impl ThinodaApp {
                                 .text
                                 .labelled_by(label.id);
                             }
+                            });
                             let owner = Some(egui::Id::unique((
                                 "planning-values",
                                 &editor.document,
@@ -429,8 +439,12 @@ impl ThinodaApp {
                             if commit {
                                 task.priority = (priority > 0.0).then_some(priority.round() as u8);
                             }
-                            ui.separator();
-                            ui.strong(t("Finish-to-start predecessors"));
+                            widgets::section_heading(ui, t("Finish-to-start predecessors"));
+                            if sheet.scheduling.tasks.len() > 6 {
+                                widgets::search_field(ui, &mut editor.predecessor_query, t("Search"));
+                            }
+                            let query = editor.predecessor_query.trim().to_lowercase();
+                            let mut matches = 0;
                             for (id, _) in sheet
                                 .scheduling
                                 .tasks
@@ -442,7 +456,11 @@ impl ThinodaApp {
                                     .topic(*id)
                                     .map(|topic| topic.title.clone())
                                     .unwrap_or_else(|| id.to_string());
-                                if ui.checkbox(&mut selected, label).changed() && touch {
+                                if !query.is_empty() && !label.to_lowercase().contains(&query) {
+                                    continue;
+                                }
+                                matches += 1;
+                                if ui.push_id(id, |ui| ui.checkbox(&mut selected, label)).inner.changed() && touch {
                                     if selected {
                                         predecessors.insert(*id);
                                     } else {
@@ -450,10 +468,20 @@ impl ThinodaApp {
                                     }
                                 }
                             }
-                            ui.label(t(
-                            "Removing a task also removes its dependencies. To-Do stays unchanged.",
-                        ));
-                            remove = ui.button(t("Remove Task")).clicked() && touch;
+                            if matches == 0 {
+                                widgets::caption(ui, t(if query.is_empty() {
+                                    "No other scheduled tasks on this sheet."
+                                } else {
+                                    "No results"
+                                }));
+                            }
+                            if sheet.scheduling.tasks.contains_key(topic) {
+                                ui.separator();
+                                widgets::caption(ui, t(
+                                    "Removing a task also removes its dependencies. To-Do stays unchanged.",
+                                ));
+                                remove = widgets::danger_button(ui, t("Remove Task")).clicked() && touch;
+                            }
                         }
                         PlanningDraft::Calendar {
                             calendar,
@@ -463,6 +491,7 @@ impl ThinodaApp {
                             ui.label(t(
                             "This calendar belongs to the current sheet and is saved with the map.",
                         ));
+                            ui.horizontal_wrapped(|ui| {
                             for weekday in Weekday::ALL {
                                 let mut enabled = calendar.working_weekdays.contains(&weekday);
                                 if ui.checkbox(&mut enabled, t(weekday.name())).changed() && touch {
@@ -473,8 +502,8 @@ impl ThinodaApp {
                                     }
                                 }
                             }
-                            ui.separator();
-                            ui.strong(t("Dated exceptions"));
+                            });
+                            widgets::section_heading(ui, t("Dated exceptions"));
                             let label = ui.label(t("Exception date"));
                             thinoda_ui::date_field(
                                 ui,
@@ -502,7 +531,7 @@ impl ThinodaApp {
                             }
                             let mut delete = None;
                             for (date, working) in &calendar.exceptions {
-                                ui.horizontal(|ui| {
+                                ui.horizontal_wrapped(|ui| {
                                     ui.label(format!(
                                         "{date}: {}",
                                         t(if *working {
@@ -522,14 +551,14 @@ impl ThinodaApp {
                                 calendar.exceptions.remove(&date);
                             }
                         }
-                    });
+                    }
                 if let Some(error) = &editor.error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
-                ui.horizontal_wrapped(|ui| {
-                    apply = ui.button(t("Apply")).clicked() && touch;
-                    cancel = ui.button(t("Cancel")).clicked() && touch;
-                });
+                crate::ui::reveal_changed_focus(ui);
+            }, |ui, ()| {
+                apply = widgets::primary_button(ui, t("Apply")).clicked() && touch;
+                cancel = widgets::secondary_button(ui, t("Cancel")).clicked() && touch;
             });
         if (apply || remove) && !ime_event && !editor.composing {
             match self.apply_planning_draft(&editor, remove) {
@@ -543,7 +572,17 @@ impl ThinodaApp {
                 }
             }
         }
-        if !(cancel || response.close_requested) || ime_event || editor.composing {
+        if ime_event
+            || editor.composing
+            || (!cancel
+                && !crate::ui::dismiss_draft(
+                    ctx,
+                    t(title),
+                    &mut editor.confirm_discard,
+                    response.close_requested && touch,
+                    || editor.original.as_ref() != Some(&editor.draft),
+                ))
+        {
             self.planning.editor = Some(editor);
         }
     }

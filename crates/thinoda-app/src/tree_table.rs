@@ -383,7 +383,7 @@ impl ThinodaApp {
                     cancel = true;
                 }
             }
-            ui.menu_button(t("Table columns"), |ui| {
+            crate::ui::menu_button(ui, t("Table columns"), |ui| {
                 for (index, column) in Column::ALL[1..].iter().enumerate() {
                     let old = self.settings.tree_table.columns[index];
                     ui.checkbox(

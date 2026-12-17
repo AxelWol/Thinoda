@@ -13,6 +13,8 @@ pub struct Palette {
     /// Alternative surface (hover, inputs, segmented track).
     pub surface_alt: Color32,
     pub border: Color32,
+    /// A field boundary conveys interaction, unlike a decorative separator.
+    pub control_border: Color32,
     pub text: Color32,
     pub text_muted: Color32,
     pub accent: Color32,
@@ -28,6 +30,11 @@ pub struct Palette {
 
 /// Default Thinoda accent (a friendly blue, close to XMind's selection color).
 pub const DEFAULT_ACCENT: Color32 = Color32::from_rgb(0x2E, 0x7C, 0xF6);
+
+/// Studio chrome, separate from the user's accent and the document's artwork.
+pub const INK: Color32 = Color32::from_rgb(18, 45, 63);
+pub const MINT: Color32 = Color32::from_rgb(108, 235, 198);
+pub const PAPER: Color32 = Color32::from_rgb(236, 248, 251);
 
 pub(crate) fn luminance(color: Color32) -> f32 {
     let linear = egui::Rgba::from(color);
@@ -51,14 +58,15 @@ impl Palette {
             surface: Color32::WHITE,
             surface_alt: Color32::from_rgb(0xEE, 0xF0, 0xF3),
             border: Color32::from_rgb(0xE1, 0xE4, 0xE8),
+            control_border: Color32::from_rgb(0x75, 0x82, 0x8F),
             text: Color32::from_rgb(0x1F, 0x23, 0x28),
             text_muted: Color32::from_rgb(0x48, 0x5D, 0x6B),
             accent,
             accent_text: accent_ink(accent),
             accent_soft: accent.gamma_multiply(0.14),
-            danger: Color32::from_rgb(0xE5, 0x48, 0x4D),
-            success: Color32::from_rgb(0x2D, 0xA4, 0x4E),
-            warning: Color32::from_rgb(0xE0, 0x8E, 0x00),
+            danger: Color32::from_rgb(0xB4, 0x23, 0x30),
+            success: Color32::from_rgb(0x16, 0x6B, 0x43),
+            warning: Color32::from_rgb(0x88, 0x4C, 0x00),
             canvas: Color32::WHITE,
             shadow: Color32::from_black_alpha(40),
         }
@@ -71,6 +79,7 @@ impl Palette {
             surface: Color32::from_rgb(0x24, 0x24, 0x28),
             surface_alt: Color32::from_rgb(0x2E, 0x2E, 0x33),
             border: Color32::from_rgb(0x3A, 0x3A, 0x40),
+            control_border: Color32::from_rgb(0x82, 0x90, 0x9C),
             text: Color32::from_rgb(0xEC, 0xEC, 0xEF),
             text_muted: Color32::from_rgb(0xB2, 0xC3, 0xCE),
             accent,
@@ -101,6 +110,21 @@ impl Palette {
 
     pub fn of_ui(ui: &Ui) -> Self {
         Self::of(ui.ctx())
+    }
+
+    pub fn primary(self) -> (Color32, Color32) {
+        if self.dark { (MINT, INK) } else { (INK, PAPER) }
+    }
+
+    /// Keep the accent tint even when a custom accent is too faint for an outline.
+    pub fn selection_edge(self) -> Color32 {
+        let a = luminance(self.accent) + 0.05;
+        let b = luminance(self.surface_alt) + 0.05;
+        if a.max(b) >= 3.0 * a.min(b) {
+            self.accent
+        } else {
+            self.text_muted
+        }
     }
 }
 
@@ -148,9 +172,19 @@ mod tests {
         ] {
             for p in [Palette::light(accent), Palette::dark(accent)] {
                 check(p.accent_text, p.accent);
+                let (fill, text) = p.primary();
+                check(text, fill);
                 for surface in [p.bg, p.surface, p.surface_alt] {
+                    for edge in [p.control_border, p.selection_edge()] {
+                        let a = luminance(edge) + 0.05;
+                        let b = luminance(surface) + 0.05;
+                        assert!(a.max(b) / a.min(b) >= 3.0, "{edge:?} on {surface:?}");
+                    }
                     check(p.text, surface);
                     check(p.text_muted, surface);
+                    check(p.danger, surface);
+                    check(p.warning, surface);
+                    check(p.success, surface);
                 }
             }
         }

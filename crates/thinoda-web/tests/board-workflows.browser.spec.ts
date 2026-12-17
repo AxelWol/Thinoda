@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
-import { colorBounds, command, drag, frames, saveAs, touchEvents, withPdfViewer, zipEntry } from "./board-browser-helpers";
+import { colorBounds, command, createFromGallery, dialogAction, drag, frames, saveAs, touchEvents, withPdfViewer, zipEntry } from "./board-browser-helpers";
 
 test.use({
     viewport: { width: 1252, height: 1278 },
@@ -62,15 +62,7 @@ test.describe("storyboard gallery", () => {
         await expect(page.locator("#loading")).toBeHidden({ timeout: 120_000 });
         const canvas = page.locator("#thinoda_canvas");
         await frames(page);
-        for (const position of [
-            { x: 220, y: 128 },
-            { x: 220, y: 225 },
-            { x: 115, y: 532 },
-            { x: 67, y: 722 },
-        ]) {
-            await canvas.click({ position });
-            await frames(page);
-        }
+        await createFromGallery(page, "Storyboard");
 
         const baseline = await saveAs(page, "storyboard-baseline.thinoda");
         const initial = sheetFrom(baseline);
@@ -118,11 +110,8 @@ test.describe("storyboard gallery", () => {
 
         await page.evaluate(() => { window.prompt = () => "storyboard.pdf"; });
         await command(page, "Export PDF");
-        await page.mouse.move(879, 476);
-        await expect.poll(() => canvas.evaluate(element => (element as HTMLCanvasElement).style.cursor))
-            .toBe("pointer");
         const pendingPdf = page.waitForEvent("download", { timeout: 30_000 });
-        await page.mouse.click(879, 476);
+        await dialogAction(page, "preflight");
         const download = await pendingPdf;
         expect(download.suggestedFilename()).toBe("storyboard.pdf");
         const pdf = await readFile(await download.path());
@@ -181,15 +170,7 @@ test.describe("moodboard gallery", () => {
         await expect(page.locator("#loading")).toBeHidden({ timeout: 120_000 });
         const canvas = page.locator("#thinoda_canvas");
         await frames(page);
-        for (const position of [
-            { x: 220, y: 128 },
-            { x: 220, y: 225 },
-            { x: 465, y: 532 },
-            { x: 67, y: 722 },
-        ]) {
-            await canvas.click({ position });
-            await frames(page);
-        }
+        await createFromGallery(page, "Moodboard");
 
         const manifest = (zip: Buffer): { resources: { id: string; name: string; media_type: string; size: number }[] } =>
             JSON.parse(zipEntry(zip, "manifest.json").toString("utf8"));
@@ -291,17 +272,8 @@ test.describe("user journey map gallery", () => {
     test("creates a rootless journey with independent prompts and stage frames", async ({ page }) => {
         await page.goto(process.env.THINODA_WEB_URL ?? "http://127.0.0.1:8080/");
         await expect(page.locator("#loading")).toBeHidden({ timeout: 120_000 });
-        const canvas = page.locator("#thinoda_canvas");
         await frames(page);
-        for (const position of [
-            { x: 220, y: 128 },
-            { x: 220, y: 225 },
-            { x: 290, y: 532 },
-            { x: 67, y: 722 },
-        ]) {
-            await canvas.click({ position });
-            await frames(page);
-        }
+        await createFromGallery(page, "User Journey Map");
 
         const saved = sheetFrom(await saveAs(page, "user-journey.thinoda"));
         expect(saved.title).toBe("User Journey Map");
@@ -331,17 +303,8 @@ test.describe("meeting board gallery", () => {
     test("creates the selected board with independent cards and persistent frames", async ({ page }) => {
         await page.goto(process.env.THINODA_WEB_URL ?? "http://127.0.0.1:8080/");
         await expect(page.locator("#loading")).toBeHidden({ timeout: 120_000 });
-        const canvas = page.locator("#thinoda_canvas");
         await frames(page);
-        // The egui gallery currently exposes only one browser canvas.
-        const categoryFilter = { x: 220, y: 128 };
-        const boardsCategory = { x: 220, y: 225 };
-        const meetingTemplate = { x: 640, y: 394 };
-        const createButton = { x: 67, y: 722 };
-        for (const position of [categoryFilter, boardsCategory, meetingTemplate, createButton]) {
-            await canvas.click({ position });
-            await frames(page);
-        }
+        await createFromGallery(page, "Meeting Board");
 
         const saved = sheetFrom(await saveAs(page, "meeting-board.thinoda"));
         expect(saved.title).toBe("Meeting Board");
@@ -366,17 +329,8 @@ test.describe("swimlane gallery", () => {
     test("creates editable handoffs in persistent visual role lanes", async ({ page }) => {
         await page.goto(process.env.THINODA_WEB_URL ?? "http://127.0.0.1:8080/");
         await expect(page.locator("#loading")).toBeHidden({ timeout: 120_000 });
-        const canvas = page.locator("#thinoda_canvas");
         await frames(page);
-        for (const position of [
-            { x: 220, y: 128 },
-            { x: 220, y: 225 },
-            { x: 815, y: 394 },
-            { x: 67, y: 722 },
-        ]) {
-            await canvas.click({ position });
-            await frames(page);
-        }
+        await createFromGallery(page, "Swimlane");
 
         await drag(page, [210, 316], [210, 459], 12);
         const saved = sheetFrom(await saveAs(page, "swimlane.thinoda"));
@@ -411,17 +365,8 @@ test.describe("venn diagram gallery", () => {
     test("creates editable overlapping circles and independent labels", async ({ page }) => {
         await page.goto(process.env.THINODA_WEB_URL ?? "http://127.0.0.1:8080/");
         await expect(page.locator("#loading")).toBeHidden({ timeout: 120_000 });
-        const canvas = page.locator("#thinoda_canvas");
         await frames(page);
-        for (const position of [
-            { x: 220, y: 128 },
-            { x: 220, y: 225 },
-            { x: 990, y: 394 },
-            { x: 67, y: 722 },
-        ]) {
-            await canvas.click({ position });
-            await frames(page);
-        }
+        await createFromGallery(page, "Venn Diagram");
 
         await drag(page, [210, 461], [250, 461]);
         await command(page, "Quick Style: Warning");
@@ -456,17 +401,8 @@ test.describe("empathy map gallery", () => {
     test("creates editable prompts in independent visual sections", async ({ page }) => {
         await page.goto(process.env.THINODA_WEB_URL ?? "http://127.0.0.1:8080/");
         await expect(page.locator("#loading")).toBeHidden({ timeout: 120_000 });
-        const canvas = page.locator("#thinoda_canvas");
         await frames(page);
-        for (const position of [
-            { x: 220, y: 128 },
-            { x: 220, y: 225 },
-            { x: 1165, y: 394 },
-            { x: 67, y: 722 },
-        ]) {
-            await canvas.click({ position });
-            await frames(page);
-        }
+        await createFromGallery(page, "Empathy Map");
 
         await drag(page, [175, 310], [800, 400], 12);
         const saved = sheetFrom(await saveAs(page, "empathy-map.thinoda"));
@@ -885,7 +821,7 @@ test("a shape library drag creates one selected, undoable shape", async ({ page 
     expect(sheetFrom(await saveAs(page, "shape-library-canceled.thinoda"))).toEqual(baseline);
 
     await startLibraryDrag();
-    await page.mouse.move(35, 115, { steps: 8 });
+    await page.mouse.move(35, 144, { steps: 8 }); // Drop over the toolbox, not the canvas above it.
     await frames(page);
     await page.mouse.up();
     await frames(page);
@@ -1505,7 +1441,7 @@ test("captured board viewport fits in the Pitch player", async ({ page }) => {
     await page.waitForTimeout(500);
     await page.mouse.click(482, 403);
     await page.waitForTimeout(500);
-    await page.mouse.click(133, 963);
+    await dialogAction(page, "presentation");
     await frames(page);
     await command(page, "Pitch");
     await page.waitForTimeout(500);

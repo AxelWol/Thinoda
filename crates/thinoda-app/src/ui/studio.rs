@@ -2,10 +2,10 @@
 
 use super::{document_tabs, guarded_menu_button};
 use crate::{
-    app::{CenterMode, Cmd, EXPORT_MENU, SidebarFamily, ThinodaApp},
+    app::{CenterMode, Cmd, SidebarFamily, ThinodaApp},
     brand,
     i18n::t,
-    menus::{MenuEntry, item},
+    menus::{MenuEntry, PROJECT_FORMATS, export_entries, item},
 };
 use egui::{Align, Button, Layout, RichText, Ui, vec2};
 use thinoda_canvas::Action;
@@ -15,12 +15,6 @@ use thinoda_ui::{Palette, icons, widgets};
 mod start;
 
 pub(super) const HEADER_HEIGHT: f32 = 56.0;
-const PROJECT_FORMATS: [(Format, &str); 4] = [
-    (Format::XMind, "Maps and sheets"),
-    (Format::MindManager, "One map at a time"),
-    (Format::DrawIo, "Multi-page diagrams"),
-    (Format::PowerPoint, "Slide text to branches"),
-];
 
 #[derive(Default)]
 pub(crate) struct StudioHome {
@@ -352,25 +346,17 @@ impl ThinodaApp {
             MenuEntry::Separator,
             MenuEntry::Caption(t("Export a copy").to_owned()),
         ];
-        for (format, _) in PROJECT_FORMATS {
+        entries.extend(export_entries(|format| {
             let scope = match format {
                 Format::MindManager => t("Current sheet").to_owned(),
                 Format::PowerPoint => format!("{}: {count}", t("Slides")),
                 _ => format!("{}: {}", t("All sheets"), book.sheets.len()),
             };
-            entries.push(MenuEntry::Command {
+            MenuEntry::Command {
                 label: format!("{}  ·  {scope}", t(format.label())),
                 command: Cmd::Export(format),
-            });
-        }
-        entries.push(MenuEntry::Submenu {
-            label: t("More formats").to_owned(),
-            entries: EXPORT_MENU
-                .iter()
-                .filter(|format| !PROJECT_FORMATS.iter().any(|(family, _)| family == *format))
-                .map(|format| item(format.label(), Cmd::Export(*format)))
-                .collect(),
-        });
+            }
+        }));
         entries.push(MenuEntry::Separator);
         entries.push(item("Edit Presentation", Cmd::EditPresentation));
         if count > 0 {

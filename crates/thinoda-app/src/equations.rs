@@ -17,6 +17,8 @@ struct Draft {
     frame: u64,
     source: String,
     enlarged: bool,
+    confirm_discard: bool,
+    error: Option<&'static str>,
 }
 
 pub(crate) fn enlarged_active(ctx: &egui::Context) -> bool {
@@ -127,6 +129,10 @@ pub(crate) fn tools(
     if let Err(error) = &block {
         ui.colored_label(ui.visuals().error_fg_color, t(error));
     }
+    let original = block
+        .ok()
+        .flatten()
+        .map_or("\\frac{a}{b}+x^{2}", |(_, math)| math);
     if draft.is_none() {
         if let Ok(Some((_, source))) = block {
             match layout(source, ui) {
@@ -155,12 +161,10 @@ pub(crate) fn tools(
             draft = Some(Draft {
                 owner,
                 frame,
-                source: block
-                    .ok()
-                    .flatten()
-                    .map_or("\\frac{a}{b}+x^{2}", |(_, math)| math)
-                    .to_owned(),
+                source: original.to_owned(),
                 enlarged: false,
+                confirm_discard: false,
+                error: None,
             });
         }
         if !markdown && !source.is_empty() {
@@ -172,8 +176,13 @@ pub(crate) fn tools(
         let enlarged = pending.enlarged;
         // Consume before TextEdit/canvas handling: cancellation must not also
         // clear the selected topic or escape the surrounding view.
-        let mut close = allowed
+        let escape = allowed
+            && !pending.confirm_discard
             && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        let mut apply = false;
+        let mut remove = false;
+        let mut cancel = false;
+        let existing = block.is_ok_and(|value| value.is_some());
         let mut content = |ui: &mut Ui| {
             if enlarged {
                 ui.small(t("Apply to keep edits. Cancel discards them. Unapplied dialog edits are not saved or recovered."));
@@ -183,7 +192,7 @@ pub(crate) fn tools(
                 pending.enlarged = true;
             }
             ui.small(t(HELP));
-            let label = ui.label(t("Equation source"));
+            let label = ui.strong(t("Equation source"));
             let response = ui.add(
                 egui::TextEdit::multiline(&mut pending.source)
                     .id(id.with(owner))
@@ -191,7 +200,9 @@ pub(crate) fn tools(
                     .desired_width(ui.available_width())
                     .code_editor(),
             );
-            response.labelled_by(label.id);
+            if response.labelled_by(label.id).changed() {
+                pending.error = None;
+            }
             let preview = layout(&pending.source, ui);
             match &preview {
                 Ok(layout) => paint(ui, &pending.source, layout),
@@ -199,58 +210,67 @@ pub(crate) fn tools(
                     ui.colored_label(ui.visuals().error_fg_color, t(error));
                 }
             }
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .add_enabled(
-                        preview.is_ok(),
-                        egui::Button::new(t("Apply notes equation")),
-                    )
-                    .clicked()
-                    && allowed
-                {
-                    match math::replace_note(source, Some(&pending.source)) {
-                        Ok(note) => {
-                            replacement = Some(note);
-                            close = true;
-                        }
-                        Err(error) => {
-                            ui.colored_label(ui.visuals().error_fg_color, t(error));
-                        }
-                    }
-                }
-                if block.as_ref().is_ok_and(Option::is_some)
-                    && ui.button(t("Remove notes equation")).clicked()
-                    && allowed
-                {
-                    match math::replace_note(source, None) {
-                        Ok(note) => {
-                            replacement = Some(note);
-                            close = true;
-                        }
-                        Err(error) => {
-                            ui.colored_label(ui.visuals().error_fg_color, t(error));
-                        }
-                    }
-                }
-                if ui.button(t("Cancel equation edit")).clicked() && allowed {
-                    close = true;
-                }
-            });
+            if let Some(error) = pending.error {
+                ui.colored_label(ui.visuals().error_fg_color, t(error));
+            }
+            if enlarged {
+                crate::ui::reveal_changed_focus(ui);
+            }
+            preview.is_ok()
         };
-        if enlarged {
+        let mut actions = |ui: &mut Ui, valid| {
+            apply = ui
+                .add_enabled(
+                    valid,
+                    thinoda_ui::widgets::primary(ui, t("Apply notes equation")),
+                )
+                .clicked()
+                && allowed;
+            cancel = thinoda_ui::widgets::secondary_button(ui, t("Cancel equation edit")).clicked()
+                && allowed;
+            remove = existing
+                && thinoda_ui::widgets::danger_button(ui, t("Remove notes equation")).clicked()
+                && allowed;
+        };
+        let dismiss = if enlarged {
             let labels = crate::i18n::dialog_labels();
+            let captions = [
+                t("Apply notes equation"),
+                t("Cancel equation edit"),
+                t("Remove notes equation"),
+            ];
             let result = thinoda_ui::Dialog::new(id.with("dialog"), t("Equation editor"))
+                .icon(thinoda_ui::icons::EDIT)
                 .labels(&labels)
-                .enabled(ui.is_enabled())
+                .enabled(ui.is_enabled() && !pending.confirm_discard)
                 .default_width(720.0)
                 .default_height(480.0)
                 .min_size(egui::vec2(280.0, 160.0))
-                .show(ui.ctx(), content);
-            close |= result.close_requested;
+                .show_with_footer(
+                    ui.ctx(),
+                    &captions[..if existing { 3 } else { 2 }],
+                    content,
+                    actions,
+                );
+            crate::ui::dismiss_draft(
+                ui.ctx(),
+                t("Equation editor"),
+                &mut pending.confirm_discard,
+                escape || result.close_requested,
+                || pending.source != original,
+            )
         } else {
-            content(ui);
+            let valid = content(ui);
+            ui.horizontal_wrapped(|ui| actions(ui, valid));
+            escape
+        };
+        if (apply || remove) && !dismiss && !cancel {
+            match math::replace_note(source, apply.then_some(pending.source.as_str())) {
+                Ok(note) => replacement = Some(note),
+                Err(error) => pending.error = Some(error),
+            }
         }
-        if !close {
+        if replacement.is_none() && !dismiss && !cancel {
             pending.frame = frame;
             ui.data_mut(|data| data.insert_temp(id, pending));
         }
@@ -295,6 +315,8 @@ mod tests {
             frame: 10,
             source: "x".into(),
             enlarged: false,
+            confirm_discard: false,
+            error: None,
         };
         assert!(draft.belongs_to(owner, 11));
         assert!(!draft.belongs_to(owner, 12));

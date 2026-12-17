@@ -175,23 +175,11 @@ impl ThinodaApp {
                         } else {
                             !blocked && app.command_available(command)
                         };
-                        let checked = match command {
-                            Cmd::ToggleOutliner => app.mode == CenterMode::Outliner,
-                            Cmd::ToggleZen => app.zen,
-                            Cmd::ToggleFormatPanel => app.inspector_visible(ctx),
-                            Cmd::ToggleSymbolsPanel => {
-                                app.inspector_visible(ctx)
-                                    && app.sidebar_family == crate::app::SidebarFamily::Symbols
-                            }
-                            Cmd::ToggleStatusBar => app.settings.show_status_bar,
-                            Cmd::BoardLayers => app.doc().is_some_and(|doc| doc.show_layers),
-                            _ => false,
-                        };
                         MenuItem::Action {
                             id: actions.len() as u16,
                             label,
                             enabled,
-                            checked,
+                            checked: app.menu_checked(ctx, command),
                         }
                     }
                     MenuEntry::Submenu { label, entries } => MenuItem::Submenu {
@@ -724,20 +712,16 @@ mod tests {
         let MenuEntry::Submenu { entries: board, .. } = &groups[6] else {
             panic!("Board group")
         };
-        let commands: Vec<_> = board
-            .iter()
-            .map(|entry| match entry {
-                MenuEntry::Command { label, command } => (command.clone(), label.as_str()),
-                _ => panic!("Unexpected Board entry"),
-            })
-            .collect();
-        assert_eq!(
-            commands,
-            ThinodaApp::board_menu_commands()
-                .iter()
-                .map(|(command, label)| (command.clone(), t(label)))
-                .collect::<Vec<_>>()
-        );
+        let snapshot = app.native_menu_snapshot(&Context::default());
+        assert!(board.len() < ThinodaApp::board_menu_commands().len());
+        for (command, label) in ThinodaApp::board_menu_commands() {
+            assert!(snapshot.command_id(&command).is_some(), "{label}");
+            assert_eq!(
+                snapshot.command_enabled(&command),
+                app.command_available(&command),
+                "{label}"
+            );
+        }
         let MenuEntry::Submenu { entries, .. } = &groups[1] else {
             panic!("Edit group")
         };
@@ -748,7 +732,6 @@ mod tests {
                 ..
             }
         )));
-        let snapshot = app.native_menu_snapshot(&Context::default());
         assert_eq!(snapshot.items.len(), groups.len());
         fn submenu_enabled(items: &[MenuItem], target: &str) -> Option<bool> {
             items.iter().find_map(|item| match item {

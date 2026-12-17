@@ -259,7 +259,9 @@ fn splash(ui: &mut Ui, phase: &LaunchPhase, total: usize) {
                 .ctx()
                 .data(|d| d.get_temp::<f32>(height_id))
                 .unwrap_or(190.0);
-            let size = egui::vec2(CARD_WIDTH + 2.0 * CARD_MARGIN as f32, height);
+            let width =
+                (ui.available_width() - 2.0 * CARD_MARGIN as f32 - 24.0).clamp(1.0, CARD_WIDTH);
+            let size = egui::vec2(width + 2.0 * CARD_MARGIN as f32, height);
             let rect = egui::Rect::from_center_size(ui.max_rect().center(), size);
             let card = ui
                 .scope_builder(
@@ -273,7 +275,7 @@ fn splash(ui: &mut Ui, phase: &LaunchPhase, total: usize) {
                             .corner_radius(CornerRadius::same(12))
                             .inner_margin(Margin::same(CARD_MARGIN))
                             .show(ui, |ui| {
-                                ui.set_width(CARD_WIDTH);
+                                ui.set_width(width);
                                 splash_content(ui, phase, total, palette.text_muted);
                             })
                             .response
@@ -291,7 +293,14 @@ const CARD_MARGIN: i8 = 24;
 
 fn splash_content(ui: &mut Ui, phase: &LaunchPhase, total: usize, muted: Color32) {
     ui.horizontal(|ui| {
-        crate::brand::logo(ui, 72.0);
+        crate::brand::logo(
+            ui,
+            if ui.available_width() >= 300.0 {
+                72.0
+            } else {
+                48.0
+            },
+        );
         ui.add_space(8.0);
         ui.vertical(|ui| {
             ui.heading(RichText::new("Thinoda").size(26.0).strong());

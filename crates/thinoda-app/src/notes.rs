@@ -1092,6 +1092,7 @@ struct EnlargedNote {
     frame: u64,
     text: String,
     markdown: bool,
+    confirm_discard: bool,
 }
 
 fn enlarged_id() -> Id {
@@ -1152,8 +1153,9 @@ pub(crate) fn tools(
         draft = Some(EnlargedNote {
             owner,
             frame,
-            text: source,
+            text: source.clone(),
             markdown,
+            confirm_discard: false,
         });
         egui::text_edit::TextEditState::default().store(ui.ctx(), id.with(owner));
     }
@@ -1162,15 +1164,16 @@ pub(crate) fn tools(
         let mut cancel = false;
         let labels = crate::i18n::dialog_labels();
         let result = thinoda_ui::Dialog::new(id, t("Notes editor"))
+            .icon(thinoda_ui::icons::NOTE)
             .labels(&labels)
-            .enabled(ui.is_enabled())
+            .enabled(ui.is_enabled() && !pending.confirm_discard)
             .default_width(720.0)
             .default_height(520.0)
             .min_size(egui::vec2(280.0, 160.0))
-            .show(ui.ctx(), |ui| {
+            .show_with_footer(ui.ctx(), &[t("Apply notes"), t("Cancel notes edit")], |ui| {
                 ui.small(t("Apply to keep edits. Cancel discards them. Unapplied dialog edits are not saved or recovered."));
                 ui.small(t("Changing the selection, tab or document revision closes enlarged editors without applying their edits. Apply before editing elsewhere."));
-                let label = ui.label(t("Notes"));
+                let label = ui.strong(t("Notes"));
                 let edit = ui.add_enabled(
                     !crate::equations::enlarged_active(ui.ctx()),
                     egui::TextEdit::multiline(&mut pending.text)
@@ -1200,20 +1203,29 @@ pub(crate) fn tools(
                     pending.text = replacement;
                 }
                 pending.markdown |= formatted;
-                ui.horizontal_wrapped(|ui| {
+                crate::ui::reveal_changed_focus(ui);
+                !crate::equations::editing_active(ui.ctx())
+            }, |ui, ready| {
                     apply = ui.add_enabled(
-                        !crate::equations::editing_active(ui.ctx()),
-                        egui::Button::new(t("Apply notes")),
+                        ready,
+                        thinoda_ui::widgets::primary(ui, t("Apply notes")),
                     ).clicked();
-                    cancel = ui.button(t("Cancel notes edit")).clicked();
-                });
+                    cancel = thinoda_ui::widgets::secondary_button(ui, t("Cancel notes edit")).clicked() && allowed;
             });
         if apply && allowed {
             ui.data_mut(|data| data.insert_temp(response.id, pending.text.clone()));
             *done = Some(pending.text);
             return pending.markdown;
         }
-        if !result.close_requested && !cancel {
+        if !cancel
+            && !crate::ui::dismiss_draft(
+                ui.ctx(),
+                t("Notes editor"),
+                &mut pending.confirm_discard,
+                result.close_requested,
+                || pending.text != source || pending.markdown != markdown,
+            )
+        {
             pending.frame = frame;
             ui.data_mut(|data| data.insert_temp(id, pending));
         }

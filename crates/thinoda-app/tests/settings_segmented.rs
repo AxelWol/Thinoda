@@ -27,7 +27,7 @@ fn theme_and_language_selectors_change_independently() {
         .get_by_role_and_label(Role::SpinButton, "Autosave interval (s)")
         .rect()
         .right();
-    for label in ["Autosave", "Keep backup on save", "Confirm before deleting"] {
+    for label in ["Autosave", "Keep backup on save", "Confirm sheet deletion"] {
         let switch = h.get_by_role_and_label(Role::Switch, label).rect();
         assert!(
             (switch.right() - field_right).abs() < 2.0,

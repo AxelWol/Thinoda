@@ -659,16 +659,19 @@ impl ThinodaApp {
             self.file_ops.presented = Some(ctx.cumulative_frame_nr());
         }
         let palette = Palette::of(ctx);
+        let offset = self.toasts.bottom_strip(ctx).map_or(48.0, |strip| {
+            ctx.content_rect().bottom() - strip.top() + 8.0
+        });
         egui::Area::new(egui::Id::unique("thinoda_file_busy"))
             .order(egui::Order::Foreground)
-            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -48.0))
+            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -offset))
             .interactable(true)
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style())
                     .fill(palette.surface)
                     .stroke(egui::Stroke::new(1.0, palette.border))
                     .show(ui, |ui| {
-                        ui.set_max_width(360.0);
+                        ui.set_max_width((ctx.content_rect().width() - 40.0).clamp(1.0, 360.0));
                         for item in &busy {
                             match item {
                                 FileBusy::Saving { name } | FileBusy::Downloading { name } => {
@@ -704,14 +707,16 @@ impl ThinodaApp {
                                             egui::ProgressBar::new(
                                                 (*index - 1) as f32 / *total as f32,
                                             )
-                                            .desired_width(320.0)
+                                            .desired_width(ui.available_width().min(320.0))
                                             .text(format!("{index} / {total}")),
                                         );
                                     }
                                 }
                             }
                         }
-                        if ui.button(t("Cancel")).clicked() {
+                        if ui.button(t("Cancel")).clicked()
+                            && thinoda_ui::widgets::touch_activation_allowed(ctx)
+                        {
                             self.cancel_file_work();
                         }
                     });

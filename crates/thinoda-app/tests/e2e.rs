@@ -449,6 +449,8 @@ fn arrange_menu_aligns_floating_topics_and_persists_with_single_undo() {
     h.run_steps(2);
     h.get_by_role_and_label(Role::Button, "Arrange").click();
     h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Align").click();
+    h.run_steps(2);
     assert!(
         h.get_by_role_and_label(Role::Button, "Distribute Horizontal Centers")
             .accesskit_node()
@@ -479,6 +481,7 @@ fn select_context_submenu_preserves_content_and_uses_same_availability() {
     let before = d.doc.workbook().clone();
     let state = d.doc.state_id();
     right_click_at(&mut h, point);
+    open_context_submenu(&mut h, "Structure");
     h.get_by_role_and_label(Role::Button, "Select").click();
     h.run_steps(2);
     assert!(
@@ -628,6 +631,34 @@ fn style_shortcuts_and_context_actions_share_availability() {
 }
 
 #[test]
+fn sheet_deletion_is_cancelable_and_cannot_follow_a_switch() {
+    let mut h = harness(ThinodaApp::headless());
+    let ctx = h.ctx.clone();
+    h.state_mut().exec(&ctx, Cmd::NewSheet);
+    let before = h.state().doc().unwrap().doc.workbook().clone();
+    h.state_mut().exec(&ctx, Cmd::DeleteSheet);
+    h.run_steps(4);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
+    h.state_mut().exec(&ctx, Cmd::DeleteSheet);
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Confirm deletion")
+        .click();
+    h.state_mut().switch_sheet(0);
+    h.run_steps(4);
+    assert!(h.query_by_label("Confirm deletion").is_none());
+    assert_eq!(
+        h.state().doc().unwrap().doc.workbook().sheets,
+        before.sheets
+    );
+    h.state_mut().settings.confirm_on_delete = false;
+    h.state_mut().exec(&ctx, Cmd::DeleteSheet);
+    let doc = h.state().doc().unwrap();
+    assert_eq!(doc.doc.workbook().sheets, before.sheets[1..]);
+}
+
+#[test]
 fn sheet_shortcuts_commit_title_edits_wrap_and_preserve_last_sheet() {
     let mut h = harness(ThinodaApp::headless());
     let ctx = h.ctx.clone();
@@ -655,6 +686,11 @@ fn sheet_shortcuts_commit_title_edits_wrap_and_preserve_last_sheet() {
     h.run_steps(3);
     assert_eq!(h.state().doc().unwrap().doc.active_index(), 1);
     h.state_mut().exec(&ctx, Cmd::DeleteSheet);
+    h.run_steps(4);
+    assert_eq!(h.state().doc().unwrap().doc.workbook().sheets.len(), 2);
+    h.get_by_role_and_label(Role::Button, "Confirm deletion")
+        .click();
+    h.run_steps(4);
     h.state_mut().exec(&ctx, Cmd::DeleteSheet);
     assert_eq!(h.state().doc().unwrap().doc.workbook().sheets.len(), 1);
     assert!(
@@ -1545,10 +1581,22 @@ fn new_from_template_menu_groups_every_template_by_its_category() {
             !category_templates.is_empty(),
             "empty menu category: {category:?}"
         );
+        if category == TemplateCategory::Boards {
+            h.get_by_role_and_label(Role::Button, "Diagrams").click();
+            h.run_steps(3);
+        }
         for template in &category_templates {
             h.get_by_role_and_label(Role::Button, template.name);
         }
-        let selected = category_templates[0];
+        let selected = if category == TemplateCategory::Boards {
+            category_templates
+                .iter()
+                .copied()
+                .find(|t| t.id == "flowchart")
+                .unwrap()
+        } else {
+            category_templates[0]
+        };
         h.get_by_role_and_label(Role::Button, selected.name).click();
         h.run_steps(4);
         assert_eq!(
@@ -2608,6 +2656,12 @@ fn contextual_menu_disables_root_parent_and_blank_canvas_topic_actions() {
     let root_rect = d.view.selected_topic_rect(&d.doc).unwrap();
     let before = d.doc.sheet().all_ids_ordered().len();
     right_click_at(&mut h, root_rect.center());
+    open_context_submenu(&mut h, "Structure");
+    assert!(
+        h.get_by_label("Parent Topic")
+            .accesskit_node()
+            .is_disabled()
+    );
     h.get_by_label("Parent Topic").click();
     h.run_steps(2);
     assert_eq!(
