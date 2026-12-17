@@ -1,4 +1,4 @@
-_Last updated: 2026-12-15 19:28:05 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-17 07:22:48 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # Changelog
 
