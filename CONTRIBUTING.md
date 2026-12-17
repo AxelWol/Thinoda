@@ -58,7 +58,7 @@ By participating you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 | Requirement | Notes |
 |---|---|
-| Rust stable, at least the `rust-version` in [Cargo.toml](Cargo.toml) (currently 1.89) | Edition 2024. Install via [rustup](https://rustup.rs) with the `rustfmt` and `clippy` components. |
+| Rust stable, at least the `rust-version` in [Cargo.toml](Cargo.toml) (currently 1.95) | Edition 2024. Install via [rustup](https://rustup.rs) with the `rustfmt` and `clippy` components. |
 | C/C++ compiler | Needed for the native printing bridge: MSVC on Windows, Xcode/Clang with the AppKit SDK on macOS, GCC or Clang on Linux. |
 | Python 3 | Used by the helper scripts in `.github/scripts` (CI uses 3.13). |
 | Linux system libraries | `pkg-config libgtk-3-dev libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev` (CI also installs `libssl-dev` and `xvfb`). |
@@ -85,7 +85,7 @@ for the full picture and the key design decisions.
 | `crates/thinoda-io` | Native format, XMind, FreeMind, OPML, Markdown, MindManager import/export, image/PDF/Office export (no egui) |
 | `crates/thinoda-platform` | Settings, atomic writes, crash recovery, cloud folders, OS integration, native printing bridge, browser VFS on wasm |
 | `crates/thinoda-ai` | OpenAI-compatible client for the optional AI assistant, with a mock server for tests |
-| `crates/thinoda-ui` | Reusable design system: tokens, widgets, dialogs, icons, fonts |
+| `crates/thinoda-ui` | Shared ArtCraft theme and UI integration, Thinoda widgets, dialogs, icons and fonts |
 | `crates/thinoda-canvas` | Interactive mind map widget: hit testing, selection, drag and drop, inline editing |
 | `crates/thinoda-app` | The eframe application: commands (`Cmd`), menus, panels, dialogs, i18n, offline help, CLI |
 | `crates/thinoda-web` | WebAssembly entry point for the browser build ([docs/WEB.md](docs/WEB.md)) |

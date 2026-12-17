@@ -393,6 +393,14 @@ graph TD
   branches for printing and AI; see [WEB.md](WEB.md).
 - **egui + wgpu**: immediate-mode UI keeps the whole app in Rust, renders through Direct3D 12,
   Metal or Vulkan, and is testable headlessly with `egui_kittest` (AccessKit tree).
+  Keep `craft-theme` and `craft-ui` on the same [craft-libs](https://github.com/storytold/craft-libs)
+  revision and the workspace's [Storytold egui](https://github.com/storytold/egui) patches
+  on its matching revision, including `egui_kittest`. Native eframe and egui-winit
+  stay on 0.37.0: Craft's native adapter requires a different winit without
+  Thinoda's UIKit scene, keyboard and sizing fixes. Web uses the matching fork's
+  eframe (`eframe-web`) because its text agent supports the fork's owned IME
+  output. Each target resolves one egui and one eframe. Check both hosts when
+  moving the pins; a newer egui can break the native adapter without a version bump.
 - **Commands**: every menu item, shortcut and palette entry maps to one `Cmd`; e2e tests call
   `ThinodaApp::exec` or press real keys.
   `Cmd::shortcut_id()` supplies explicit, nonlocalized built-in identities such as

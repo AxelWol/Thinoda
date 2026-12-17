@@ -1,5 +1,8 @@
 //! Thinoda as a static web app. Build with `trunk build --release` (see docs/WEB.md).
 
+#[cfg(target_arch = "wasm32")]
+extern crate eframe_web as eframe;
+
 #[cfg(any(target_arch = "wasm32", test))]
 mod cursor;
 

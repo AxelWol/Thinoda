@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+craft-theme = { workspace = true }
+craft-ui = { workspace = true }
 egui = { workspace = true }
 serde = { workspace = true }
 fontdb = { workspace = true }

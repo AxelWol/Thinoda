@@ -1,5 +1,8 @@
 //! An isolated, synthetic feasibility probe, not an accessibility adapter for Thinoda.
 
+#[cfg(target_arch = "wasm32")]
+extern crate eframe_web as eframe;
+
 #[cfg(any(target_arch = "wasm32", test))]
 mod probe {
     use std::{

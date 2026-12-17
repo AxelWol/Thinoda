@@ -69,7 +69,7 @@ Both paths are kept, in this order:
 | Fit depends on the SDK version. With the iOS 26 SDK the app is centered and letterboxed. With the iOS 27 SDK it fills most of the display but avoids the status bar. With the iOS 27.1 SDK it is full display. Avoid `UIScreen.main`, re-read size on every change, and do not lay out by idiom or orientation. Any size-class combination can occur on iPhone. | <https://developer.apple.com/iphone-duo/prepare/>, <https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo> | Build with the Xcode 27.1+ SDK. Never infer "tablet" from regular width. |
 | The fold ("division") and cameras ("occlusions") are exposed as **reserved regions** via `UIView.reservedRegions(kind:options:)`. Divisions matter when partially folded. The outer camera always occludes. The inner camera occludes when active. Apple's guidance assumes scene-based window creation. | Same Apple pages | egui knows nothing about reserved regions. A native bridge must read them, refresh them on region changes and not only on resize, and feed them into layout (§5.3). |
 | Released winit 0.30.13 creates its `UIWindow` with `initWithFrame:` without attaching it to a scene. egui-winit only reads safe areas from connected window scenes. | `winit-0.30.13/src/platform_impl/ios/window.rs:76-85`; `egui-winit-0.37.0/src/safe_area.rs:29-57`; [local SDK 27.2 smoke results](local-apple-usage.md) | The host declares a single `UIWindowScene` and pins the [0.30.13 backport](https://github.com/molenick/winit/commit/94d6a23c425023810a0879aa7a03abb2e4f1decc) to attach the window. The 27.2 simulators render the startup UI; safe-area handling and Duo resizing remain open for G1. |
-| eframe 0.37 has an iOS path: `run_wgpu` skips `run_and_return` on iOS and uses `run_and_exit`. Both eframe 0.37 and egui 0.37 declare `rust-version = "1.95"`. | `eframe-0.37.0/src/native/run.rs:497-518`; `eframe-0.37.0/Cargo.toml:14`; `egui-0.37.0/Cargo.toml:14` | A custom runner is *not* required up front. The effective toolchain floor is 1.95, above the workspace's declared 1.89. |
+| eframe 0.37 has an iOS path: `run_wgpu` skips `run_and_return` on iOS and uses `run_and_exit`. Both eframe 0.37 and egui 0.37 declare `rust-version = "1.95"`. | `eframe-0.37.0/src/native/run.rs:497-518`; `eframe-0.37.0/Cargo.toml:14`; `egui-0.37.0/Cargo.toml:14` | A custom runner is *not* required up front. The workspace now declares the effective toolchain floor of 1.95. |
 | Apple Pencil (USB-C) has **no pressure sensitivity** and no double-tap or squeeze. | <https://www.apple.com/apple-pencil/> (comparison) | Ink acceptance must be capability-specific (§11). |
 | Rust `aarch64-apple-ios`, `aarch64-apple-ios-sim` and `x86_64-apple-ios` are Tier 2 targets without host tools. They need the Xcode SDK. `IPHONEOS_DEPLOYMENT_TARGET` sets the minimum OS. Tests need a simulator or device. | <https://doc.rust-lang.org/rustc/platform-support/apple-ios.html> | iOS builds only on macOS. Compile checks are cheap; tests need a simulator runner. |
 | winit 0.30.13 on iOS: the app is linked as a static library into an Xcode host. Windows are created in `resumed`. Lifecycle maps as didBecomeActive→Resumed, willResignActive→Suspended, willTerminate→LoopExiting. The app can be killed without LoopExiting. winit does not install an app delegate. | <https://docs.rs/winit/0.30.13/winit/platform/ios/> | Persist recovery state on **Suspended**. Delegate-only callbacks (open URL, scene, Pencil interaction) need native glue. |
@@ -105,7 +105,7 @@ unverified.
 | Native menu, single instance, printing | `crates/thinoda-platform/src/lib.rs:53-74` | Not applicable | Menu becomes the iPadOS menu bar/`UIKeyCommand` via the bridge (P4). Single instance is dropped. Printing later moves to the share/print sheet. |
 | Crash/recovery | Panic hook writes recovery and logs (`crates/thinoda-platform/src/crash.rs:7-43`) | Simulator restoration of an idle snapshot passed (§17); kills need no panic hook | Add/verify Suspended flushing and the R1/R2 loss bounds on devices. |
 | Startup | Desktop startup uses `eframe::run_native`, min size 720×480, single-instance forward and a per-OS icon (`crates/thinoda-app/src/native_main.rs:90-131`) | The crate-local host calls `start_thinoda_ios` without desktop minimum size or single-instance forwarding. Scene-aware simulator launch/render passed; the app icon is packaged by Xcode (§15). | Complete G1 input, lifecycle, resize and physical-device acceptance. |
-| Toolchain | Workspace declares `rust-version = "1.89"` (`Cargo.toml:27`), while locked eframe/egui need 1.95 | Declared MSRV is not the effective floor | P1 and iOS CI use Rust ≥ 1.95 (stable). Fixing the declared MSRV is a separate, workspace-wide decision. |
+| Toolchain | Workspace, ArtCraft and locked eframe/egui require Rust 1.95 | The host and shared UI must use the same toolchain | P1 and iOS CI use Rust ≥ 1.95 (stable). |
 
 ## 5. Shared Apple foundation and phone (#178) concept
 
@@ -273,8 +273,8 @@ works.
 
 ## 8. Packaging, signing, toolchain and device gates
 
-- **Toolchain:** stable Rust ≥ 1.95. The workspace declares 1.89
-  (`Cargo.toml:27`), but locked eframe/egui 0.37 require 1.95. Targets are
+- **Toolchain:** stable Rust ≥ 1.95, as required by the workspace and
+  locked eframe/egui 0.37. Targets are
   `aarch64-apple-ios` (device) and `aarch64-apple-ios-sim` (Apple-silicon
   simulator). `x86_64-apple-ios` is not needed for arm64 runners. Use
   `cfg(target_env = "sim")` (Rust ≥ 1.91) or `target_abi` for simulator-only
