@@ -650,15 +650,10 @@ impl ThinodaApp {
                                         };
                                         let selected = self.ribbon.tab == index;
                                         let palette = Palette::of_ui(ui);
-                                        let color = if selected {
-                                            palette.accent
-                                        } else {
-                                            palette.text
-                                        };
                                         let galley = ui.painter().layout_no_wrap(
                                             label.clone(),
                                             egui::FontId::proportional(14.0),
-                                            color,
+                                            egui::Color32::PLACEHOLDER,
                                         );
                                         let (rect, response) = ui.allocate_exact_size(
                                             egui::vec2(
@@ -675,25 +670,8 @@ impl ThinodaApp {
                                                 label,
                                             )
                                         });
-                                        if selected || response.hovered() {
-                                            ui.painter().rect_filled(
-                                                rect,
-                                                8,
-                                                if selected {
-                                                    palette.accent_soft
-                                                } else {
-                                                    palette.surface_alt
-                                                },
-                                            );
-                                        }
-                                        if response.has_focus() {
-                                            ui.painter().rect_stroke(
-                                                rect.shrink(1.0),
-                                                8,
-                                                egui::Stroke::new(2.0, palette.text),
-                                                egui::StrokeKind::Inside,
-                                            );
-                                        }
+                                        let color =
+                                            widgets::tool_face(ui, rect, &response, selected);
                                         ui.painter().galley(
                                             rect.center() - galley.size() * 0.5,
                                             galley,
@@ -726,7 +704,7 @@ impl ThinodaApp {
                                             let rect = response.rect;
                                             ui.painter().line_segment(
                                                 [rect.left_bottom(), rect.right_bottom()],
-                                                egui::Stroke::new(2.0, Palette::of_ui(ui).accent),
+                                                egui::Stroke::new(2.0, palette.selection_edge()),
                                             );
                                         }
                                         if (response.clicked()

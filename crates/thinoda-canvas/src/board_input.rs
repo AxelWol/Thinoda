@@ -9628,13 +9628,13 @@ fn show_label_editor_pass(
         }
         edit.selection = Some(selection);
     }
+    let decorations = child
+        .painter()
+        .with_clip_rect(output.text_clip_rect.intersect(output.response.rect));
     if let Some(index) = halo {
         let galley = ui.fonts_mut(|fonts| fonts.layout_job((*output.galley.job).clone()));
         let position = output.galley_pos - vec2(galley.rect.left(), 0.0);
-        child
-            .painter()
-            .with_clip_rect(output.text_clip_rect)
-            .set(index, label_text_halo(position, galley, text_color));
+        decorations.set(index, label_text_halo(position, galley, text_color));
     }
     if let Some(index) = bold_underlay
         && bold_sections.iter().any(|bold| *bold)
@@ -9651,13 +9651,10 @@ fn show_label_editor_pass(
         }
         let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
         let position = output.galley_pos - vec2(galley.rect.left(), 0.0) + vec2(0.45 * zoom, 0.0);
-        child
-            .painter()
-            .with_clip_rect(output.text_clip_rect)
-            .set(index, egui::Shape::galley(position, galley, text_color));
+        decorations.set(index, egui::Shape::galley(position, galley, text_color));
     }
     if !input_only {
-        let painter = child.painter().with_clip_rect(output.text_clip_rect);
+        let painter = &decorations;
         let origin = output.galley_pos - vec2(output.galley.rect.left(), 0.0);
         for marker in list_markers {
             let cursor = output

@@ -1,9 +1,17 @@
 //! Reusable widgets.
 
-use crate::tokens::{Palette, Tokens};
+use crate::{
+    paint,
+    tokens::{Design, Palette, Tokens, ink_on},
+};
+use craft_theme::{Emphasis, Mix, variant::Tone};
+use craft_ui::{
+    layout::{ShrinkOrder, ShrinkUnit, shrink_widths},
+    style::{Corners, SurfaceEdge, UiTokens, Variant, rgba_color},
+};
 use egui::{
     Align2, Color32, CornerRadius, FontId, Frame, Margin, Response, Role, Sense, Stroke,
-    StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+    StrokeKind, TextStyle, Ui, Vec2, WidgetInfo, emath::GuiRounding as _, pos2, vec2,
 };
 
 /// Reject click activation through canceled/multitouch sequences and their pointer release.
@@ -57,7 +65,7 @@ pub fn preview_card(
     let touch_allowed = touch_activation_allowed(ui.ctx());
     let galley = ui.painter().layout(
         label.to_string(),
-        FontId::proportional(11.0),
+        TextStyle::Small.resolve(ui.style()),
         Color32::PLACEHOLDER,
         (width - 10.0).max(1.0),
     );
@@ -71,16 +79,23 @@ pub fn preview_card(
     response.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), selected, label));
     if ui.is_rect_visible(rect) {
         let visuals = ui.style().interact_selectable(&response, selected);
-        ui.painter().rect(
+        let design = Design::of(ui.ctx());
+        let radius = UiTokens::corner(design.tokens.shape.radius.control);
+        let edge = if selected {
+            ui.visuals().selection.stroke
+        } else {
+            visuals.bg_stroke
+        };
+        paint::surface(
+            ui,
             rect,
-            6,
+            radius,
+            Corners::All,
             visuals.bg_fill,
-            visuals.bg_stroke,
-            StrokeKind::Inside,
+            SurfaceEdge::Border(edge),
         );
-        if response.has_focus() || selected {
-            ui.painter()
-                .rect_stroke(rect, 6, ui.visuals().selection.stroke, StrokeKind::Inside);
+        if response.enabled() && response.has_focus() {
+            design.focus_ring(ui, rect, radius);
         }
         draw(
             ui,
@@ -105,38 +120,19 @@ pub fn preview_card(
     (response.on_hover_text(label), activated)
 }
 
+/// Paint a shared tool or tab background under app-specific content without re-registering input.
+pub fn tool_face(ui: &Ui, rect: egui::Rect, response: &Response, selected: bool) -> Color32 {
+    Design::of(ui.ctx()).tool_face(ui, rect, response, selected)
+}
+
 /// A square, frameless icon button with a tooltip. `selected` draws an accent background.
 pub fn icon_button(ui: &mut Ui, icon: &str, tooltip: &str, selected: bool) -> Response {
     let has_icon = crate::fonts::ensure_icon_symbol(ui.ctx(), icon);
-    let p = Palette::of_ui(ui);
     let size = Vec2::splat(Tokens::ICON_BUTTON);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     resp.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), selected, tooltip));
     if ui.is_rect_visible(rect) {
-        let bg = if selected {
-            p.accent_soft
-        } else if resp.hovered() {
-            p.surface_alt
-        } else {
-            Color32::TRANSPARENT
-        };
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(Tokens::RADIUS_M), bg);
-        if resp.has_focus() && ui.is_enabled() {
-            ui.painter().rect_stroke(
-                rect,
-                CornerRadius::same(Tokens::RADIUS_M),
-                Stroke::new(2.0, p.text),
-                StrokeKind::Inside,
-            );
-        }
-        let color = if !ui.is_enabled() {
-            p.text_muted.gamma_multiply(0.5)
-        } else if selected {
-            p.accent
-        } else {
-            p.text
-        };
+        let color = tool_face(ui, rect, &resp, selected);
         if has_icon {
             ui.painter().text(
                 rect.center(),
@@ -154,8 +150,9 @@ pub fn icon_button(ui: &mut Ui, icon: &str, tooltip: &str, selected: bool) -> Re
 pub fn toolbar_button(ui: &mut Ui, icon: &str, label: &str, enabled: bool) -> Response {
     crate::fonts::ensure_icon_font(ui.ctx());
     let enabled = enabled && ui.is_enabled();
-    let p = Palette::of_ui(ui);
-    let font = FontId::proportional(Tokens::FONT_SMALL);
+    let design = Design::of(ui.ctx());
+    let p = design.palette;
+    let font = TextStyle::Small.resolve(ui.style());
     let label_w = ui.fonts_mut(|f| {
         f.layout_no_wrap(label.to_owned(), font.clone(), p.text)
             .size()
@@ -172,22 +169,10 @@ pub fn toolbar_button(ui: &mut Ui, icon: &str, label: &str, enabled: bool) -> Re
     );
     resp.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
     if ui.is_rect_visible(rect) {
-        if enabled && resp.hovered() {
-            ui.painter()
-                .rect_filled(rect, CornerRadius::same(Tokens::RADIUS_M), p.surface_alt);
-        }
-        if enabled && resp.has_focus() {
-            ui.painter().rect_stroke(
-                rect,
-                CornerRadius::same(Tokens::RADIUS_M),
-                Stroke::new(2.0, p.text),
-                StrokeKind::Inside,
-            );
-        }
         let c = if enabled {
-            p.text
+            design.tool_face(ui, rect, &resp, false)
         } else {
-            p.text_muted.gamma_multiply(0.5)
+            rgba_color(design.tokens.color.text.disabled)
         };
         ui.painter().text(
             pos2(rect.center().x, rect.top() + 13.0),
@@ -210,11 +195,13 @@ pub fn toolbar_button(ui: &mut Ui, icon: &str, label: &str, enabled: bool) -> Re
 /// Segmented control (e.g. Format panel tabs "Style | Map"). Returns true when changed.
 pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T, &str)]) -> bool {
     let touch_allowed = touch_activation_allowed(ui.ctx());
-    let p = Palette::of_ui(ui);
+    let design = Design::of(ui.ctx());
+    let p = design.palette;
+    let t = &design.tokens;
     let mut changed = false;
-    let height = 32.0;
+    let height = t.size.control.md + t.space.gap.row;
     let width = ui.available_width().max(4.0);
-    let font = FontId::proportional(Tokens::FONT_BODY);
+    let font = TextStyle::Body.resolve(ui.style());
     let widths: Vec<_> = options
         .iter()
         .map(|(_, label)| {
@@ -223,7 +210,7 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
                 .size()
                 .x
                 .ceil()
-                + 12.0
+                + 2.0 * t.space.gap.inline
         })
         .collect();
     let needed = widths.iter().sum::<f32>();
@@ -239,50 +226,41 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
         ui.allocate_exact_size(vec2(width, height * rows as f32), Sense::hover());
     ui.painter()
         .rect_filled(outer, CornerRadius::same(Tokens::RADIUS_M), p.surface_alt);
+    let room = width - 4.0;
     let mut left = outer.left() + 2.0;
-    for (i, (opt, label)) in options.iter().enumerate() {
-        let col = i % columns;
+    let segment_widths = widths.chunks(columns).flat_map(|row| {
+        let least = (room / row.len() as f32).min(Tokens::ICON_BUTTON);
+        let units: Vec<_> = row
+            .iter()
+            .map(|&ideal| ShrinkUnit {
+                ideal: ideal.max(least),
+                least,
+            })
+            .collect();
+        let widths = shrink_widths(&units, 0.0, room, ShrinkOrder::Even);
+        let extra = (room - widths.iter().sum::<f32>()).max(0.0) / row.len() as f32;
+        widths.into_iter().map(move |width| width + extra)
+    });
+    for (i, ((opt, label), seg_w)) in options.iter().zip(segment_widths).enumerate() {
         let row = i / columns;
-        if col == 0 {
+        if i % columns == 0 {
             left = outer.left() + 2.0;
         }
-        let seg_w = if rows == 1 {
-            widths[i] + (width - 4.0 - needed) / count as f32
-        } else {
-            (width - 4.0) / columns.min(options.len() - row * columns) as f32
-        };
         let r = egui::Rect::from_min_size(
             pos2(left, outer.top() + 2.0 + row as f32 * height),
             vec2(seg_w, height - 4.0),
         );
         left = r.right();
+        let r = r.round_to_pixels(ui.pixels_per_point());
         let resp = ui.interact(r, outer_resp.id.with(("seg", i)), Sense::click());
         let selected = *value == *opt;
         resp.widget_info(|| WidgetInfo::selected(Role::Tab, ui.is_enabled(), selected, *label));
-        if selected {
-            ui.painter().rect(
-                r,
-                CornerRadius::same(Tokens::RADIUS_M - 2),
-                p.accent_soft,
-                Stroke::new(1.0, p.selection_edge()),
-                StrokeKind::Inside,
-            );
-        } else if resp.hovered() {
-            ui.painter().rect_filled(
-                r,
-                CornerRadius::same(Tokens::RADIUS_M - 2),
-                p.border.gamma_multiply(0.5),
-            );
-        }
-        if resp.has_focus() && ui.is_enabled() {
-            ui.painter().rect_stroke(
-                r,
-                CornerRadius::same(Tokens::RADIUS_M - 2),
-                Stroke::new(2.0, p.text),
-                StrokeKind::Inside,
-            );
-        }
-        let color = if selected { p.text } else { p.text_muted };
+        let ink = design.tool_face(ui, r, &resp, selected);
+        let color = if selected || !resp.enabled() {
+            ink
+        } else {
+            p.text_muted
+        };
         let text = egui::WidgetText::from(egui::RichText::new(*label).font(font.clone()))
             .into_galley(
                 ui,
@@ -304,12 +282,16 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
     changed
 }
 
-/// iOS-style toggle switch. Returns the response (changed when toggled).
+/// A Craft switch with Thinoda's touch-cancellation guard.
 pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let touch_allowed = touch_activation_allowed(ui.ctx());
-    let p = Palette::of_ui(ui);
-    let (target, mut resp) = ui.allocate_exact_size(vec2(36.0, 26.0), Sense::click());
-    let rect = egui::Rect::from_center_size(target.center(), vec2(36.0, 20.0));
+    let design = Design::of(ui.ctx());
+    let p = design.palette;
+    let t = &design.tokens;
+    let height = t.size.icon.md;
+    let width = 2.0 * height;
+    let (target, mut resp) = ui.allocate_exact_size(vec2(width, t.size.control.md), Sense::click());
+    let rect = egui::Rect::from_center_size(target.center(), vec2(width, height));
     if touch_allowed && resp.clicked() {
         *on = !*on;
         resp.mark_changed();
@@ -317,42 +299,35 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let value = *on;
     resp.widget_info(|| WidgetInfo::selected(Role::Switch, ui.is_enabled(), value, label));
     if ui.is_rect_visible(rect) {
-        let t = ui.ctx().animate_bool_with_time(resp.id, *on, 0.12);
-        let track = lerp_color(p.surface_alt, p.selection_edge(), t);
-        let r = rect.height() / 2.0;
-        ui.painter().rect(
-            rect,
-            CornerRadius::same(r as u8),
-            track,
-            Stroke::new(1.0, lerp_color(p.control_border, p.selection_edge(), t)),
-            StrokeKind::Inside,
+        let at = ui.ctx().animate_bool_with_time(
+            resp.id,
+            *on,
+            ui.style()
+                .animation_time
+                .min(t.motion.hover.millis as f32 / 1000.0),
         );
-        let x = egui::lerp((rect.left() + r)..=(rect.right() - r), t);
+        let edge = p.control_border.mix(p.selection_edge(), at);
+        let radius = UiTokens::corner(t.shape.radius.pill);
+        paint::surface(
+            ui,
+            rect,
+            radius,
+            Corners::All,
+            p.surface_alt.mix(p.selection_edge(), at),
+            SurfaceEdge::Border(Stroke::new(t.stroke.thin, edge)),
+        );
+        let r = height * 0.5;
+        let x = egui::lerp((rect.left() + r)..=(rect.right() - r), at);
         ui.painter().circle_filled(
             pos2(x, rect.center().y),
-            r - 3.0,
-            lerp_color(p.text_muted, p.surface, t),
+            r - t.space.gap.tight,
+            p.text_muted.mix(p.surface, at),
         );
         if resp.has_focus() && ui.is_enabled() {
-            ui.painter().rect_stroke(
-                target,
-                CornerRadius::same(r as u8),
-                Stroke::new(2.0, p.text),
-                StrokeKind::Inside,
-            );
+            design.focus_ring(ui, target, radius);
         }
     }
     resp
-}
-
-fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
-    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Color32::from_rgba_unmultiplied(
-        l(a.r(), b.r()),
-        l(a.g(), b.g()),
-        l(a.b(), b.b()),
-        l(a.a(), b.a()),
-    )
 }
 
 fn property<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> (egui::Id, R) {
@@ -414,18 +389,16 @@ pub fn page_section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R)
 
 /// A local heading and a trailing rule, without another enclosing panel.
 pub fn section_heading(ui: &mut Ui, title: &str) {
-    let p = Palette::of_ui(ui);
-    ui.add_space(Tokens::SPACE_S);
+    let design = Design::of(ui.ctx());
+    ui.add_space(design.tokens.space.gap.row);
     ui.horizontal(|ui| {
-        let title = ui.add(
-            egui::Label::new(egui::RichText::new(title).strong().size(15.0).color(p.text)).wrap(),
-        );
+        let title = ui.add(egui::Label::new(egui::RichText::new(title).strong().heading()).wrap());
         if ui.available_width() > Tokens::SPACE_L {
             let y = title.rect.center().y;
-            ui.painter().hline(
-                ui.cursor().left()..=ui.max_rect().right(),
-                y,
-                Stroke::new(1.0, p.border),
+            design.divider(
+                ui,
+                pos2(ui.cursor().left(), y),
+                pos2(ui.max_rect().right(), y),
             );
         }
     });
@@ -437,7 +410,7 @@ pub fn panel_header(ui: &mut Ui, title: &str, close: &str) -> bool {
     ui.horizontal(|ui| {
         ui.add_sized(
             vec2(width, Tokens::ICON_BUTTON),
-            egui::Label::new(egui::RichText::new(title).size(17.0).strong())
+            egui::Label::new(egui::RichText::new(title).heading().strong())
                 .truncate()
                 .halign(egui::Align::Min),
         )
@@ -455,7 +428,8 @@ pub fn color_swatches(
     colors: &[Color32],
     selected: Option<Color32>,
 ) -> Option<Color32> {
-    let p = Palette::of_ui(ui);
+    let design = Design::of(ui.ctx());
+    let p = design.palette;
     let mut picked = None;
     ui.vertical(|ui| {
         ui.horizontal_wrapped(|ui| {
@@ -473,35 +447,22 @@ pub fn color_swatches(
                 resp.widget_info(|| {
                     WidgetInfo::selected(Role::ColorWell, ui.is_enabled(), is_sel, &label)
                 });
-                ui.painter()
-                    .rect_filled(rect.shrink(2.0), CornerRadius::same(Tokens::RADIUS_S), c);
+                let radius = UiTokens::corner(design.tokens.shape.radius.sm);
                 let stroke = if is_sel {
-                    Stroke::new(2.0, p.accent)
+                    Stroke::new(design.tokens.stroke.thick, p.selection_edge())
                 } else if resp.hovered() {
-                    Stroke::new(1.0, p.text_muted)
+                    Stroke::new(design.tokens.stroke.thin, p.text_muted)
                 } else {
-                    Stroke::new(1.0, p.border)
+                    Stroke::new(design.tokens.stroke.thin, p.border)
                 };
-                ui.painter().rect_stroke(
-                    rect.shrink(1.0),
-                    CornerRadius::same(Tokens::RADIUS_S),
-                    stroke,
-                    StrokeKind::Inside,
-                );
+                ui.painter().rect_filled(rect.shrink(2.0), radius, c);
+                ui.painter()
+                    .rect_stroke(rect.shrink(1.0), radius, stroke, StrokeKind::Inside);
                 if resp.has_focus() && ui.is_enabled() {
-                    ui.painter().rect_stroke(
-                        rect,
-                        CornerRadius::same(Tokens::RADIUS_S),
-                        Stroke::new(2.0, p.text),
-                        StrokeKind::Inside,
-                    );
+                    design.focus_ring(ui, rect, radius);
                 }
                 if is_sel {
-                    let contrast = if c.intensity() > 0.5 {
-                        Color32::BLACK
-                    } else {
-                        Color32::WHITE
-                    };
+                    let contrast = ink_on(c);
                     ui.painter().line_segment(
                         [rect.min + vec2(5.0, 10.0), rect.min + vec2(9.0, 14.0)],
                         Stroke::new(2.0, contrast),
@@ -528,28 +489,35 @@ pub fn color_swatches(
     picked
 }
 
-/// A small pill/chip (labels, tags). Returns the response; `removable` adds a ✖ hit area.
+/// A small pill/chip for labels and tags.
 pub fn chip(ui: &mut Ui, text: &str, color: Color32) -> Response {
-    let font = FontId::proportional(Tokens::FONT_SMALL);
-    let galley = ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font, Color32::WHITE));
-    let size = galley.size() + vec2(12.0, 6.0);
+    let design = Design::of(ui.ctx());
+    let ink = ink_on(color);
+    let font = TextStyle::Small.resolve(ui.style());
+    let galley = ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font, ink));
+    let size = galley.size() + vec2(2.0, 1.0) * design.tokens.space.pad.chip;
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, text));
+    resp.widget_info(|| WidgetInfo::labeled(Role::Button, resp.enabled(), text));
+    let radius = UiTokens::corner(design.tokens.shape.radius.pill);
+    paint::surface(ui, rect, radius, Corners::All, color, SurfaceEdge::None);
+    if resp.enabled() && resp.has_focus() {
+        design.focus_ring(ui, rect, radius);
+    }
     ui.painter()
-        .rect_filled(rect, CornerRadius::same((size.y / 2.0) as u8), color);
-    ui.painter()
-        .galley(rect.center() - galley.size() / 2.0, galley, Color32::WHITE);
+        .galley(rect.center() - galley.size() / 2.0, galley, ink);
     resp
 }
 
 /// A rounded search field with a leading magnifier glyph.
 pub fn search_field(ui: &mut Ui, text: &mut String, hint: &str) -> Response {
     let has_icon = crate::fonts::ensure_icon_symbol(ui.ctx(), crate::icons::SEARCH);
-    let p = Palette::of_ui(ui);
+    let design = Design::of(ui.ctx());
+    let p = design.palette;
+    let radius = UiTokens::corner(design.tokens.shape.radius.control);
     let field = Frame::new()
         .fill(p.surface_alt)
-        .corner_radius(CornerRadius::same(Tokens::RADIUS_M))
-        .inner_margin(Margin::symmetric(8, 4))
+        .corner_radius(radius)
+        .inner_margin(ui.spacing().button_padding)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 if has_icon {
@@ -570,53 +538,46 @@ pub fn search_field(ui: &mut Ui, text: &mut String, hint: &str) -> Response {
             })
             .inner
         });
-    ui.painter().rect_stroke(
-        field.response.rect,
-        Tokens::RADIUS_M,
-        if field.inner.has_focus() {
-            Stroke::new(1.5, p.text)
-        } else {
-            Stroke::new(1.0, p.control_border)
-        },
-        StrokeKind::Inside,
-    );
+    if field.inner.has_focus() {
+        design.focus_ring(ui, field.response.rect, radius);
+    } else {
+        ui.painter().rect_stroke(
+            field.response.rect,
+            radius,
+            Stroke::new(design.tokens.stroke.thin, p.control_border),
+            StrokeKind::Inside,
+        );
+    }
     field.inner
 }
 
 /// A raised card frame (floating toolbars, popovers).
 pub fn card(ui: &Ui) -> Frame {
-    let p = Palette::of_ui(ui);
+    let design = Design::of(ui.ctx());
+    let p = design.palette;
     Frame::new()
         .fill(p.surface)
-        .stroke(Stroke::new(1.0, p.border))
-        .corner_radius(CornerRadius::same(Tokens::RADIUS_L))
-        .inner_margin(Margin::symmetric(6, 4))
-        .shadow(egui::Shadow {
-            offset: [0, 2],
-            blur: 12,
-            spread: 0,
-            color: p.shadow,
-        })
+        .stroke(Stroke::new(design.tokens.stroke.thin, p.border))
+        .corner_radius(UiTokens::corner(design.tokens.shape.radius.surface))
+        .inner_margin(Margin::symmetric(
+            design.tokens.space.gap.inline as i8,
+            Tokens::SPACE_S as i8,
+        ))
+        .shadow(ui.visuals().popup_shadow)
 }
 
 /// Muted caption text.
 pub fn caption(ui: &mut Ui, text: impl Into<String>) -> Response {
     let p = Palette::of_ui(ui);
-    ui.label(
-        egui::RichText::new(text.into())
-            .size(Tokens::FONT_SMALL)
-            .color(p.text_muted),
-    )
+    ui.label(egui::RichText::new(text.into()).small().color(p.text_muted))
 }
 
 /// A thin vertical divider for toolbars.
 pub fn vdivider(ui: &mut Ui) {
-    let p = Palette::of_ui(ui);
-    let (rect, _) = ui.allocate_exact_size(vec2(9.0, 24.0), Sense::hover());
-    ui.painter().line_segment(
-        [rect.center_top(), rect.center_bottom()],
-        Stroke::new(1.0, p.border),
-    );
+    let design = Design::of(ui.ctx());
+    let (rect, _) =
+        ui.allocate_exact_size(vec2(9.0, design.tokens.size.control.sm), Sense::hover());
+    design.divider(ui, rect.center_top(), rect.center_bottom());
 }
 
 const ACTION_HEIGHT: f32 = 32.0;
@@ -628,14 +589,27 @@ fn action_min_size(ui: &Ui) -> Vec2 {
     vec2((pair_width * 0.5).clamp(0.0, 80.0), ACTION_HEIGHT)
 }
 
-/// Keep the same surface and label contrast as Open File on the Projects screen.
-pub fn primary(ui: &Ui, text: &str) -> egui::Button<'static> {
-    let (fill, ink) = Palette::of_ui(ui).primary();
-    egui::Button::new(egui::RichText::new(text).strong().color(ink))
-        .fill(fill)
-        .corner_radius(CornerRadius::same(Tokens::RADIUS_M))
+fn action(ui: &Ui, text: egui::RichText, variant: Variant) -> egui::Button<'static> {
+    let design = Design::of(ui.ctx());
+    let look = variant.resolve(&design.tokens);
+    let mut button = egui::Button::new(text.color(rgba_color(look.text.rest)))
+        .corner_radius(UiTokens::corner(design.tokens.shape.radius.button))
         .min_size(action_min_size(ui))
-        .wrap()
+        .wrap();
+    if let Some(edge) = look.edge {
+        button = button.stroke(Stroke::new(
+            design.tokens.stroke.thin,
+            rgba_color(edge.rest),
+        ));
+    } else {
+        button = button.fill(rgba_color(look.fill.rest));
+    }
+    button
+}
+
+/// The same primary action is used by dialogs and the Projects screen.
+pub fn primary(ui: &Ui, text: impl Into<egui::RichText>) -> egui::Button<'static> {
+    action(ui, text.into().strong(), Variant::PRIMARY)
 }
 
 pub fn primary_button(ui: &mut Ui, text: &str) -> Response {
@@ -644,23 +618,16 @@ pub fn primary_button(ui: &mut Ui, text: &str) -> Response {
 
 /// Destructive actions should not compete with the safe primary action.
 pub fn danger_button(ui: &mut Ui, text: &str) -> Response {
-    let p = Palette::of_ui(ui);
-    ui.add(
-        egui::Button::new(egui::RichText::new(text).color(p.danger))
-            .stroke(Stroke::new(1.0, p.danger))
-            .min_size(action_min_size(ui))
-            .wrap(),
-    )
+    ui.add(action(
+        ui,
+        text.into(),
+        Variant::look(Emphasis::Outline, Tone::Bad),
+    ))
 }
 
 /// Secondary button.
 pub fn secondary_button(ui: &mut Ui, text: &str) -> Response {
-    ui.add(
-        egui::Button::new(text)
-            .corner_radius(CornerRadius::same(Tokens::RADIUS_M))
-            .min_size(action_min_size(ui))
-            .wrap(),
-    )
+    ui.add(action(ui, text.into(), Variant::SECONDARY))
 }
 
 /// Reserve actual translated button widths before drawing a scrollable form.
@@ -778,6 +745,40 @@ mod tests {
         harness.run();
         tab = *harness.state();
         assert_eq!(tab, Tab::Map);
+    }
+
+    #[test]
+    fn wrapped_segments_give_longer_labels_more_room_without_moving_the_click_target() {
+        let mut h = Harness::builder()
+            .with_size(vec2(194.0, 120.0))
+            .build_ui_state(
+                |ui, selected: &mut u8| {
+                    segmented(
+                        ui,
+                        selected,
+                        &[(0, "A"), (1, "Document properties"), (2, "Map settings")],
+                    );
+                },
+                0,
+            );
+        h.run_steps(3);
+        let short = h.get_by_role_and_label(Role::Tab, "A").rect();
+        let long = h
+            .get_by_role_and_label(Role::Tab, "Document properties")
+            .rect();
+        let next = h.get_by_role_and_label(Role::Tab, "Map settings").rect();
+        assert!(short.right() <= long.left() && short.width() < long.width());
+        assert!(long.bottom() <= next.top());
+        assert_eq!(next.x_range(), short.union(long).x_range());
+        h.get_by_role_and_label(Role::Tab, "Document properties")
+            .click();
+        h.run_steps(2);
+        assert_eq!(*h.state(), 1);
+        assert_eq!(
+            h.get_by_role_and_label(Role::Tab, "Document properties")
+                .rect(),
+            long
+        );
     }
 
     #[test]

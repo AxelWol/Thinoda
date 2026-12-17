@@ -5933,6 +5933,7 @@ dependencies = [
 name = "thinoda-ui"
 version = "1.0.0"
 dependencies = [
+ "craft-i18n",
  "craft-theme",
  "craft-ui",
  "egui",

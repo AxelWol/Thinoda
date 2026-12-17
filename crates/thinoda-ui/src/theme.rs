@@ -41,11 +41,14 @@ pub fn install(ctx: &Context, mode: ThemeMode, accent: Color32) {
             style.spacing.interact_size.y = t.size.control.md;
             style.spacing.menu_margin = Margin::same(t.space.gap.inline as i8);
             style.spacing.window_margin = Margin::same(t.space.pad.regular as i8);
-            style.animation_time = t.motion.open.millis as f32 / 1000.0;
+            style.animation_time = style
+                .animation_time
+                .min(t.motion.open.millis as f32 / 1000.0);
             let ty = t.typography;
             for (role, font) in [
                 (TextStyle::Body, FontId::proportional(ty.body.size)),
-                (TextStyle::Button, FontId::proportional(ty.label.size)),
+                // egui's button painter uses Body; keep tab and menu measurements identical.
+                (TextStyle::Button, FontId::proportional(ty.body.size)),
                 (TextStyle::Small, FontId::proportional(ty.caption.size)),
                 (TextStyle::Heading, FontId::proportional(ty.heading.size)),
                 (TextStyle::Monospace, FontId::monospace(ty.mono.size)),
@@ -85,8 +88,8 @@ fn visuals(theme: Theme, design: &Design) -> Visuals {
     v.code_bg_color = p.surface_alt;
     v.weak_text_color = Some(p.text_muted);
     v.hyperlink_color = rgba_color(c.accent.text);
-    v.selection.bg_fill = rgba_color(c.state.text_selection);
-    v.selection.stroke = Stroke::new(t.stroke.thin, p.selection_edge());
+    v.selection.bg_fill = p.accent_soft;
+    v.selection.stroke = Stroke::new(t.stroke.thin, p.accent_on_soft);
     v.warn_fg_color = p.warning;
     v.error_fg_color = p.danger;
 

@@ -28,6 +28,7 @@ pub struct Palette {
     pub accent: Color32,
     pub accent_text: Color32,
     pub accent_soft: Color32,
+    pub accent_on_soft: Color32,
     pub danger: Color32,
     pub success: Color32,
     pub warning: Color32,
@@ -52,10 +53,19 @@ pub(crate) fn luminance(color: Color32) -> f32 {
     0.2126 * linear.r() + 0.7152 * linear.g() + 0.0722 * linear.b()
 }
 
+pub(crate) fn ink_on(color: Color32) -> Color32 {
+    if contrast_ratio(color.into(), Rgba::BLACK) >= contrast_ratio(color.into(), Rgba::WHITE) {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
+    }
+}
+
 /// Resolve only on appearance changes, not for each control in a frame.
 pub(crate) struct Design {
     pub tokens: UiTokens,
     pub palette: Palette,
+    pub icon_series: [Color32; 8],
 }
 
 impl Design {
@@ -64,9 +74,14 @@ impl Design {
             theme: ThemePair::same(ThemeId::suite_default()),
             mode: mode.into(),
             size: Size::Comfortable,
-            // The document capsules and compact status bar share a 26-point control slot.
+            // Keep tab and status controls in their slots and inspector captions on
+            // the same line when switching between the Data and Style panels.
             sizes: AppSizes {
-                all: [("size.control.md".into(), SizeValue::Number(26.0))].into(),
+                all: [
+                    ("size.control.md".into(), SizeValue::Number(26.0)),
+                    ("typography.caption.size".into(), SizeValue::Number(11.0)),
+                ]
+                .into(),
                 ..Default::default()
             },
         };
@@ -107,6 +122,7 @@ impl Design {
                 c.surface.panel,
                 c.surface.sunken,
                 c.state.hover,
+                c.accent.soft,
             ];
             rgba_color(
                 backgrounds
@@ -125,14 +141,13 @@ impl Design {
             text: text(c.text.normal),
             text_muted: text(c.text.muted),
             accent,
-            accent_text: if contrast_ratio(accent.into(), Rgba::BLACK)
-                >= contrast_ratio(accent.into(), Rgba::WHITE)
-            {
-                Color32::BLACK
-            } else {
-                Color32::WHITE
-            },
+            accent_text: ink_on(accent),
             accent_soft: rgba_color(c.accent.soft),
+            accent_on_soft: rgba_color(ensure_contrast(
+                c.accent.on_soft,
+                c.accent.soft,
+                text_contrast_min(contrast),
+            )),
             danger: text(c.status.bad.fg),
             success: text(c.status.good.fg),
             warning: text(c.status.warn.fg),
@@ -141,7 +156,12 @@ impl Design {
             primary: (rgba_color(primary.fill.rest), rgba_color(primary.text.rest)),
             selection_edge: readable(c.accent.border, 3.0),
         };
-        Self { tokens, palette }
+        let icon_series = c.data.series.map(text);
+        Self {
+            tokens,
+            palette,
+            icon_series,
+        }
     }
 
     pub fn for_theme(theme: Theme, accent: Color32) -> Arc<Self> {
@@ -214,9 +234,6 @@ impl Tokens {
     pub const SPACE_L: f32 = Space::S16.px();
     pub const ICON_BUTTON: f32 = 28.0;
     pub const TOOLBAR_HEIGHT: f32 = 44.0;
-    pub const FONT_BODY: f32 = 13.0;
-    pub const FONT_SMALL: f32 = 11.0;
-    pub const FONT_HEADING: f32 = 15.0;
 }
 
 #[cfg(test)]
@@ -240,6 +257,7 @@ mod tests {
         ] {
             for p in [Palette::light(accent), Palette::dark(accent)] {
                 check(p.accent_text, p.accent);
+                check(p.accent_on_soft, p.accent_soft);
                 let (fill, text) = p.primary();
                 check(text, fill);
                 for surface in [p.bg, p.surface, p.surface_alt] {

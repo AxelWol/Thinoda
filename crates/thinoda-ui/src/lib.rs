@@ -19,6 +19,7 @@ pub mod date_picker;
 pub mod dialog;
 pub mod fonts;
 pub mod icons;
+mod paint;
 pub mod palette;
 pub mod ribbon;
 pub mod theme;

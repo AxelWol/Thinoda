@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { colorBounds, command, dialogAction, frames, saveAs, zipEntry } from "./board-browser-helpers";
+import { colorBounds, command, craftColors, dialogAction, frames, saveAs, zipEntry } from "./board-browser-helpers";
 
 test.use({
     viewport: { width: 1252, height: 1278 },
@@ -52,7 +52,7 @@ test("imports a fixed background, paints it, and exports it for draw.io", async 
 
     await command(page, "Dark");
     await expect.poll(async () => (
-        await colorBounds(page, await page.screenshot(), [[36, 36, 40]], 4)
+        await colorBounds(page, await page.screenshot(), [craftColors.darkPanel], 4)
     )[0].count, { timeout: 30_000 }).toBeGreaterThan(1_000);
     await expect.poll(async () => (
         await colorBounds(page, await page.screenshot(), [[244, 194, 122]], 5)

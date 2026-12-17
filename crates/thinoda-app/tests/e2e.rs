@@ -3447,13 +3447,18 @@ fn ai_stream_preview_can_be_canceled_or_disabled_without_late_edits() {
             std::thread::sleep(std::time::Duration::from_millis(5));
             h.run_steps(1);
         }
+        let initial_cancel = h
+            .get_by_role_and_label(Role::Button, "Cancel AI Request")
+            .rect();
         h.run_steps(2);
         assert!(!h.state().ai.pending.as_ref().unwrap().preview.is_empty());
         assert!(h.state().ai.review.is_none());
         assert_eq!(h.state().doc().unwrap().doc.workbook(), &before.0);
         if cancel == "button" {
-            h.get_by_role_and_label(Role::Button, "Cancel AI Request")
-                .click();
+            let button = h.get_by_role_and_label(Role::Button, "Cancel AI Request");
+            assert!(h.ctx.content_rect().contains_rect(button.rect()));
+            assert_eq!(button.rect(), initial_cancel);
+            button.click();
             h.run_steps(1);
         } else {
             h.state_mut().settings.ai.enabled = false;

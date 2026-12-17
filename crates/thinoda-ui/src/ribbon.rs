@@ -1,8 +1,13 @@
 //! Adaptive ribbon command controls using the shared Material Symbols vocabulary.
 
-use egui::{Align2, FontId, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use craft_ui::style::Mix;
+use egui::{Align2, FontId, Pos2, Rect, Response, Sense, Theme, Ui, Vec2, pos2, vec2};
 
-use crate::{Palette, icons, widgets};
+use crate::{
+    Palette, icons,
+    tokens::{DEFAULT_ACCENT, Design},
+    widgets,
+};
 
 /// A command icon: one [`icons`] glyph, an optional small corner badge (also an [`icons`]
 /// glyph) for variants Material Symbols has no dedicated icon for, and a semantic tone.
@@ -28,23 +33,28 @@ pub enum IconTone {
 
 impl IconTone {
     pub fn color(self, dark: bool, primary: bool) -> egui::Color32 {
-        let (light_primary, light_secondary, dark_primary, dark_secondary) = match self {
-            Self::Neutral | Self::View => (0x236baa, 0x526478, 0x86bcf1, 0xb0bdcf),
-            Self::File => (0x005ea6, 0x00716b, 0x73b8ff, 0x56d7cc),
-            Self::Edit => (0x4f46b9, 0x2569a8, 0xafa4ff, 0x7eb6ef),
-            Self::Create => (0x237140, 0x007a76, 0x79d79a, 0x5bcfc8),
-            Self::Format => (0x8040a5, 0xa13c75, 0xd8a1f3, 0xeca0cb),
-            Self::Ai => (0x703bd0, 0x007576, 0xcba8ff, 0x5ed6d1),
-            Self::Help => (0x00757e, 0x2b68a7, 0x6dd2d6, 0x91bbe8),
-            Self::Danger => (0xb42330, 0xa54a00, 0xff8e99, 0xffc086),
+        let design = Design::for_theme(Theme::from_dark_mode(dark), DEFAULT_ACCENT);
+        self.ink(&design, primary)
+    }
+
+    fn ink(self, design: &Design, primary: bool) -> egui::Color32 {
+        let [_, _, _, teal, cyan, blue, violet, pink] = design.icon_series;
+        let p = design.palette;
+        let color = match self {
+            Self::Neutral | Self::View => p.text,
+            Self::File => blue,
+            Self::Edit => violet,
+            Self::Create => p.success,
+            Self::Format => pink,
+            Self::Ai => cyan,
+            Self::Help => teal,
+            Self::Danger => p.danger,
         };
-        let rgb = match (dark, primary) {
-            (false, true) => light_primary,
-            (false, false) => light_secondary,
-            (true, true) => dark_primary,
-            (true, false) => dark_secondary,
-        };
-        egui::Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+        if primary {
+            color
+        } else {
+            color.mix(p.text_muted, 0.35)
+        }
     }
 }
 
@@ -123,7 +133,7 @@ pub fn menu_item(
     let response = button.truncate().atom_ui(ui);
     if let (Some(icon), Some(rect)) = (icon, response.rect(slot)) {
         let color = if ui.is_enabled() {
-            icon.tone.color(ui.visuals().dark_mode, true)
+            icon.tone.ink(&Design::of(ui.ctx()), true)
         } else {
             ui.visuals().weak_text_color()
         };
@@ -258,7 +268,6 @@ fn button(
     layout: ButtonLayout,
 ) -> (Response, bool) {
     let touch_allowed = widgets::touch_activation_allowed(ui.ctx());
-    let palette = Palette::of_ui(ui);
     let mut size = match detail {
         Detail::Large => vec2(112.0, 96.0),
         Detail::Labeled => vec2(ui.available_width().clamp(112.0, 260.0), 44.0),
@@ -276,28 +285,8 @@ fn button(
         egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, label)
     });
     if ui.is_rect_visible(rect) {
-        let visuals = ui.style().interact_selectable(&response, selected);
-        let fill = if selected {
-            palette.accent_soft
-        } else if response.hovered() || response.is_pointer_button_down_on() {
-            visuals.bg_fill
-        } else {
-            egui::Color32::TRANSPARENT
-        };
-        ui.painter().rect_filled(rect, 4, fill);
-        if response.has_focus() && ui.is_enabled() {
-            ui.painter().rect_stroke(
-                rect.shrink(1.0),
-                4,
-                Stroke::new(2.0, palette.text),
-                StrokeKind::Inside,
-            );
-        }
-        let color = if ui.is_enabled() {
-            palette.text
-        } else {
-            ui.visuals().weak_text_color()
-        };
+        let design = Design::of(ui.ctx());
+        let color = design.tool_face(ui, rect, &response, selected);
         let icon_size = detail.icon_size();
         let center = match detail {
             Detail::Large => pos2(rect.center().x, rect.top() + 26.0),
@@ -308,12 +297,12 @@ fn button(
             Detail::CompactIcon => rect.center(),
         };
         let icon_color = if ui.is_enabled() {
-            icon.tone.color(
-                palette.dark,
+            icon.tone.ink(
+                &design,
                 matches!(detail, Detail::Large | Detail::CompactLarge),
             )
         } else {
-            ui.visuals().weak_text_color()
+            color
         };
         icon.paint(
             ui,
@@ -349,7 +338,7 @@ fn button(
             };
             let mut job = egui::text::LayoutJob::simple(
                 label.to_owned(),
-                FontId::proportional(12.0),
+                FontId::proportional(design.tokens.typography.label.size),
                 color,
                 text_rect.width().max(0.0),
             );

@@ -5357,29 +5357,32 @@ pub(crate) fn custom_color_picker(
         });
         return None;
     }
-    if pointer_down || editing && !enter {
-        if changed || pending.is_some() {
-            ui.data_mut(|data| {
-                data.insert_temp(
-                    id,
-                    ColorDraft {
-                        owner,
-                        value,
-                        frame,
-                        canceled: false,
-                    },
-                );
-            });
-        }
+    if !changed && pending.is_none() {
         return None;
     }
-    if changed || pending.is_some() {
-        ui.data_mut(|data| data.remove::<ColorDraft>(id));
-        let [r, g, b, a] = value.to_srgba_unmultiplied();
-        let color = Color::rgba(r, g, b, a);
-        return (pending.is_some() || color != start).then_some(color);
+    let [r, g, b, a] = value.to_srgba_unmultiplied();
+    let color = Color::rgba(r, g, b, a);
+    // A gamma round trip during collapse is not an edit. Once a channel has
+    // actually changed, returning it to the inherited value is an explicit choice.
+    if pending.is_none() && color == start {
+        return None;
     }
-    None
+    if pointer_down || editing && !enter {
+        ui.data_mut(|data| {
+            data.insert_temp(
+                id,
+                ColorDraft {
+                    owner,
+                    value,
+                    frame,
+                    canceled: false,
+                },
+            );
+        });
+        return None;
+    }
+    ui.data_mut(|data| data.remove::<ColorDraft>(id));
+    Some(color)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -6905,6 +6908,15 @@ mod tests {
         }
     }
 
+    fn lose_opening_focus(harness: &Harness<'_, ThinodaApp>) {
+        // Storytold egui retains focus on the opening release. Exercise the retry
+        // explicitly, without stealing focus from any other widget.
+        harness.ctx.memory_mut(|memory| {
+            memory.surrender_focus(thinoda_canvas::MapCanvas::board_label_editor_id());
+            assert_eq!(memory.focused(), None);
+        });
+    }
+
     #[test]
     fn double_clicked_shape_label_receives_keyboard_focus_in_the_app() {
         let (mut harness, shape, position) = label_focus_harness();
@@ -6931,11 +6943,7 @@ mod tests {
             harness.state().doc().unwrap().view.editing_board_object(),
             Some(shape)
         );
-        assert_eq!(
-            harness.ctx.memory(|memory| memory.focused()),
-            None,
-            "this test must exercise the lost opening-click focus"
-        );
+        lose_opening_focus(&harness);
         harness
             .input_mut()
             .events
@@ -6965,7 +6973,7 @@ mod tests {
             harness.state().doc().unwrap().view.editing_board_object(),
             Some(shape)
         );
-        assert_eq!(harness.ctx.memory(|memory| memory.focused()), None);
+        lose_opening_focus(&harness);
         let empty = harness
             .state()
             .doc()
@@ -7012,7 +7020,7 @@ mod tests {
                 harness.state().doc().unwrap().view.editing_board_object(),
                 Some(shape)
             );
-            assert_eq!(harness.ctx.memory(|memory| memory.focused()), None);
+            lose_opening_focus(&harness);
             let name = if minimap {
                 harness
                     .state()
@@ -7078,7 +7086,7 @@ mod tests {
                 if wait_for_focus {
                     harness.run_steps(3);
                 } else {
-                    assert_eq!(harness.ctx.memory(|memory| memory.focused()), None);
+                    lose_opening_focus(&harness);
                 }
                 let target = harness.get_by_label("Main Menu").rect().center();
                 if wait_for_focus {

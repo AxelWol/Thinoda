@@ -51,6 +51,7 @@ quick-xml = "0.42"
 toml = "1"
 directories = "6"
 uuid = { version = "1", features = ["v4", "serde"] }
+craft-i18n = { git = "https://github.com/storytold/craft-libs", rev = "9154f6fc4f00af3341de66ca34363b66177c2480" }
 craft-theme = { git = "https://github.com/storytold/craft-libs", rev = "9154f6fc4f00af3341de66ca34363b66177c2480" }
 craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "9154f6fc4f00af3341de66ca34363b66177c2480", default-features = false }
 egui = { version = "0.37", features = ["default_fonts", "monochrome_emoji_fonts"] }

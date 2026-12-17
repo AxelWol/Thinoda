@@ -768,7 +768,7 @@ those system-owned controls. WinGet publishing remains paused.
 - New-map Clarity theme: plain bold center, colored main topics, pale subtopics and
   thin connectors inspired by the supplied visual references; existing saved themes
   and per-topic style overrides remain unchanged.
-- Dialogs share the Projects title strip, named controls, scrollable content
+- Dialogs share a themed title strip, named controls, scrollable content
   and wrapping actions. Resizable tools offer Maximize/Restore. Nonmodal tools
   can also minimize. A changed slide, calendar, task, Zone, custom theme,
   saved prompt or keyboard profile asks **Keep editing** or **Discard draft**

@@ -380,7 +380,10 @@ graph TD
   fixtures are not yet available. External-app opening is not promised by this
   cross-platform contract.
 - **Calendar inputs**: `thinoda_ui::date_field` combines an ISO text edit and
-  localized, keyboard-operable month popup. The app supplies translated labels
+  localized, keyboard-operable month popup. Craft's `PickedDate`, `month_grid`
+  and `craft-i18n` calendar supply parsing, week layout and civil dates. Thinoda
+  requires a whole `YYYY-MM-DD` day in years 1–9999, not a partial date or time.
+  The app supplies translated labels
   and `WorkCalendar::is_working_day` availability for task dates; exceptions allow
   every valid date. `chrono::Local` supplies the device-local Today on native and
   WASM. Picker choices only update planning drafts; existing core validation and
@@ -393,7 +396,7 @@ graph TD
   branches for printing and AI; see [WEB.md](WEB.md).
 - **egui + wgpu**: immediate-mode UI keeps the whole app in Rust, renders through Direct3D 12,
   Metal or Vulkan, and is testable headlessly with `egui_kittest` (AccessKit tree).
-  Keep `craft-theme` and `craft-ui` on the same [craft-libs](https://github.com/storytold/craft-libs)
+  Keep `craft-theme`, `craft-ui` and `craft-i18n` on the same [craft-libs](https://github.com/storytold/craft-libs)
   revision and the workspace's [Storytold egui](https://github.com/storytold/egui) patches
   on its matching revision, including `egui_kittest`. Native eframe and egui-winit
   stay on 0.37.0: Craft's native adapter requires a different winit without
@@ -402,10 +405,16 @@ graph TD
   output. Each target resolves one egui and one eframe. Check both hosts when
   moving the pins; a newer egui can break the native adapter without a version bump.
 - **Appearance**: `thinoda-ui` resolves the ArtCraft suite theme at Comfortable
-  density through `craft-theme` and `craft-ui`. `install` prepares both egui
+  density through `craft-theme` and `craft-ui`. Two app size overrides keep
+  26-point controls in the tab and status strips and 11-point captions in
+  the inspector so switching tabs preserves its scroll position. `install` prepares both egui
   styles and their matching palettes so a system mode change needs no reload.
   A context's accent seeds Craft's control colors, not a global theme store.
-  Contrast adjustments apply to interface text and control outlines only.
+  Craft variants and the `Surface`, `Rule` and `FocusRing` painters are shared
+  across both workspaces. The full Craft shell is not installed: Thinoda keeps
+  its own keyboard routing (including canvas Tab), window close guard, touch
+  cancellation, accessible names and translated commands.
+  Contrast adjustments apply to the interface, not the document.
   Document themes, layout, undo and exchange remain independent of Craft.
 - **Commands**: every menu item, shortcut and palette entry maps to one `Cmd`; e2e tests call
   `ThinodaApp::exec` or press real keys.

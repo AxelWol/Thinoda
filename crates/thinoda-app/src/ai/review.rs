@@ -266,6 +266,8 @@ impl ThinodaApp {
         .open(&mut open)
         .default_width(520.0)
         .default_height(360.0)
+        // The stream can grow between press and release. Keep Cancel in place.
+        .fit_content_height(false)
         .show_with_footer(
             ctx,
             &[t("Cancel AI Request")],

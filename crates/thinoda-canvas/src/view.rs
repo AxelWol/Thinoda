@@ -5116,6 +5116,11 @@ fn show_editor_pass(
             edit.companion_cursor = Some((edit.text.clone(), output.state.cursor.char_range()));
         }
     }
+    // The fork includes glyph overshoot in text_clip_rect. Keep our extra paint
+    // layers inside the editor even when a font descends below its last row.
+    let decorations = child
+        .painter()
+        .with_clip_rect(output.text_clip_rect.intersect(output.response.rect));
     if let Some(index) = bold_underlay {
         if rich_layout
             && !rich_bold_sections.is_empty()
@@ -5133,29 +5138,22 @@ fn show_editor_pass(
             }
             let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
             let pos = output.galley_pos - vec2(galley.rect.left(), 0.0) + vec2(0.45 * zoom, 0.0);
-            child
-                .painter()
-                .with_clip_rect(output.text_clip_rect)
-                .set(index, egui::Shape::galley(pos, galley, color));
+            decorations.set(index, egui::Shape::galley(pos, galley, color));
         } else if !rich_layout && text_card && style.bold {
             // Keep selection and IME visuals above the unselected faux-bold copy.
             let galley = ui.fonts_mut(|fonts| fonts.layout_job((*output.galley.job).clone()));
             let pos = output.galley_pos - vec2(galley.rect.left(), 0.0) + vec2(0.45 * zoom, 0.0);
-            child
-                .painter()
-                .with_clip_rect(output.text_clip_rect)
-                .set(index, egui::Shape::galley(pos, galley, color));
+            decorations.set(index, egui::Shape::galley(pos, galley, color));
         }
     }
     if rich_layout {
-        let painter = child.painter().with_clip_rect(output.text_clip_rect);
         let origin = output.galley_pos - vec2(output.galley.rect.left(), 0.0);
         for (start, marker, indent) in rich_list_markers {
             let cursor = output
                 .galley
                 .pos_from_cursor(egui::text::CCursor::new(start));
-            let galley = painter.layout_no_wrap(marker, font.clone(), color);
-            painter.galley(
+            let galley = decorations.layout_no_wrap(marker, font.clone(), color);
+            decorations.galley(
                 origin + vec2(cursor.left() - indent, cursor.bottom() - galley.size().y),
                 galley,
                 color,

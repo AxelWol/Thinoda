@@ -1,7 +1,8 @@
 //! Non-blocking toast notifications, stacked at the bottom-center of the screen.
 
-use crate::tokens::{Palette, Tokens};
-use egui::{Align2, Context, CornerRadius, Id, Margin, Order, Rect, RichText, Stroke, pos2};
+use crate::tokens::Design;
+use craft_ui::style::rgba_color;
+use egui::{Align2, Context, Id, Margin, Order, Rect, RichText, Stroke, pos2};
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,7 +139,9 @@ impl Toasts {
         }
         let dt = ctx.input(|i| i.stable_dt).min(0.1);
         self.tick(dt);
-        let p = Palette::of(ctx);
+        let design = Design::of(ctx);
+        let p = design.palette;
+        let tokens = &design.tokens;
         let mut dismiss = None;
         egui::Area::new(Id::unique(("thinoda_toasts", modal_open)))
             .order(if modal_open {
@@ -159,15 +162,19 @@ impl Toasts {
                 let mut contents = |ui: &mut egui::Ui| {
                     for t in &self.items {
                         let (icon, color) = match t.kind {
-                            ToastKind::Info => (crate::icons::INFO, p.accent),
+                            ToastKind::Info => {
+                                (crate::icons::INFO, rgba_color(tokens.color.status.info.fg))
+                            }
                             ToastKind::Success => (crate::icons::CHECK, p.success),
                             ToastKind::Warning => (crate::icons::WARNING, p.warning),
                             ToastKind::Error => (crate::icons::ERROR, p.danger),
                         };
                         crate::widgets::card(ui)
-                            .inner_margin(Margin::symmetric(12, 8))
-                            .stroke(Stroke::new(1.0, color.gamma_multiply(0.6)))
-                            .corner_radius(CornerRadius::same(Tokens::RADIUS_L))
+                            .inner_margin(Margin::symmetric(
+                                tokens.space.pad.regular as i8,
+                                tokens.space.pad.control as i8,
+                            ))
+                            .stroke(Stroke::new(tokens.stroke.thin, color.gamma_multiply(0.6)))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.label(RichText::new(icon).color(color));

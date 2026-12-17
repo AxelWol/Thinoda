@@ -216,16 +216,11 @@ impl ThinodaApp {
 }
 
 fn open_button(ui: &mut Ui, cmd: &mut Option<Cmd>) {
-    let (fill, text) = Palette::of_ui(ui).primary();
     let label = t("Open File…");
-    let button = Button::new(
-        RichText::new(format!("{}   {label}", icons::OPEN))
-            .size(16.0)
-            .strong()
-            .color(text),
+    let button = widgets::primary(
+        ui,
+        RichText::new(format!("{}   {label}", icons::OPEN)).size(16.0),
     )
-    .corner_radius(8)
-    .fill(fill)
     .min_size(vec2(144.0, 46.0));
     if ui.add(button).accessible_name(label).clicked() {
         *cmd = Some(Cmd::Open);

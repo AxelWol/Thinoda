@@ -485,6 +485,8 @@ fn expanded_shape_color_mixers_fit_roomy_viewports_without_scrolling() {
     {
         let (app, id) = app_with_shape();
         let mut h = harness_with_size(app, size);
+        // Keep the picker alive during collapse, as in the animated application.
+        h.ctx.all_styles_mut(|style| style.animation_time = 0.15);
         let before = object(h.state(), id);
         let revision = h.state().doc().unwrap().doc.state_id();
         click(&mut h, Role::Button, label);

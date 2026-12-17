@@ -1803,7 +1803,7 @@ fn document_tabs(
                         egui::Stroke::new(
                             1.0,
                             if *index == active {
-                                palette.accent
+                                palette.selection_edge()
                             } else {
                                 palette.border
                             },
@@ -1821,7 +1821,7 @@ fn document_tabs(
                     let response = ui.place(
                         label_rect,
                         egui::Button::new(RichText::new(label).color(if *index == active {
-                            palette.accent
+                            palette.accent_on_soft
                         } else {
                             palette.text
                         }))
@@ -1905,11 +1905,11 @@ pub(crate) fn workspace_heading(
     detail: &str,
     toggle: Option<(&str, &str)>,
 ) -> bool {
-    use thinoda_ui::tokens::{INK, MINT, PAPER};
+    let p = Palette::of_ui(ui);
     let width = ui.available_width().max(0.0);
     let height = WORKSPACE_HEADING_HEIGHT.min(ui.available_height().max(0.0));
     let rect = egui::Rect::from_min_size(ui.cursor().min, vec2(width, height));
-    ui.painter().rect_filled(rect, 0, INK);
+    ui.painter().rect_filled(rect, 0, p.surface);
     ui.allocate_ui_with_layout(rect.size(), Layout::left_to_right(Align::Center), |ui| {
         ui.set_clip_rect(ui.clip_rect().intersect(rect));
         ui.spacing_mut().item_spacing.x = 8.0;
@@ -1928,20 +1928,16 @@ pub(crate) fn workspace_heading(
                 egui::Align2::CENTER_CENTER,
                 icon,
                 egui::FontId::proportional(20.0),
-                MINT,
+                p.selection_edge(),
             );
         }
-        ui.add(egui::Label::new(RichText::new(title).size(17.0).strong().color(PAPER)).truncate());
+        ui.add(egui::Label::new(RichText::new(title).heading().strong().color(p.text)).truncate());
         if ui.available_width() > 70.0 && !detail.is_empty() {
-            ui.add_space(4.0);
-            let (divider, _) = ui.allocate_exact_size(vec2(1.0, 18.0), Sense::hover());
-            ui.painter().vline(
-                divider.left(),
-                divider.y_range(),
-                (1.0, PAPER.gamma_multiply(0.35)),
-            );
-            ui.add(egui::Label::new(RichText::new(detail).size(14.0).color(PAPER)).truncate())
-                .on_hover_text(detail);
+            widgets::vdivider(ui);
+            ui.add(
+                egui::Label::new(RichText::new(detail).size(14.0).color(p.text_muted)).truncate(),
+            )
+            .on_hover_text(detail);
         }
         clicked
     })
@@ -1984,25 +1980,7 @@ pub(crate) fn workspace_label(
     if ui.is_rect_visible(rect) {
         let p = Palette::of_ui(ui);
         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
-        if selected || response.hovered() {
-            painter.rect_filled(
-                rect,
-                6,
-                if selected {
-                    p.accent_soft
-                } else {
-                    p.surface_alt
-                },
-            );
-        }
-        if response.has_focus() || selected {
-            let stroke = if response.has_focus() {
-                egui::Stroke::new(2.0, p.text)
-            } else {
-                egui::Stroke::new(1.0, p.selection_edge())
-            };
-            painter.rect_stroke(rect, 6, stroke, egui::StrokeKind::Inside);
-        }
+        let ink = widgets::tool_face(ui, rect, &response, selected);
         let mut text_width = rect.width() - 16.0;
         if matches!(kind, WorkspaceRow::Choice)
             && thinoda_ui::fonts::ensure_icon_symbol(ui.ctx(), icons::CHEVRON_RIGHT)
@@ -2039,10 +2017,15 @@ pub(crate) fn workspace_label(
             } else {
                 14.0
             },
-            p.text,
+            ink,
         );
         if let Some(detail) = detail {
-            paint(detail, y + 9.0, Tokens::FONT_SMALL, p.text_muted);
+            paint(
+                detail,
+                y + 9.0,
+                egui::TextStyle::Small.resolve(ui.style()).size,
+                p.text_muted,
+            );
         }
     }
     response.on_hover_ui(|ui| {

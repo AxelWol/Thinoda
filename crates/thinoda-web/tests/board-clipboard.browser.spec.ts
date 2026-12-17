@@ -3,7 +3,7 @@
  * The synthetic events never read or replace the system clipboard.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { colorBounds, command, drag, frames, imagePicker, jpeg, saveAs, zipEntry } from "./board-browser-helpers";
+import { colorBounds, command, craftColors, drag, frames, imagePicker, jpeg, saveAs, zipEntry } from "./board-browser-helpers";
 
 test.use({
     viewport: { width: 1252, height: 1278 },
@@ -208,7 +208,7 @@ async function expectWarningToast(page: Page, path: string) {
         },
     });
     // Match the warning glyph, not the translucent toast border or saved-state icon.
-    const warning = (await colorBounds(page, screenshot, [[136, 76, 0]], 20))[0];
+    const warning = (await colorBounds(page, screenshot, [craftColors.lightWarning], 20))[0];
     expect(warning.count).toBeGreaterThan(5);
 }
 
