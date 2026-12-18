@@ -3,9 +3,9 @@
 use std::sync::{Arc, LazyLock};
 
 use craft_theme::{
-    AppDefaults, AppSizes, ColorToken, Mode, Radius, Rgba, Size, SizeValue, Space, SuiteChoice,
-    SystemAppearance, ThemeId, ThemePair, contrast_ratio, ensure_contrast, resolve_selection,
-    text_contrast_min,
+    AppDefaults, AppSizes, ColorToken, Contrast, Mode, Radius, Rgba, Size, SizeValue, Space,
+    SuiteChoice, SystemAppearance, ThemeId, ThemePair, contrast_ratio, ensure_contrast,
+    resolve_selection, text_contrast_min,
 };
 use craft_ui::style::{UiTokens, Variant, rgba_color};
 use egui::{Color32, Context, Id, Theme, Ui};
@@ -96,6 +96,22 @@ impl Design {
                     .iter()
                     .find(|t| t.id == *id)?
                     .clone();
+                // Use Craft's dark neutral ramp instead of the suite's fixed mid-grey
+                // surfaces. Derive interaction states and outlines from the same ramp.
+                for role in [
+                    ColorToken::SurfaceBackground,
+                    ColorToken::SurfaceCanvas,
+                    ColorToken::SurfacePanel,
+                    ColorToken::SurfaceSunken,
+                    ColorToken::StateHover,
+                    ColorToken::StatePressed,
+                    ColorToken::StateSelected,
+                    ColorToken::LineBorder,
+                    ColorToken::LineDivider,
+                    ColorToken::LineControlEdge,
+                ] {
+                    theme.pins.dark.colors.remove(&role);
+                }
                 // Keep the exact document accent. Let Craft derive its tints and legible inks.
                 theme.seeds.accent = accent.into();
                 for pins in [&mut theme.pins.light, &mut theme.pins.dark] {
@@ -130,31 +146,31 @@ impl Design {
                     .fold(ink, |fg, bg| ensure_contrast(fg, bg, minimum)),
             )
         };
-        let text = |ink| readable(ink, text_contrast_min(contrast));
+        let (text_min, edge_min) = match mode {
+            Mode::Dark => (text_contrast_min(Contrast::High), 4.5),
+            Mode::Light => (text_contrast_min(contrast), 3.0),
+        };
+        let text = |ink| readable(ink, text_min);
         let palette = Palette {
             dark: mode == Mode::Dark,
             bg: rgba_color(c.surface.background),
             surface: rgba_color(c.surface.panel),
             surface_alt: rgba_color(c.surface.sunken),
             border: rgba_color(c.line.border),
-            control_border: readable(c.line.control_edge, 3.0),
+            control_border: readable(c.line.control_edge, edge_min),
             text: text(c.text.normal),
             text_muted: text(c.text.muted),
             accent,
             accent_text: ink_on(accent),
             accent_soft: rgba_color(c.accent.soft),
-            accent_on_soft: rgba_color(ensure_contrast(
-                c.accent.on_soft,
-                c.accent.soft,
-                text_contrast_min(contrast),
-            )),
+            accent_on_soft: rgba_color(ensure_contrast(c.accent.on_soft, c.accent.soft, text_min)),
             danger: text(c.status.bad.fg),
             success: text(c.status.good.fg),
             warning: text(c.status.warn.fg),
             canvas: rgba_color(c.surface.canvas),
             shadow: rgba_color(c.surface.shadow),
             primary: (rgba_color(primary.fill.rest), rgba_color(primary.text.rest)),
-            selection_edge: readable(c.accent.border, 3.0),
+            selection_edge: readable(c.accent.border, edge_min),
         };
         let icon_series = c.data.series.map(text);
         Self {

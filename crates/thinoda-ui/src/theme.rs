@@ -128,7 +128,43 @@ fn visuals(theme: Theme, design: &Design) -> Visuals {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Palette;
+    use crate::{
+        Palette,
+        tokens::{DEFAULT_ACCENT, luminance},
+    };
+
+    #[test]
+    fn dark_chrome_keeps_text_and_controls_legible_across_states() {
+        let ctx = Context::default();
+        for accent in [DEFAULT_ACCENT, Color32::BLACK, Color32::WHITE] {
+            install(&ctx, ThemeMode::Dark, accent);
+            let style = ctx.global_style();
+            let v = &style.visuals;
+            let check = |ink: Color32, fill: Color32, minimum| {
+                let ratio = craft_theme::contrast_ratio(ink.into(), fill.into());
+                assert!(ratio >= minimum, "{ink:?} on {fill:?}: {ratio}");
+            };
+            for fill in [v.panel_fill, v.window_fill, v.extreme_bg_color] {
+                assert!(
+                    luminance(fill) < 0.025,
+                    "dark surface is too bright: {fill:?}"
+                );
+                check(v.text_color(), fill, 7.0);
+                check(v.weak_text_color(), fill, 7.0);
+                check(v.widgets.inactive.bg_stroke.color, fill, 4.5);
+            }
+            for state in [
+                v.widgets.inactive,
+                v.widgets.hovered,
+                v.widgets.active,
+                v.widgets.open,
+            ] {
+                check(state.text_color(), state.bg_fill, 7.0);
+                check(state.bg_stroke.color, state.bg_fill, 3.0);
+            }
+            check(v.selection.stroke.color, v.selection.bg_fill, 7.0);
+        }
+    }
 
     #[test]
     fn install_sets_both_themes() {

@@ -38,7 +38,7 @@ export async function frames(page: Page) {
 
 // Default ArtCraft interface colors, separate from document artwork.
 export const craftColors = {
-    darkPanel: [83, 83, 83],
+    darkPanel: [31, 31, 31],
     primary: [35, 113, 235],
     lightWarning: [122, 86, 0],
 } as const;

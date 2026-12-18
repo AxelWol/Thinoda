@@ -410,6 +410,9 @@ graph TD
   the inspector so switching tabs preserves its scroll position. `install` prepares both egui
   styles and their matching palettes so a system mode change needs no reload.
   A context's accent seeds Craft's control colors, not a global theme store.
+  Dark mode uses Craft's neutral ramp instead of the suite's fixed gray surfaces.
+  Body and muted text target at least 7:1 contrast on those surfaces; control
+  outlines target 4.5:1. Light mode keeps the suite's standard appearance.
   Craft variants and the `Surface`, `Rule` and `FocusRing` painters are shared
   across both workspaces. The full Craft shell is not installed: Thinoda keeps
   its own keyboard routing (including canvas Tab), window close guard, touch
