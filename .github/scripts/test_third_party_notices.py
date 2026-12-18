@@ -5,6 +5,17 @@ import third_party_notices
 
 
 class CargoMetadataTests(unittest.TestCase):
+    def test_fork_and_registry_builds_with_same_version_have_distinct_sources(self):
+        package = {
+            "name": "eframe",
+            "version": "0.37.0",
+            "repository": "https://github.com/emilk/egui",
+        }
+        fork = dict(package, source="git+https://github.com/storytold/egui.git?rev=abc#abcdef")
+        rendered = third_party_notices.render([package, fork])
+        self.assertIn("<https://github.com/emilk/egui>", rendered)
+        self.assertIn("<https://github.com/storytold/egui/tree/abcdef>", rendered)
+
     def test_metadata_is_decoded_as_utf8(self):
         result = mock.Mock(stdout='{"name": "Gr\\u00f6\\u00dfe"}')
         with mock.patch.object(third_party_notices.subprocess, "run", return_value=result) as run:

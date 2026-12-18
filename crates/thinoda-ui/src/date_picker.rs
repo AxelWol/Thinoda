@@ -4,13 +4,15 @@
 //! from the calendar button. Days rejected by the caller's availability rule (for
 //! example non-working days of a work week) are shown muted and cannot be picked.
 
+use craft_i18n::{CalendarDate as CraftDate, Weekday};
+use craft_ui::{pickers, style::UiTokens};
 use egui::{
-    Align2, CornerRadius, FontId, Id, Key, Popup, PopupCloseBehavior, Response, Role, Sense,
-    Stroke, StrokeKind, TextEdit, Ui, Vec2, WidgetInfo, vec2,
+    Align2, Id, Key, Popup, PopupCloseBehavior, Response, Role, Sense, Stroke, StrokeKind,
+    TextEdit, TextStyle, Ui, Vec2, WidgetInfo, vec2,
 };
 
 use crate::icons;
-use crate::tokens::{Palette, Tokens};
+use crate::tokens::{Design, Palette, Tokens};
 
 /// A proleptic Gregorian calendar date.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -23,64 +25,49 @@ pub struct CalendarDate {
 impl CalendarDate {
     /// A valid date, or `None` for impossible combinations such as February 30.
     pub fn new(year: i32, month: u8, day: u8) -> Option<Self> {
-        ((1..=9999).contains(&year)
-            && (1..=12).contains(&month)
-            && day >= 1
-            && day <= days_in_month(year, month))
-        .then_some(Self { year, month, day })
+        CraftDate::new(year.into(), month, day)?;
+        (1..=9999)
+            .contains(&year)
+            .then_some(Self { year, month, day })
     }
 
     /// Parses `YYYY-MM-DD`.
     pub fn parse(text: &str) -> Option<Self> {
-        let mut parts = text.trim().split('-');
-        let year = parts.next()?;
-        let month = parts.next()?;
-        let day = parts.next()?;
-        if parts.next().is_some()
-            || year.len() != 4
-            || month.len() != 2
-            || day.len() != 2
-            || ![year, month, day]
-                .iter()
-                .all(|part| part.bytes().all(|byte| byte.is_ascii_digit()))
-        {
+        let text = text.trim();
+        // Craft also accepts partial dates and times; task fields require one whole day.
+        if text.len() != 10 {
             return None;
         }
-        Self::new(year.parse().ok()?, month.parse().ok()?, day.parse().ok()?)
+        let date = pickers::PickedDate::parse(text)?;
+        Self::new(date.year, date.month?, date.day?)
     }
 
     /// The civil date `days` after 1970-01-01 (negative values are earlier).
     pub fn from_days_since_epoch(days: i64) -> Self {
-        // Howard Hinnant's civil_from_days.
-        let z = days + 719_468;
-        let era = z.div_euclid(146_097);
-        let doe = z.rem_euclid(146_097);
-        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-        let mp = (5 * doy + 2) / 153;
-        let day = (doy - (153 * mp + 2) / 5 + 1) as u8;
-        let month = if mp < 10 { mp + 3 } else { mp - 9 } as u8;
-        let year = (yoe + era * 400 + i64::from(month <= 2)) as i32;
-        Self { year, month, day }
+        let date = CraftDate::from_days(days);
+        Self {
+            year: date.year as i32,
+            month: date.month,
+            day: date.day,
+        }
+    }
+
+    fn civil(self) -> CraftDate {
+        CraftDate {
+            year: self.year.into(),
+            month: self.month,
+            day: self.day,
+        }
     }
 
     /// Days since 1970-01-01.
     pub fn days_since_epoch(self) -> i64 {
-        let year = i64::from(self.year) - i64::from(self.month <= 2);
-        let era = year.div_euclid(400);
-        let yoe = year.rem_euclid(400);
-        let month = i64::from(self.month);
-        let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5
-            + i64::from(self.day)
-            - 1;
-        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-        era * 146_097 + doe - 719_468
+        self.civil().days()
     }
 
     /// Weekday with Monday = 0 … Sunday = 6.
     pub fn weekday_from_monday(self) -> usize {
-        // 1970-01-01 was a Thursday (3).
-        (self.days_since_epoch() + 3).rem_euclid(7) as usize
+        self.civil().weekday() as usize
     }
 
     /// The same day shifted by `days`.
@@ -97,13 +84,7 @@ impl std::fmt::Display for CalendarDate {
 
 /// Days in `month` (1-12) of `year`.
 pub fn days_in_month(year: i32, month: u8) -> u8 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 => 29,
-        2 => 28,
-        _ => 0,
-    }
+    CraftDate::days_in_month(year.into(), month)
 }
 
 /// Translated texts for [`date_field`].
@@ -366,16 +347,12 @@ fn month_grid(
             shift_month(view, 1);
         }
     });
-    let first = CalendarDate {
-        year: view.year,
-        month: view.month,
-        day: 1,
-    };
-    let offset = (first.weekday_from_monday() + 7 - labels.first_weekday % 7) % 7;
-    let days = days_in_month(view.year, view.month);
+    let first_weekday = labels.first_weekday % 7;
+    let cells = pickers::month_grid(view.year, view.month, Weekday::ALL[first_weekday]);
     if let Some(focus) = view.focus
         && !available(focus)
     {
+        let days = days_in_month(view.year, view.month);
         view.focus = (focus.day..=days)
             .chain(1..focus.day)
             .filter_map(|day| CalendarDate::new(view.year, view.month, day))
@@ -386,50 +363,48 @@ fn month_grid(
         .min_col_width(cell)
         .show(ui, |ui| {
             for column in 0..7 {
-                let weekday = (labels.first_weekday + column) % 7;
+                let weekday = (first_weekday + column) % 7;
                 ui.add_sized(
                     vec2(cell, cell * 0.75),
                     egui::Label::new(
                         egui::RichText::new(&labels.weekdays[weekday])
-                            .size(Tokens::FONT_SMALL)
+                            .small()
                             .color(p.text_muted),
                     ),
                 );
             }
             ui.end_row();
-            let mut column = 0;
-            for _ in 0..offset {
-                ui.allocate_exact_size(Vec2::splat(cell), Sense::hover());
-                column += 1;
-            }
-            for day in 1..=days {
-                let date = CalendarDate {
-                    year: view.year,
-                    month: view.month,
-                    day,
-                };
-                let enabled = available(date);
-                if day_cell(
-                    ui,
-                    id.with(date),
-                    cell,
-                    date,
-                    enabled,
-                    selected == Some(date),
-                    today == Some(date),
-                    labels,
-                    view.focus == Some(date),
-                )
-                .clicked()
-                    && enabled
-                    && touch_allowed
-                {
-                    picked = Some(date);
+            for week in cells.chunks(7) {
+                for &day in week {
+                    let Some(day) = day else {
+                        ui.allocate_exact_size(Vec2::splat(cell), Sense::hover());
+                        continue;
+                    };
+                    let date = CalendarDate {
+                        year: view.year,
+                        month: view.month,
+                        day,
+                    };
+                    let enabled = available(date);
+                    if day_cell(
+                        ui,
+                        id.with(date),
+                        cell,
+                        date,
+                        enabled,
+                        selected == Some(date),
+                        today == Some(date),
+                        labels,
+                        view.focus == Some(date),
+                    )
+                    .clicked()
+                        && enabled
+                        && touch_allowed
+                    {
+                        picked = Some(date);
+                    }
                 }
-                column += 1;
-                if column % 7 == 0 {
-                    ui.end_row();
-                }
+                ui.end_row();
             }
         });
     view.focus = None;
@@ -462,7 +437,8 @@ fn day_cell(
     labels: &CalendarLabels,
     focus: bool,
 ) -> Response {
-    let p = Palette::of_ui(ui);
+    let design = Design::of(ui.ctx());
+    let p = design.palette;
     let sense = if enabled {
         Sense::click()
     } else {
@@ -483,28 +459,23 @@ fn day_cell(
     });
     if ui.is_rect_visible(rect) {
         let inner = rect.shrink(2.0);
+        let radius = UiTokens::corner(design.tokens.shape.radius.sm);
         if selected {
-            ui.painter()
-                .rect_filled(inner, CornerRadius::same(Tokens::RADIUS_S), p.accent);
+            ui.painter().rect_filled(inner, radius, p.accent);
         } else if enabled && response.hovered() {
             ui.painter()
-                .rect_filled(inner, CornerRadius::same(Tokens::RADIUS_S), p.surface_alt);
+                .rect_filled(inner, radius, ui.visuals().widgets.hovered.bg_fill);
         }
         if today && !selected {
             ui.painter().rect_stroke(
                 inner,
-                CornerRadius::same(Tokens::RADIUS_S),
-                Stroke::new(1.0, p.accent),
+                radius,
+                Stroke::new(design.tokens.stroke.thin, p.selection_edge()),
                 StrokeKind::Inside,
             );
         }
         if response.has_focus() {
-            ui.painter().rect_stroke(
-                inner,
-                CornerRadius::same(Tokens::RADIUS_S),
-                Stroke::new(2.0, p.text),
-                StrokeKind::Inside,
-            );
+            design.focus_ring(ui, rect, radius);
         }
         let color = if selected {
             p.accent_text
@@ -517,7 +488,7 @@ fn day_cell(
             rect.center(),
             Align2::CENTER_CENTER,
             date.day.to_string(),
-            FontId::proportional(Tokens::FONT_BODY),
+            TextStyle::Body.resolve(ui.style()),
             color,
         );
         if !enabled {
@@ -585,6 +556,10 @@ mod tests {
             "2024-13-01",
             "2024-01-32",
             "20240101",
+            "2024",
+            "2024-01",
+            "2024-01-01T12:00",
+            "2024-01-01 12:00",
             "2024-01-01-1",
             "+024-01-01",
             "0000-01-01",
@@ -612,6 +587,31 @@ mod tests {
         assert_eq!((view.year, view.month), (9999, 12));
         shift_month(&mut view, -1);
         assert_eq!((view.year, view.month), (9999, 11));
+    }
+
+    #[test]
+    fn calendar_keeps_weekday_headers_aligned_for_different_week_starts() {
+        let mut text = String::from("2026-02-01");
+        for first_weekday in [0, 6] {
+            let labels = CalendarLabels {
+                first_weekday,
+                ..Default::default()
+            };
+            let mut h = egui_kittest::Harness::new_ui(|ui| {
+                date_field(ui, "start", &mut text, &labels, None, |_| true);
+            });
+            h.get_by_label(&labels.open_calendar).click();
+            h.run_steps(4);
+            let first = h.get_by_label("2026-02-01").rect();
+            let second = h.get_by_label("2026-02-02").rect();
+            assert_eq!(first.center().x, h.get_by_label("Su").rect().center().x);
+            assert_eq!(second.center().x, h.get_by_label("Mo").rect().center().x);
+            if first_weekday == 6 {
+                assert_eq!(first.top(), second.top());
+            } else {
+                assert!(first.bottom() <= second.top());
+            }
+        }
     }
 
     #[test]

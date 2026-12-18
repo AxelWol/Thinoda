@@ -10616,6 +10616,29 @@ fn keyboard_requested(h: &Harness<'static, State>) -> bool {
 }
 
 #[test]
+fn selection_keyboard_tracks_focus_without_exposing_document_text() {
+    let mut sheet = board();
+    let object = shape(&mut sheet, 0.0, 0.0, "Text on the board");
+    let mut h = harness(sheet);
+    h.state_mut().view.keyboard_follows_selection = true;
+    h.state_mut().view.select_board_object(object);
+    h.run_steps(2);
+    let first = h.output().platform_output.ime.clone().unwrap();
+    assert!(first.surrounding_text.available().is_none());
+    h.run_steps(2);
+    assert_eq!(h.output().platform_output.ime.as_ref(), Some(&first));
+
+    h.state_mut().view.board_selection.clear();
+    h.run_steps(2);
+    assert!(!keyboard_requested(&h));
+    h.state_mut().view.select_board_object(object);
+    h.run_steps(2);
+    let next = h.output().platform_output.ime.as_ref().unwrap();
+    assert_eq!(first.owner, next.owner);
+    assert_ne!(first.context_generation, next.context_generation);
+}
+
+#[test]
 fn touch_keyboard_follows_a_single_text_capable_selection() {
     let mut sheet = board();
     let card = sheet

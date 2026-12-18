@@ -287,7 +287,7 @@ LGPL/MPL licensing:
 
 ## Rust crates
 
-638 crates.
+695 crates.
 
 | Crate | Version | License | Source |
 |---|---|---|---|
@@ -351,6 +351,7 @@ LGPL/MPL licensing:
 | byteorder | 1.5.0 | Unlicense OR MIT | <https://github.com/BurntSushi/byteorder> |
 | byteorder-lite | 0.1.0 | Unlicense OR MIT | <https://github.com/image-rs/byteorder-lite> |
 | bytes | 1.12.1 | MIT | <https://github.com/tokio-rs/bytes> |
+| calendrical_calculations | 0.2.4 | Apache-2.0 | <https://github.com/unicode-org/icu4x> |
 | calloop | 0.13.0 | MIT | <https://github.com/Smithay/calloop> |
 | calloop-wayland-source | 0.3.0 | MIT | <https://github.com/smithay/calloop-wayland-source> |
 | cbc | 0.1.2 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/block-modes> |
@@ -360,6 +361,7 @@ LGPL/MPL licensing:
 | chrono | 0.4.45 | MIT OR Apache-2.0 | <https://github.com/chronotope/chrono> |
 | cipher | 0.4.4 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/traits> |
 | clipboard-win | 5.4.1 | BSL-1.0 | <https://github.com/DoumanAsh/clipboard-win> |
+| cobs | 0.3.0 | MIT OR Apache-2.0 | <https://github.com/jamesmunns/cobs.rs> |
 | codespan-reporting | 0.13.1 | Apache-2.0 | <https://github.com/brendanzab/codespan> |
 | color | 0.3.3 | Apache-2.0 OR MIT | <https://github.com/linebender/color> |
 | color_quant | 1.1.0 | MIT | <https://github.com/image-rs/color_quant.git> |
@@ -374,9 +376,32 @@ LGPL/MPL licensing:
 | core-graphics | 0.23.2 | MIT OR Apache-2.0 | <https://github.com/servo/core-foundation-rs> |
 | core-graphics-types | 0.1.3 | MIT OR Apache-2.0 | <https://github.com/servo/core-foundation-rs> |
 | core_detect | 1.0.0 | MIT/Apache-2.0 | <https://github.com/thomcc/core_detect> |
+| core_maths | 0.1.1 | MIT | <https://github.com/robertbastian/core_maths> |
 | cpufeatures | 0.2.17 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/utils> |
 | cpufeatures | 0.3.1 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/utils> |
+| craft-atomic | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-behavior | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-font-catalog | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-fonts-build | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-host | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-i18n | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-keymap | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-pdf | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-quit | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-settings | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-theme | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-ui | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-ui-canvas | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-ui-contract | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-ui-macros | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-ui-panels | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-ui-patterns | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-ui-shell | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-ui-widgets | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-win32 | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
+| craft-window | 0.1.0 | MIT OR Apache-2.0 | <https://github.com/storytold/craft-libs/tree/9154f6fc4f00af3341de66ca34363b66177c2480> |
 | crc32fast | 1.5.2 | MIT OR Apache-2.0 | <https://github.com/srijs/rust-crc32fast> |
+| crossbeam-channel | 0.5.17 | MIT OR Apache-2.0 | <https://github.com/crossbeam-rs/crossbeam> |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 | <https://github.com/crossbeam-rs/crossbeam> |
 | crunchy | 0.2.4 | MIT | <https://github.com/eira-fransham/crunchy> |
 | crypto-common | 0.1.7 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/traits> |
@@ -395,6 +420,7 @@ LGPL/MPL licensing:
 | derive_more-impl | 2.1.1 | MIT | <https://github.com/JelteF/derive_more> |
 | digest | 0.10.7 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/traits> |
 | directories | 6.0.0 | MIT OR Apache-2.0 | <https://github.com/soc/directories-rs> |
+| dirs | 7.0.0 | MIT OR Apache-2.0 | <https://codeberg.org/dirs/dirs-rs> |
 | dirs-sys | 0.5.0 | MIT OR Apache-2.0 | <https://github.com/dirs-dev/dirs-sys-rs> |
 | dispatch | 0.2.0 | MIT | <http://github.com/SSheldon/rust-dispatch> |
 | dispatch2 | 0.3.1 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> |
@@ -402,19 +428,24 @@ LGPL/MPL licensing:
 | dlib | 0.5.3 | MIT | <https://github.com/elinorbgr/dlib> |
 | document-features | 0.2.12 | MIT OR Apache-2.0 | <https://github.com/slint-ui/document-features> |
 | downcast-rs | 1.2.1 | MIT/Apache-2.0 | <https://github.com/marcianx/downcast-rs> |
-| dpi | 0.1.1 | Apache-2.0 | <https://github.com/rust-windowing/winit> |
+| dpi | 0.1.1 | Apache-2.0 | <https://github.com/AxelWol/winit/tree/0262e1cee3c851ae848a1ac92d2c42d68be36dca> |
+| dpi | 0.1.2 | Apache-2.0 AND MIT | <https://github.com/rust-windowing/winit> |
 | dtoa | 1.0.11 | MIT OR Apache-2.0 | <https://github.com/dtolnay/dtoa> |
 | dtoa-short | 0.3.5 | MPL-2.0 | <https://github.com/upsuper/dtoa-short> |
 | earcutr | 0.5.0 | ISC | <https://github.com/frewsxcv/earcutr/> |
-| ecolor | 0.37.0 | MIT OR Apache-2.0 | <https://github.com/emilk/egui> |
+| ecolor | 0.37.0 | MIT OR Apache-2.0 | <https://github.com/storytold/egui/tree/42e34e2acf5232928bc5f3fe092733d41b09cfe3> |
+| eframe | 0.37.0 | MIT OR Apache-2.0 | <https://github.com/storytold/egui/tree/42e34e2acf5232928bc5f3fe092733d41b09cfe3> |
 | eframe | 0.37.0 | MIT OR Apache-2.0 | <https://github.com/emilk/egui/tree/main/crates/eframe> |
-| egui | 0.37.0 | MIT OR Apache-2.0 | <https://github.com/emilk/egui> |
-| egui-wgpu | 0.37.0 | MIT OR Apache-2.0 | <https://github.com/emilk/egui/tree/main/crates/egui-wgpu> |
+| egui | 0.37.0 | MIT OR Apache-2.0 | <https://github.com/storytold/egui/tree/42e34e2acf5232928bc5f3fe092733d41b09cfe3> |
+| egui-wgpu | 0.37.0 | MIT OR Apache-2.0 | <https://github.com/storytold/egui/tree/42e34e2acf5232928bc5f3fe092733d41b09cfe3> |
+| egui-winit | 0.37.0 | MIT OR Apache-2.0 | <https://github.com/storytold/egui/tree/42e34e2acf5232928bc5f3fe092733d41b09cfe3> |
 | egui-winit | 0.37.0 | MIT OR Apache-2.0 | <https://github.com/emilk/egui/tree/main/crates/egui-winit> |
-| egui_glow | 0.37.0 | MIT OR Apache-2.0 | <https://github.com/emilk/egui/tree/main/crates/egui_glow> |
-| egui_system_font_provider | 0.37.0 | MIT OR Apache-2.0 | <https://github.com/emilk/egui/tree/main/crates/egui_system_font_provider> |
+| egui_glow | 0.37.0 | MIT OR Apache-2.0 | <https://github.com/storytold/egui/tree/42e34e2acf5232928bc5f3fe092733d41b09cfe3> |
+| egui_system_font_provider | 0.37.0 | MIT OR Apache-2.0 | <https://github.com/storytold/egui/tree/42e34e2acf5232928bc5f3fe092733d41b09cfe3> |
 | either | 1.19.0 | MIT OR Apache-2.0 | <https://github.com/rayon-rs/either> |
-| emath | 0.37.0 | MIT OR Apache-2.0 | <https://github.com/emilk/egui/tree/main/crates/emath> |
+| emath | 0.37.0 | MIT OR Apache-2.0 | <https://github.com/storytold/egui/tree/42e34e2acf5232928bc5f3fe092733d41b09cfe3> |
+| embedded-io | 0.4.0 | MIT OR Apache-2.0 | <https://github.com/embassy-rs/embedded-io> |
+| embedded-io | 0.6.1 | MIT OR Apache-2.0 | <https://github.com/rust-embedded/embedded-hal> |
 | encoding_rs | 0.8.44 | (Apache-2.0 OR MIT) AND BSD-3-Clause | <https://github.com/hsivonen/encoding_rs> |
 | endi | 1.1.1 | MIT | <https://github.com/zeenix/endi> |
 | enum_dispatch | 0.3.13 | MIT OR Apache-2.0 | <https://gitlab.com/antonok/enum_dispatch> |
@@ -423,8 +454,8 @@ LGPL/MPL licensing:
 | enumn | 0.1.14 | MIT OR Apache-2.0 | <https://github.com/dtolnay/enumn> |
 | env_filter | 2.0.0 | MIT OR Apache-2.0 | <https://github.com/rust-cli/env_logger> |
 | env_logger | 0.11.11 | MIT OR Apache-2.0 | <https://github.com/rust-cli/env_logger> |
-| epaint | 0.37.0 | MIT OR Apache-2.0 | <https://github.com/emilk/egui/tree/main/crates/epaint> |
-| epaint_default_fonts | 0.37.0 | (MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0 | <https://github.com/emilk/egui/tree/main/crates/epaint_default_fonts> |
+| epaint | 0.37.0 | MIT OR Apache-2.0 | <https://github.com/storytold/egui/tree/42e34e2acf5232928bc5f3fe092733d41b09cfe3> |
+| epaint_default_fonts | 0.37.0 | (MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0 | <https://github.com/storytold/egui/tree/42e34e2acf5232928bc5f3fe092733d41b09cfe3> |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT | <https://github.com/indexmap-rs/equivalent> |
 | errno | 0.3.14 | MIT OR Apache-2.0 | <https://github.com/lambda-fairy/rust-errno> |
 | error-code | 3.4.0 | BSL-1.0 | <https://github.com/DoumanAsh/error-code> |
@@ -435,6 +466,7 @@ LGPL/MPL licensing:
 | fax | 0.2.7 | MIT | <https://github.com/pdf-rs/fax> |
 | fdeflate | 0.3.7 | MIT OR Apache-2.0 | <https://github.com/image-rs/fdeflate> |
 | fearless_simd | 0.4.1 | Apache-2.0 OR MIT | <https://github.com/linebender/fearless_simd> |
+| fixed_decimal | 0.7.3 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | fixedbitset | 0.5.7 | MIT OR Apache-2.0 | <https://github.com/petgraph/fixedbitset> |
 | flate2 | 1.1.10 | MIT OR Apache-2.0 | <https://github.com/rust-lang/flate2-rs> |
 | float-cmp | 0.9.0 | MIT | <https://github.com/mikedilger/float-cmp> |
@@ -490,23 +522,34 @@ LGPL/MPL licensing:
 | hyper-util | 0.1.21 | MIT | <https://github.com/hyperium/hyper-util> |
 | iana-time-zone | 0.1.65 | MIT OR Apache-2.0 | <https://github.com/strawlab/iana-time-zone> |
 | iana-time-zone-haiku | 0.1.2 | MIT OR Apache-2.0 | <https://github.com/strawlab/iana-time-zone> |
+| icu_calendar | 2.3.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | icu_casemap | 1.5.1 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | icu_casemap_data | 1.5.1 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
+| icu_collator | 2.3.1 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | icu_collections | 1.5.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | icu_collections | 2.3.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
+| icu_datetime | 2.3.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
+| icu_decimal | 2.3.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | icu_locale_core | 2.3.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
+| icu_locale_fallback | 2.3.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
+| icu_locale_fallback_data | 2.3.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | icu_locid | 1.5.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | icu_locid_transform | 1.5.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | icu_locid_transform_data | 1.5.1 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | icu_normalizer | 2.3.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | icu_normalizer_data | 2.3.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
+| icu_pattern | 0.5.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
+| icu_plurals | 2.3.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | icu_properties | 1.5.1 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | icu_properties | 2.3.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | icu_properties_data | 1.5.1 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | icu_properties_data | 2.3.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | icu_provider | 1.5.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | icu_provider | 2.3.1 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
+| icu_provider_adapters | 2.3.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
+| icu_provider_blob | 2.3.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | icu_provider_macros | 1.5.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
+| icu_time | 2.3.0 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | idna | 1.1.0 | MIT OR Apache-2.0 | <https://github.com/servo/rust-url/> |
 | idna_adapter | 1.2.2 | Apache-2.0 OR MIT | <https://github.com/hsivonen/idna_adapter> |
 | image | 0.25.10 | MIT OR Apache-2.0 | <https://github.com/image-rs/image> |
@@ -515,6 +558,7 @@ LGPL/MPL licensing:
 | imagesize | 0.15.0 | MIT | <https://github.com/Roughsketch/imagesize> |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT | <https://github.com/indexmap-rs/indexmap> |
 | inout | 0.1.4 | MIT OR Apache-2.0 | <https://github.com/RustCrypto/utils> |
+| inventory | 0.3.27 | MIT OR Apache-2.0 | <https://github.com/dtolnay/inventory> |
 | ipnet | 2.12.2 | MIT OR Apache-2.0 | <https://github.com/krisprice/ipnet> |
 | is_terminal_polyfill | 1.70.2 | MIT OR Apache-2.0 | <https://github.com/polyfill-rs/is_terminal_polyfill> |
 | itertools | 0.14.0 | MIT OR Apache-2.0 | <https://github.com/rust-itertools/itertools> |
@@ -529,6 +573,7 @@ LGPL/MPL licensing:
 | jni-sys | 0.4.1 | MIT OR Apache-2.0 | <https://github.com/jni-rs/jni-sys> |
 | jni-sys-macros | 0.4.1 | MIT OR Apache-2.0 | <https://github.com/jni-rs/jni-sys> |
 | js-sys | 0.3.106 | MIT OR Apache-2.0 | <https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys> |
+| keyboard-types | 0.8.3 | MIT OR Apache-2.0 | <https://github.com/rust-windowing/keyboard-types> |
 | keyring | 3.6.3 | MIT OR Apache-2.0 | <https://github.com/hwchen/keyring-rs.git> |
 | khronos-egl | 6.0.0 | MIT/Apache-2.0 | <https://github.com/timothee-haudebourg/khronos-egl> |
 | kurbo | 0.11.3 | Apache-2.0 OR MIT | <https://github.com/linebender/kurbo> |
@@ -558,6 +603,7 @@ LGPL/MPL licensing:
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 | <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide> |
 | mio | 1.2.4 | MIT | <https://github.com/tokio-rs/mio> |
 | moxcms | 0.8.1 | BSD-3-Clause OR Apache-2.0 | <https://github.com/awxkee/moxcms.git> |
+| muda | 0.21.2 | Apache-2.0 OR MIT | <https://github.com/tauri-apps/muda> |
 | multiversion_no_op | 1.0.0 | Apache-2.0 OR MIT | <https://github.com/hsivonen/multiversion_no_op> |
 | naga | 30.0.1 | MIT OR Apache-2.0 | <https://github.com/gfx-rs/wgpu> |
 | naga-types | 30.0.1 | MIT OR Apache-2.0 | <https://github.com/gfx-rs/wgpu> |
@@ -636,6 +682,7 @@ LGPL/MPL licensing:
 | pin-project-lite | 0.2.17 | Apache-2.0 OR MIT | <https://github.com/taiki-e/pin-project-lite> |
 | piper | 0.2.5 | MIT OR Apache-2.0 | <https://github.com/smol-rs/piper> |
 | plain | 0.2.3 | MIT/Apache-2.0 | <https://github.com/randomites/plain> |
+| png | 0.17.16 | MIT OR Apache-2.0 | <https://github.com/image-rs/image-png> |
 | png | 0.18.1 | MIT OR Apache-2.0 | <https://github.com/image-rs/image-png> |
 | poll-promise | 0.3.0 | MIT OR Apache-2.0 | <https://github.com/EmbarkStudios/poll-promise> |
 | polling | 3.11.0 | Apache-2.0 OR MIT | <https://github.com/smol-rs/polling> |
@@ -644,6 +691,7 @@ LGPL/MPL licensing:
 | polycool | 0.4.0 | MIT OR Apache-2.0 | <https://github.com/linebender/kurbo> |
 | portable-atomic | 1.15.0 | Apache-2.0 OR MIT | <https://github.com/taiki-e/portable-atomic> |
 | portable-atomic-util | 0.2.8 | Apache-2.0 OR MIT | <https://github.com/taiki-e/portable-atomic-util> |
+| postcard | 1.2.0 | MIT OR Apache-2.0 | <https://github.com/jamesmunns/postcard> |
 | potential_utf | 0.1.6 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | powerfmt | 0.2.1 | MIT OR Apache-2.0 | <https://github.com/jhpratt/powerfmt> |
 | ppv-lite86 | 0.2.21 | MIT OR Apache-2.0 | <https://github.com/cryptocorrosion/cryptocorrosion> |
@@ -676,6 +724,7 @@ LGPL/MPL licensing:
 | raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib | <https://github.com/rust-windowing/raw-window-handle> |
 | raw-window-metal | 1.1.0 | MIT OR Apache-2.0 | <https://github.com/rust-windowing/raw-window-metal> |
 | read-fonts | 0.41.0 | MIT OR Apache-2.0 | <https://github.com/googlefonts/fontations> |
+| read-fonts | 0.44.0 | MIT OR Apache-2.0 | <https://github.com/googlefonts/fontations> |
 | redox_syscall | 0.4.1 | MIT | <https://gitlab.redox-os.org/redox-os/syscall> |
 | redox_syscall | 0.5.18 | MIT | <https://gitlab.redox-os.org/redox-os/syscall> |
 | redox_syscall | 0.9.4 | MIT | <https://gitlab.redox-os.org/redox-os/kernel> |
@@ -686,6 +735,7 @@ LGPL/MPL licensing:
 | regexml-fork | 0.3.0 | Apache-2.0 OR MPL-2.0 | <https://github.com/semyonc/regexml> |
 | renderdoc-sys | 1.1.0 | MIT OR Apache-2.0 | <https://github.com/ebkalderon/renderdoc-rs> |
 | reqwest | 0.12.28 | MIT OR Apache-2.0 | <https://github.com/seanmonstar/reqwest> |
+| resvg | 0.45.1 | Apache-2.0 OR MIT | <https://github.com/linebender/resvg> |
 | resvg | 0.48.1 | Apache-2.0 OR MIT | <https://github.com/linebender/resvg> |
 | rfd | 0.17.2 | MIT | <https://github.com/PolyMeilex/rfd> |
 | rgb | 0.8.53 | MIT | <https://github.com/kornelski/rust-rgb> |
@@ -731,6 +781,7 @@ LGPL/MPL licensing:
 | simplecss | 0.2.2 | Apache-2.0 OR MIT | <https://github.com/linebender/simplecss> |
 | siphasher | 1.0.4 | MIT OR Apache-2.0 | <https://github.com/jedisct1/rust-siphash> |
 | skrifa | 0.44.0 | MIT OR Apache-2.0 | <https://github.com/googlefonts/fontations> |
+| skrifa | 0.47.0 | MIT OR Apache-2.0 | <https://github.com/googlefonts/fontations> |
 | slab | 0.4.12 | MIT | <https://github.com/tokio-rs/slab> |
 | slotmap | 1.1.1 | Zlib | <https://github.com/orlp/slotmap> |
 | smallvec | 1.16.3 | MIT OR Apache-2.0 | <https://github.com/servo/rust-smallvec> |
@@ -761,6 +812,7 @@ LGPL/MPL licensing:
 | time | 0.3.55 | MIT OR Apache-2.0 | <https://github.com/time-rs/time> |
 | time-core | 0.1.9 | MIT OR Apache-2.0 | <https://github.com/time-rs/time> |
 | time-macros | 0.2.32 | MIT OR Apache-2.0 | <https://github.com/time-rs/time> |
+| tiny-skia | 0.11.4 | BSD-3-Clause | <https://github.com/RazrFalcon/tiny-skia> |
 | tiny-skia | 0.12.0 | BSD-3-Clause | <https://github.com/linebender/tiny-skia> |
 | tiny-skia-path | 0.11.4 | BSD-3-Clause | <https://github.com/RazrFalcon/tiny-skia/tree/master/path> |
 | tiny-skia-path | 0.12.0 | BSD-3-Clause | <https://github.com/linebender/tiny-skia/tree/master/path> |
@@ -805,9 +857,11 @@ LGPL/MPL licensing:
 | url | 2.5.8 | MIT OR Apache-2.0 | <https://github.com/servo/rust-url> |
 | usvg | 0.45.1 | Apache-2.0 OR MIT | <https://github.com/linebender/resvg> |
 | usvg | 0.48.1 | Apache-2.0 OR MIT | <https://github.com/linebender/resvg> |
+| utf16_iter | 1.1.0 | Apache-2.0 OR MIT | <https://github.com/hsivonen/utf16_iter> |
 | utf8-zero | 0.8.1 | MIT OR Apache-2.0 | <https://github.com/algesten/utf8-zero> |
 | utf8_iter | 1.0.4 | Apache-2.0 OR MIT | <https://github.com/hsivonen/utf8_iter> |
 | utf8parse | 0.2.2 | Apache-2.0 OR MIT | <https://github.com/alacritty/vte> |
+| utf_types | 1.0.0 | Apache-2.0 OR MIT | <https://github.com/hsivonen/utf_types> |
 | uuid | 1.28.0 | Apache-2.0 OR MIT | <https://github.com/uuid-rs/uuid> |
 | vello_common | 0.2.0 | Apache-2.0 OR MIT | <https://github.com/linebender/vello> |
 | vello_cpu | 0.2.0 | Apache-2.0 OR MIT | <https://github.com/linebender/vello> |
@@ -851,6 +905,7 @@ LGPL/MPL licensing:
 | windows-interface | 0.59.3 | MIT OR Apache-2.0 | <https://github.com/microsoft/windows-rs> |
 | windows-link | 0.2.1 | MIT OR Apache-2.0 | <https://github.com/microsoft/windows-rs> |
 | windows-numerics | 0.3.1 | MIT OR Apache-2.0 | <https://github.com/microsoft/windows-rs> |
+| windows-registry | 0.6.1 | MIT OR Apache-2.0 | <https://github.com/microsoft/windows-rs> |
 | windows-result | 0.4.1 | MIT OR Apache-2.0 | <https://github.com/microsoft/windows-rs> |
 | windows-strings | 0.5.1 | MIT OR Apache-2.0 | <https://github.com/microsoft/windows-rs> |
 | windows-sys | 0.52.0 | MIT OR Apache-2.0 | <https://github.com/microsoft/windows-rs> |
@@ -876,10 +931,12 @@ LGPL/MPL licensing:
 | windows_x86_64_gnullvm | 0.53.1 | MIT OR Apache-2.0 | <https://github.com/microsoft/windows-rs> |
 | windows_x86_64_msvc | 0.52.6 | MIT OR Apache-2.0 | <https://github.com/microsoft/windows-rs> |
 | windows_x86_64_msvc | 0.53.1 | MIT OR Apache-2.0 | <https://github.com/microsoft/windows-rs> |
-| winit | 0.30.13 | Apache-2.0 | <https://github.com/rust-windowing/winit> |
+| winit | 0.30.13 | Apache-2.0 | <https://github.com/AxelWol/winit/tree/0262e1cee3c851ae848a1ac92d2c42d68be36dca> |
 | winnow | 1.0.4 | MIT | <https://github.com/winnow-rs/winnow> |
+| winsafe | 0.0.29 | MIT | <https://github.com/rodrigocfd/winsafe> |
 | wit-bindgen | 0.57.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | <https://github.com/bytecodealliance/wit-bindgen> |
 | wl-clipboard-rs | 0.9.4 | MIT OR Apache-2.0 | <https://github.com/YaLTeR/wl-clipboard-rs> |
+| write16 | 1.0.0 | Apache-2.0 OR MIT | <https://github.com/hsivonen/write16> |
 | writeable | 0.5.5 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | writeable | 0.6.4 | Unicode-3.0 | <https://github.com/unicode-org/icu4x> |
 | x11-dl | 2.21.0 | MIT | <https://github.com/AltF02/x11-rs.git> |

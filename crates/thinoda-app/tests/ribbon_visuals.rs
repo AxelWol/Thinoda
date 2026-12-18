@@ -137,14 +137,10 @@ fn ribbon_and_outline_render_at_all_detail_levels() {
         );
         let image = h.render().expect("GPU ribbon rendering failed");
         if !outline {
-            let red = image.get_pixel(12, 55).0[0];
-            assert!(
-                if theme == ThemeMode::Light {
-                    red > 180
-                } else {
-                    red < 80
-                },
-                "{name}: incorrect ribbon surface color"
+            assert_eq!(
+                image.get_pixel(12, 55).0,
+                thinoda_ui::Palette::of(&h.ctx).surface.to_array(),
+                "{name}: ribbon background must use the active panel surface"
             );
         }
         assert!(

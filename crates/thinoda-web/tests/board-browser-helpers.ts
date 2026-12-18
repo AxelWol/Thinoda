@@ -36,9 +36,16 @@ export async function frames(page: Page) {
     }));
 }
 
-// eframe paints these controls inside the canvas. Undimmed Studio ink spans
-// the title bar; the primary action below it uses ink or mint by theme.
-// Wait for the expected dialog, not a stale one, before using the footer row.
+// Default ArtCraft interface colors, separate from document artwork.
+export const craftColors = {
+    darkPanel: [31, 31, 31],
+    primary: [35, 113, 235],
+    lightWarning: [122, 86, 0],
+} as const;
+
+// eframe paints these controls inside the canvas. Craft uses the same strong
+// accent for a primary action in both modes. Its right edge identifies the
+// centered dialog even when a different modal is still visible underneath.
 export async function dialogAction(
     page: Page,
     dialog: "import" | "preflight" | "presentation" | "powerpoint",
@@ -47,12 +54,13 @@ export async function dialogAction(
     const width = { import: 576, preflight: 560, presentation: 1060, powerpoint: 620 }[dialog];
     const canvas = page.locator("#thinoda_canvas");
     const footerPoint = async (): Promise<[number, number] | undefined> => {
-        const [ink, mint] = await colorBounds(page, await page.screenshot({ scale: "css" }), [[18, 45, 63], [108, 235, 198]], 2);
-        const bottom = Math.max(ink.maxY, mint.maxY);
         const viewport = page.viewportSize();
-        const expected = viewport ? Math.min(width, viewport.width - 16) : width;
-        if (Math.abs(ink.maxX - ink.minX + 1 - expected) > 5 || bottom - ink.minY < 96) return;
-        return [ink.maxX - (action === "cancel" ? 140 : 52), bottom - 15];
+        if (!viewport) throw new Error("Cannot locate the dialog without a viewport");
+        const expected = Math.min(width, viewport.width - 16);
+        const right = (viewport.width + expected) / 2 - 15;
+        const [primary] = await colorBounds(page, await page.screenshot({ scale: "css" }), [craftColors.primary], 2);
+        if (Math.abs(primary.maxX - right) > 4 || primary.maxY - primary.minY < 24 || primary.count < 1_000) return;
+        return [primary.maxX - (action === "cancel" ? 126 : 38), primary.maxY - 14];
     };
     let point: [number, number] | undefined;
     await expect.poll(async () => {

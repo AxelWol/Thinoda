@@ -1,6 +1,6 @@
 [package]
 name = "thinoda-ui"
-description = "Reusable modern egui design system for Thinoda and companion apps"
+description = "Reusable ArtCraft and egui controls for Thinoda and companion apps"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,6 +8,9 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+craft-i18n = { workspace = true }
+craft-theme = { workspace = true }
+craft-ui = { workspace = true }
 egui = { workspace = true }
 serde = { workspace = true }
 fontdb = { workspace = true }

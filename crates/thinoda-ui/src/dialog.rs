@@ -9,12 +9,14 @@
 //! keep the dialog inside the app window.
 
 use crate::{
-    tokens::{INK, MINT, PAPER, Palette, Tokens},
+    paint,
+    tokens::{Design, Tokens},
     widgets,
 };
+use craft_ui::style::{Corners, SurfaceEdge, UiTokens, rgba_color};
 use egui::{
-    Align, Align2, Color32, Context, CornerRadius, FontId, Frame, Id, Key, LayerId, Layout, Order,
-    Pos2, Rect, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, vec2,
+    Align, Align2, Context, FontId, Frame, Id, Key, LayerId, Layout, Order, Pos2, Rect, Response,
+    RichText, Role, Sense, Ui, Vec2, WidgetInfo, vec2,
 };
 
 /// A button shown in a dialog.
@@ -399,9 +401,8 @@ impl<'a> Dialog<'a> {
                 .show(ctx, |ui| {
                     let rect = ui.ctx().content_rect();
                     let response = ui.allocate_rect(rect, Sense::CLICK | Sense::DRAG);
-                    let alpha = if Palette::of(ui.ctx()).dark { 120 } else { 90 };
-                    ui.painter()
-                        .rect_filled(rect, 0.0, Color32::from_black_alpha(alpha));
+                    let scrim = Design::of(ui.ctx()).tokens.color.surface.scrim;
+                    ui.painter().rect_filled(rect, 0.0, rgba_color(scrim));
                     response
                 })
                 .inner;
@@ -634,18 +635,24 @@ impl<'a> Dialog<'a> {
                     if state.hidden { margin.bottomf() } else { 8.0 },
                 ),
         );
-        let radius = Tokens::RADIUS_L - 1;
-        let bottom = if state.hidden { radius } else { 0 };
-        ui.painter().rect_filled(
+        let design = Design::of(ui.ctx());
+        let t = &design.tokens;
+        let ink = design.palette.text;
+        paint::surface(
+            ui,
             band,
-            CornerRadius {
-                nw: radius,
-                ne: radius,
-                sw: bottom,
-                se: bottom,
+            UiTokens::corner(t.shape.radius.window - t.stroke.thin),
+            if state.hidden {
+                Corners::All
+            } else {
+                Corners::Top
             },
-            INK,
+            rgba_color(t.color.surface.chrome),
+            SurfaceEdge::None,
         );
+        if !state.hidden {
+            design.divider(ui, band.left_bottom(), band.right_bottom());
+        }
         // Registered before the caption buttons so they stay on top for hit testing.
         let title_click = ui.interact(row, self.id.with("title_click"), Sense::CLICK);
         ui.allocate_ui_with_layout(
@@ -672,27 +679,26 @@ impl<'a> Dialog<'a> {
                             Align2::LEFT_CENTER,
                             icon,
                             FontId::proportional(20.0),
-                            MINT,
+                            rgba_color(t.color.accent.text),
                         );
                     }
                     left += 28.0;
                 }
-                let text = egui::WidgetText::from(
-                    RichText::new(self.title).strong().size(17.0).color(PAPER),
-                )
-                .into_galley(
-                    ui,
-                    Some(egui::TextWrapMode::Truncate),
-                    rect.right() - left,
-                    egui::TextStyle::Heading,
-                );
+                let text =
+                    egui::WidgetText::from(RichText::new(self.title).strong().heading().color(ink))
+                        .into_galley(
+                            ui,
+                            Some(egui::TextWrapMode::Truncate),
+                            rect.right() - left,
+                            egui::TextStyle::Heading,
+                        );
                 if text.elided {
                     hover.on_hover_text(self.title);
                 }
                 ui.painter().galley(
                     Pos2::new(left, rect.center().y - text.size().y / 2.0),
                     text,
-                    PAPER,
+                    ink,
                 );
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = Tokens::SPACE_XS;
@@ -741,34 +747,42 @@ struct TitleActions {
     toggle_maximized: bool,
 }
 
-/// A 28 px title-row button with a 16 px glyph (Fluent caption-button sizing).
+/// A title-row button using the same hit target as the toolbar.
 fn chrome_button(ui: &mut Ui, icon: &str, label: &str, destructive: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(Tokens::ICON_BUTTON), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), label));
     if ui.is_rect_visible(rect) {
-        let hovered = response.hovered() && ui.is_enabled();
-        let fill = match (hovered, destructive) {
-            (true, true) => Palette::light(INK).danger,
-            (true, false) => Color32::from_white_alpha(32),
-            _ => Color32::TRANSPARENT,
-        };
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(Tokens::RADIUS_S), fill);
-        if response.has_focus() {
-            ui.painter().rect_stroke(
+        let design = Design::of(ui.ctx());
+        let ink = if destructive && response.enabled() && response.hovered() {
+            let colors = design.tokens.color.caption;
+            let fill = if response.is_pointer_button_down_on() {
+                colors.close_pressed
+            } else {
+                colors.close_hover
+            };
+            let radius = UiTokens::corner(design.tokens.shape.radius.control);
+            paint::surface(
+                ui,
                 rect,
-                CornerRadius::same(Tokens::RADIUS_S),
-                Stroke::new(2.0, MINT),
-                StrokeKind::Inside,
+                radius,
+                Corners::All,
+                rgba_color(fill),
+                SurfaceEdge::None,
             );
-        }
+            if response.has_focus() {
+                design.focus_ring(ui, rect, radius);
+            }
+            rgba_color(colors.close_text)
+        } else {
+            design.tool_face(ui, rect, &response, false)
+        };
         if crate::fonts::ensure_icon_symbol(ui.ctx(), icon) {
             ui.painter().text(
                 rect.center(),
                 Align2::CENTER_CENTER,
                 icon,
                 FontId::proportional(crate::icons::SIZE_SMALL),
-                PAPER,
+                ink,
             );
         }
     }
@@ -793,7 +807,8 @@ fn tabs_ui<T: PartialEq + Copy>(
     rail: bool,
 ) -> bool {
     crate::fonts::ensure_icon_font(ui.ctx());
-    let p = Palette::of_ui(ui);
+    let design = Design::of(ui.ctx());
+    let p = design.palette;
     let touch_allowed = crate::widgets::touch_activation_allowed(ui.ctx());
     let mut changed = false;
     let width = ui.available_width();
@@ -801,7 +816,7 @@ fn tabs_ui<T: PartialEq + Copy>(
         ui.spacing_mut().item_spacing.x = Tokens::SPACE_XS;
         for (tab, icon, label) in tabs {
             let selected = *value == *tab;
-            let font = FontId::proportional(Tokens::FONT_BODY);
+            let font = egui::TextStyle::Body.resolve(ui.style());
             let label_width = ui
                 .painter()
                 .layout_no_wrap((*label).to_owned(), font.clone(), p.text)
@@ -824,33 +839,8 @@ fn tabs_ui<T: PartialEq + Copy>(
                 changed = true;
             }
             if ui.is_rect_visible(rect) {
-                let hovered = response.hovered() && ui.is_enabled();
-                if selected || hovered {
-                    ui.painter().rect(
-                        rect,
-                        CornerRadius::same(Tokens::RADIUS_M),
-                        if selected {
-                            p.accent_soft
-                        } else {
-                            p.surface_alt
-                        },
-                        if selected {
-                            Stroke::new(1.0, p.selection_edge())
-                        } else {
-                            Stroke::NONE
-                        },
-                        StrokeKind::Inside,
-                    );
-                }
-                if response.has_focus() {
-                    ui.painter().rect_stroke(
-                        rect,
-                        CornerRadius::same(Tokens::RADIUS_M),
-                        Stroke::new(2.0, p.text),
-                        StrokeKind::Inside,
-                    );
-                }
-                let icon_color = if selected { p.text } else { p.text_muted };
+                let ink = design.tool_face(ui, rect, &response, selected);
+                let icon_color = if selected { ink } else { p.text_muted };
                 let left = rect.left() + Tokens::SPACE_M;
                 if crate::fonts::ensure_icon_symbol(ui.ctx(), icon) {
                     ui.painter().text(
@@ -873,7 +863,7 @@ fn tabs_ui<T: PartialEq + Copy>(
                         rect.center().y - text.size().y / 2.0,
                     ),
                     text,
-                    p.text,
+                    ink,
                 );
             }
             response.on_hover_text(*label);

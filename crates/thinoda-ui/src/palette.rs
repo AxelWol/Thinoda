@@ -1,6 +1,6 @@
 //! Command palette (Ctrl/Cmd+Shift+P) with fuzzy matching.
 
-use crate::tokens::{Palette, Tokens};
+use crate::tokens::Design;
 use egui::{Context, Id, Key, Modal, RichText};
 
 /// A command the palette can execute. `id` is returned when chosen.
@@ -128,7 +128,8 @@ impl CommandPalette {
             return None;
         }
         let touch_allowed = crate::widgets::touch_activation_allowed(ctx);
-        let p = Palette::of(ctx);
+        let design = Design::of(ctx);
+        let p = design.palette;
         let (up, down, enter) = ctx.input(|i| {
             (
                 i.key_pressed(Key::ArrowUp),
@@ -153,7 +154,7 @@ impl CommandPalette {
                             .id(Id::unique("thinoda_command_palette_input"))
                             .hint_text(placeholder)
                             .desired_width(f32::INFINITY)
-                            .font(egui::FontId::proportional(Tokens::FONT_HEADING)),
+                            .font(egui::TextStyle::Heading),
                     )
                     .accessible_name(placeholder);
                 edit.request_focus();
@@ -199,7 +200,10 @@ impl CommandPalette {
                                     RichText::new(c.shortcut.clone().unwrap_or_default())
                                         .color(p.text_muted),
                                 )
-                                .min_size(egui::vec2(ui.available_width(), 32.0)),
+                                .min_size(egui::vec2(
+                                    ui.available_width(),
+                                    design.tokens.size.control.md + design.tokens.space.gap.row,
+                                )),
                             )
                             .on_hover_text(c.category.clone().unwrap_or_default());
                         if sel && (up || down || edit.changed()) {

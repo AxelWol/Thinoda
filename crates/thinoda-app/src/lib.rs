@@ -1,5 +1,8 @@
 //! Thinoda application: document management, chrome and OS integration on top of the reusable crates.
 
+#[cfg(target_arch = "wasm32")]
+extern crate eframe_web as eframe;
+
 pub mod ai;
 pub mod app;
 mod attachments;

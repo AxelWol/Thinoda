@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use egui::{
     Color32, CornerRadius, EventFilter, FontId, Id, Key, Modifiers, PointerButton, Pos2, Rect,
-    Response, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2 as EVec2, pos2, vec2,
+    Response, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2 as EVec2,
+    ime_context::{ImeContextTracker, ImeObservation, ImeTarget},
+    pos2, vec2,
 };
 use thinoda_core::{
     ApproxMeasure, BoundaryId, CanvasObjectId, Document, Layout, RelationshipId, ShapeKind, Sheet,
@@ -733,6 +735,7 @@ pub struct MapView {
     /// responder) active while one text-capable object is selected, so the
     /// first typed character reaches type-to-edit. Touch hosts only.
     pub keyboard_follows_selection: bool,
+    selection_ime: ImeContextTracker,
     /// Topics shown un-dimmed (search/filter); `None` shows everything.
     pub filter: Option<Vec<TopicId>>,
     pub dark: bool,
@@ -795,6 +798,7 @@ impl Default for MapView {
             clipboard_out: None,
             host_handles_clipboard: false,
             keyboard_follows_selection: false,
+            selection_ime: ImeContextTracker::new(),
             filter: None,
             dark: false,
             accent: Color32::from_rgb(0x2E, 0x7C, 0xF6),
@@ -3785,7 +3789,7 @@ impl MapCanvas {
 fn request_selection_keyboard(
     ctx: &egui::Context,
     sheet: &Sheet,
-    view: &MapView,
+    view: &mut MapView,
     rect: Rect,
     canvas_focused: bool,
 ) {
@@ -3795,17 +3799,28 @@ fn request_selection_keyboard(
         && !egui::Popup::is_any_open(ctx)
         && !crate::format_menu::compact_open(ctx)
         && (canvas_focused || ctx.memory(|memory| memory.focused()).is_none());
-    if !editing && !selected {
+    let viewport = ctx.viewport_id();
+    if (!editing && !selected) || ctx.output(|output| output.ime.is_some()) {
+        view.selection_ime.end_viewport(viewport);
         return;
     }
-    ctx.output_mut(|output| {
-        output.ime.get_or_insert(egui::output::IMEOutput {
-            purpose: egui::IMEPurpose::Normal,
-            rect,
-            cursor_rect: Rect::from_center_size(rect.center(), egui::vec2(1.0, 16.0)),
-            should_interrupt_composition: false,
+    let owner = MapCanvas::id().with((view.primary(), view.board_selection.first()));
+    let observation = ImeObservation::new(
+        ctx.cumulative_frame_nr(),
+        ctx.cumulative_pass_nr(),
+        ImeTarget::new(owner, 0),
+    );
+    if let Some(ime) = view.selection_ime.observe(viewport, Some(observation)) {
+        ctx.output_mut(|output| {
+            output.ime = Some(egui::output::IMEOutput::new(
+                ime.owner,
+                ime.context_generation,
+                ime.purpose,
+                rect,
+                Rect::from_center_size(rect.center(), egui::vec2(1.0, 16.0)),
+            ));
         });
-    });
+    }
 }
 
 fn run(doc: &mut Document, view: &mut MapView, action: Action, out: &mut CanvasOutput) {
@@ -5101,6 +5116,11 @@ fn show_editor_pass(
             edit.companion_cursor = Some((edit.text.clone(), output.state.cursor.char_range()));
         }
     }
+    // The fork includes glyph overshoot in text_clip_rect. Keep our extra paint
+    // layers inside the editor even when a font descends below its last row.
+    let decorations = child
+        .painter()
+        .with_clip_rect(output.text_clip_rect.intersect(output.response.rect));
     if let Some(index) = bold_underlay {
         if rich_layout
             && !rich_bold_sections.is_empty()
@@ -5118,29 +5138,22 @@ fn show_editor_pass(
             }
             let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
             let pos = output.galley_pos - vec2(galley.rect.left(), 0.0) + vec2(0.45 * zoom, 0.0);
-            child
-                .painter()
-                .with_clip_rect(output.text_clip_rect)
-                .set(index, egui::Shape::galley(pos, galley, color));
+            decorations.set(index, egui::Shape::galley(pos, galley, color));
         } else if !rich_layout && text_card && style.bold {
             // Keep selection and IME visuals above the unselected faux-bold copy.
             let galley = ui.fonts_mut(|fonts| fonts.layout_job((*output.galley.job).clone()));
             let pos = output.galley_pos - vec2(galley.rect.left(), 0.0) + vec2(0.45 * zoom, 0.0);
-            child
-                .painter()
-                .with_clip_rect(output.text_clip_rect)
-                .set(index, egui::Shape::galley(pos, galley, color));
+            decorations.set(index, egui::Shape::galley(pos, galley, color));
         }
     }
     if rich_layout {
-        let painter = child.painter().with_clip_rect(output.text_clip_rect);
         let origin = output.galley_pos - vec2(output.galley.rect.left(), 0.0);
         for (start, marker, indent) in rich_list_markers {
             let cursor = output
                 .galley
                 .pos_from_cursor(egui::text::CCursor::new(start));
-            let galley = painter.layout_no_wrap(marker, font.clone(), color);
-            painter.galley(
+            let galley = decorations.layout_no_wrap(marker, font.clone(), color);
+            decorations.galley(
                 origin + vec2(cursor.left() - indent, cursor.bottom() - galley.size().y),
                 galley,
                 color,

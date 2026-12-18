@@ -194,7 +194,7 @@ def runtime_packages(meta: dict) -> list[dict]:
                 stack.append(dep["pkg"])
     return sorted(
         (packages[i] for i in seen if i not in workspace),
-        key=lambda p: (p["name"].lower(), p["version"]),
+        key=lambda p: (p["name"].lower(), p["version"], p["id"]),
     )
 
 
@@ -203,6 +203,13 @@ def render(packages: list[dict]) -> str:
     for p in packages:
         license_ = (p.get("license") or "see license file").replace("|", "\\|")
         repo = p.get("repository") or f"https://crates.io/crates/{p['name']}"
+        # Forks can retain the upstream package's name, version and repository.
+        source = p.get("source") or ""
+        if source.startswith("git+https://github.com/"):
+            url, _, revision = source.removeprefix("git+").partition("#")
+            repo = url.partition("?")[0].removesuffix(".git")
+            if revision:
+                repo += f"/tree/{revision}"
         rows.append(f"| {p['name']} | {p['version']} | {license_} | <{repo}> |")
     return HEADER + "\n" + f"{len(packages)} crates.\n\n" + "\n".join(rows) + "\n"
 

@@ -25,7 +25,7 @@ default-members = [
 [workspace.package]
 version = "1.0.0" # x-release-please-version
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.95"
 license = "EUPL-1.2"
 repository = "https://github.com/AxelWol/Thinoda"
 authors = ["Axel Wolters <axelwolters@hotmail.com>"]
@@ -51,8 +51,14 @@ quick-xml = "0.42"
 toml = "1"
 directories = "6"
 uuid = { version = "1", features = ["v4", "serde"] }
+craft-i18n = { git = "https://github.com/storytold/craft-libs", rev = "9154f6fc4f00af3341de66ca34363b66177c2480" }
+craft-theme = { git = "https://github.com/storytold/craft-libs", rev = "9154f6fc4f00af3341de66ca34363b66177c2480" }
+craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "9154f6fc4f00af3341de66ca34363b66177c2480", default-features = false }
 egui = { version = "0.37", features = ["default_fonts", "monochrome_emoji_fonts"] }
-eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "system_fonts", "wgpu", "persistence", "wayland", "x11"] }
+# Native eframe/egui-winit must support the UIKit fork below. The browser needs
+# Craft's text agent for the fork's non-Copy IME output. Both use the same egui.
+eframe = { version = "=0.37.0", default-features = false, features = ["accesskit", "default_fonts", "system_fonts", "wgpu", "persistence", "wayland", "x11"] }
+eframe-web = { package = "eframe", git = "https://github.com/storytold/egui.git", rev = "42e34e2acf5232928bc5f3fe092733d41b09cfe3", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "persistence"] }
 egui_kittest = "0.37"
 earcutr = "0.5"
 rfd = "0.17"
@@ -75,6 +81,17 @@ web-sys = "0.3.103"
 pulldown-cmark = { version = "0.13", default-features = false }
 
 [patch.crates-io]
+# Keep Craft, the canvas, font provider and test harness on the same egui revision.
+ecolor = { git = "https://github.com/storytold/egui.git", rev = "42e34e2acf5232928bc5f3fe092733d41b09cfe3" }
+emath = { git = "https://github.com/storytold/egui.git", rev = "42e34e2acf5232928bc5f3fe092733d41b09cfe3" }
+epaint = { git = "https://github.com/storytold/egui.git", rev = "42e34e2acf5232928bc5f3fe092733d41b09cfe3" }
+epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "42e34e2acf5232928bc5f3fe092733d41b09cfe3" }
+egui = { git = "https://github.com/storytold/egui.git", rev = "42e34e2acf5232928bc5f3fe092733d41b09cfe3" }
+egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "42e34e2acf5232928bc5f3fe092733d41b09cfe3" }
+egui_glow = { git = "https://github.com/storytold/egui.git", rev = "42e34e2acf5232928bc5f3fe092733d41b09cfe3" }
+egui_kittest = { git = "https://github.com/storytold/egui.git", rev = "42e34e2acf5232928bc5f3fe092733d41b09cfe3" }
+egui_system_font_provider = { git = "https://github.com/storytold/egui.git", rev = "42e34e2acf5232928bc5f3fe092733d41b09cfe3" }
+
 # iOS 27 requires UIScene. Remove this 0.30.13 backport once a compatible winit release has it.
 # AxelWol/winit adds iOS commits on top of molenick/winit@94d6a23: inner_size/inner_position
 # report the full view (eframe sizes its wgpu surface to match touches), UIKit key presses and
