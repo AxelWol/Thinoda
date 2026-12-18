@@ -1,4 +1,4 @@
-_Last updated: 2026-12-16 13:48:36 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-18 08:02:13 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # Architecture
 
