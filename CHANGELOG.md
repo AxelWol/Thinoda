@@ -39,6 +39,27 @@ while the version is `0.x`, breaking changes bump the minor version). See
 - Dismissible update notices in all ten languages and light/dark mode,
   bounded networking/backoff, lifecycle tests and updated privacy documentation.
 
+## [1.1.0](https://github.com/AxelWol/Thinoda/compare/v1.0.0...v1.1.0) (2026-12-18)
+
+
+### Features
+
+* **ui:** adopt ArtCraft themes and controls across Thinoda ([19a44e8](https://github.com/AxelWol/Thinoda/commit/19a44e892e9292049911b4fea65dd0dcde883b54))
+* **ui:** resolve both Thinoda appearances with ArtCraft ([1a43d53](https://github.com/AxelWol/Thinoda/commit/1a43d5375bedfaf2277692981718a849e9b5873d))
+* **ui:** use Craft control painters, layout and calendar across Thinoda ([85438eb](https://github.com/AxelWol/Thinoda/commit/85438ebb18150d4261a5dde13d66f1ebc9d7f5c4))
+
+
+### Bug Fixes
+
+* **ui:** darken ArtCraft surfaces and raise dark-mode contrast ([0bca6f6](https://github.com/AxelWol/Thinoda/commit/0bca6f64cdefe12bbfb442df99ae6bcb59b2d77c))
+* **ui:** keep Cancel in reach while AI previews stream ([e96c5a4](https://github.com/AxelWol/Thinoda/commit/e96c5a4edabfeab0b2aff010acab3c4a2ce9a95c))
+* **ui:** keep Cancel in reach while AI previews stream ([aa21a7e](https://github.com/AxelWol/Thinoda/commit/aa21a7eedae882f5582093d0258df9353f3d2570))
+
+
+### Dependencies
+
+* **ui:** integrate the ArtCraft GUI stack across native and web ([637d241](https://github.com/AxelWol/Thinoda/commit/637d241ffe0de4a38857728170a607fd97965574))
+
 ## [1.0.0](https://github.com/AxelWol/Thinoda/compare/v0.36.0...v1.0.0) (2026-12-17)
 
 
