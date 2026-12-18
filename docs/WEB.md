@@ -1,4 +1,4 @@
-_Last updated: 2026-12-16 13:12:28 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-17 13:49:05 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # Thinoda for the web
 
