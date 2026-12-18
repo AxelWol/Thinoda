@@ -3450,13 +3450,23 @@ fn ai_stream_preview_can_be_canceled_or_disabled_without_late_edits() {
         let initial_cancel = h
             .get_by_role_and_label(Role::Button, "Cancel AI Request")
             .rect();
-        h.run_steps(2);
+        let target = initial_cancel.center();
+        for _ in 0..2 {
+            h.run_steps(1);
+            let rect = h
+                .get_by_role_and_label(Role::Button, "Cancel AI Request")
+                .rect();
+            assert!(h.ctx.content_rect().contains_rect(rect), "{rect:?}");
+            assert!(
+                rect.contains(target),
+                "Cancel moved from {target:?} to {rect:?}"
+            );
+        }
         assert!(!h.state().ai.pending.as_ref().unwrap().preview.is_empty());
         assert!(h.state().ai.review.is_none());
         assert_eq!(h.state().doc().unwrap().doc.workbook(), &before.0);
         if cancel == "button" {
             let button = h.get_by_role_and_label(Role::Button, "Cancel AI Request");
-            assert!(h.ctx.content_rect().contains_rect(button.rect()));
             assert_eq!(button.rect(), initial_cancel);
             button.click();
             h.run_steps(1);

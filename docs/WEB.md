@@ -1,4 +1,4 @@
-_Last updated: 2026-12-16 13:12:28 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-17 13:49:05 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # Thinoda for the web
 
@@ -497,10 +497,10 @@ then choose **Apply AI Result** to make one undoable edit to the existing map, o
 to leave the map unchanged. Generated maps also wait for Apply before opening a
 new document.
 
-While working, a nonmodal window shows incoming text. **Cancel AI Request** or
-closing that preview stops the request and discards partial output; disabling AI
-does the same. A broken/interrupted stream reports an error, never a partly
-applied map. The configured server must support OpenAI-compatible SSE streaming,
+Incoming text appears in a scrollable area of the nonmodal preview, keeping
+**Cancel AI Request** in place. Canceling, closing the preview or disabling AI
+stops the request and discards partial output. An interrupted stream reports an
+error and leaves the map unchanged. The configured server must support OpenAI-compatible SSE streaming,
 including the final `[DONE]` marker, as well as the browser CORS requirements above.
 
 The review is nonmodal. You can continue working, but changing the source sheet
