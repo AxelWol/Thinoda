@@ -3096,6 +3096,7 @@ impl ThinodaApp {
             false
         };
 
+        let canvas_was_blocked = self.canvas_blocked();
         let center = egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
@@ -3297,6 +3298,9 @@ impl ThinodaApp {
             }
         }
         self.finish_deferred_card_text_operations(&ctx);
+        if canvas_was_blocked && !self.canvas_blocked() {
+            self.redraw_after_modal(&ctx);
+        }
         self.mark_card_text_input_scope(&ctx, viewport);
         if card_text_input_needs_repaint(&ctx, viewport) {
             request_card_text_input_repaint(&ctx, viewport);
@@ -3406,6 +3410,29 @@ impl ThinodaApp {
 
     fn workspace_blocked(&self) -> bool {
         self.palette.open || self.any_modal_open()
+    }
+
+    /// Whether a dialog replaces the interactive canvas with a snapshot.
+    fn canvas_blocked(&self) -> bool {
+        self.workspace_blocked() || self.dialogs.settings || self.dialogs.about
+    }
+
+    /// Runs another pass right after a dialog closed. egui routes a press to the
+    /// widgets of the previous pass, so without it a click that arrives before
+    /// two more frames were drawn hits the closed dialog or no canvas at all.
+    fn redraw_after_modal(&mut self, ctx: &Context) {
+        ctx.request_discard("dialog closed");
+        // Only a pass of this frame gets no input of its own.
+        self.modal_closed_pass = ctx
+            .will_discard()
+            .then(|| (ctx.viewport_id(), ctx.cumulative_pass_nr()));
+    }
+
+    /// Whether egui still reports the modal layer of a dialog closed in the last pass.
+    fn modal_just_closed(&self, ctx: &Context) -> bool {
+        self.modal_closed_pass.is_some_and(|(viewport, pass)| {
+            viewport == ctx.viewport_id() && pass + 1 == ctx.cumulative_pass_nr()
+        })
     }
 
     pub(crate) fn any_modal_open(&self) -> bool {
@@ -3889,10 +3916,8 @@ impl ThinodaApp {
 
     fn map(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        if self.workspace_blocked()
-            || self.dialogs.settings
-            || self.dialogs.about
-            || ctx.memory(|m| m.top_modal_layer().is_some())
+        if self.canvas_blocked()
+            || (ctx.memory(|m| m.top_modal_layer().is_some()) && !self.modal_just_closed(&ctx))
         {
             if let Some(d) = self.docs.get_mut(self.active) {
                 d.suspend_ink(&ctx);
