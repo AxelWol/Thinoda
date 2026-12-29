@@ -3010,3 +3010,23 @@ fn empty_extra_connector_labels_require_a_visible_list_and_round_trip() {
     );
     assert_eq!(label, connector.extra_labels[0]);
 }
+
+#[test]
+fn outlines_have_no_tiny_edges_between_their_corners() {
+    let bounds = rect(-51.0, 37.0, 200.0, 80.0);
+    let shapes = ShapeKind::ALL.into_iter().map(|kind| (kind, None)).chain([(
+        ShapeKind::RoundedRectangle,
+        Some(ShapeRounding {
+            radius: 100.0,
+            ..Default::default()
+        }),
+    )]);
+    for (kind, rounding) in shapes {
+        let outline = shape_geometry_with_rounding(kind, bounds, 0.0, rounding).outline;
+        for (index, &corner) in outline.iter().enumerate() {
+            let next = outline[(index + 1) % outline.len()];
+            let edge = (next.x - corner.x).hypot(next.y - corner.y);
+            assert!(edge > 0.05, "{kind:?}: edge {index} is {edge} long");
+        }
+    }
+}

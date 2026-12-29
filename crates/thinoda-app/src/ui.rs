@@ -2914,11 +2914,11 @@ impl ThinodaApp {
             }
             if show_doc {
                 egui::Panel::bottom("thinoda_statusbar")
-                    .exact_size(Bar::Status.height_in(&ctx) + 6.0)
+                    .exact_size(Bar::Status.height_in(&ctx) + 4.0)
                     .frame(
                         egui::Frame::new()
                             .fill(Palette::of(&ctx).surface)
-                            .inner_margin(Margin::symmetric(8, 3)),
+                            .inner_margin(Margin::symmetric(8, 2)),
                     )
                     .show(ui, |ui| {
                         if self.workspace_blocked() {
@@ -3057,7 +3057,9 @@ impl ThinodaApp {
         };
 
         let center = egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
+            // Views paint themselves; the fill keeps gaps between their parts from showing the
+            // dark window background.
+            .frame(egui::Frame::NONE.fill(Palette::of(&ctx).surface))
             .show(ui, |ui| {
                 // Map Shot captures this pass; never tint the photo as disabled.
                 if self.workspace_blocked() && !self.map_shot.requested && !self.map_shot.capturing
@@ -3070,8 +3072,6 @@ impl ThinodaApp {
                     // Keep the rows out from under the buttons that open the panels.
                     let mut area = ui.available_rect_before_wrap();
                     if self.compact_rail_visible(ui.ctx()) {
-                        let surface = Palette::of(ui.ctx()).surface;
-                        ui.painter().rect_filled(area, 0, surface);
                         area.max.x =
                             (area.max.x - crate::board_ui::INSPECTOR_RAIL_WIDTH).max(area.min.x);
                     }
@@ -3079,15 +3079,20 @@ impl ThinodaApp {
                         self.outliner(ui, false);
                     });
                 } else if self.task_table_visible() {
-                    self.tree_table_ui(ui);
+                    egui::Frame::new()
+                        .inner_margin(Margin::symmetric(12, 8))
+                        .show(ui, |ui| self.tree_table_ui(ui));
                 } else {
                     if self
                         .doc()
                         .is_some_and(|doc| doc.doc.sheet().structure == Structure::TreeTable)
-                        && ui.button(t("Tree Table")).clicked()
-                        && widgets::touch_activation_allowed(&ctx)
                     {
-                        self.tree_table.map_preview = false;
+                        let table = egui::Frame::new()
+                            .inner_margin(Margin::symmetric(12, 6))
+                            .show(ui, |ui| ui.button(t("Tree Table")));
+                        if table.inner.clicked() && widgets::touch_activation_allowed(&ctx) {
+                            self.tree_table.map_preview = false;
+                        }
                     }
                     self.preserve_zen_label_status_center(ui, show_zen_label_status);
                     self.map(ui);

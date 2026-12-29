@@ -1338,7 +1338,7 @@ test("draw.io annotation pastes as an editable open bracket", async ({ page }, t
     expect(objects[0].style).toMatchObject({ fill: "#00000000", stroke: "#336699" });
 
     // The egui inspector is painted in the canvas rather than exposed as DOM controls.
-    await page.mouse.click(1062, 861); // Style > Outline sides > Right outline
+    await page.mouse.click(1062, 912); // Style > Outline sides > Right outline
     await frames(page);
     const edited = archive(await saveAs(page, "drawio-annotation-edited.thinoda"));
     expect(edited.content.sheets[edited.content.active_sheet].canvas?.objects[0].rectangle_sides?.right)

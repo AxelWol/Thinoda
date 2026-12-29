@@ -184,6 +184,8 @@ export async function command(page: Page, name: string) {
     await page.waitForTimeout(300);
     await input.press("Enter");
     await frames(page);
+    // The closing palette still takes pointer input for a moment.
+    await page.waitForTimeout(100);
 }
 
 // Gallery fixtures use an English 1280 × 800 canvas. Search by name instead

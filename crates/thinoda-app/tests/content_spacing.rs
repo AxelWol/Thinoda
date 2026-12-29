@@ -1,12 +1,14 @@
 //! Text keeps its distance from dividers and from the edges of its surface in every
 //! dialog and panel. The locale is shared by all egui contexts within this process.
 
-use egui::{Rect, Shape, Vec2, epaint::ClippedShape, vec2};
-use egui_kittest::Harness;
+use egui::{Rect, Shape, Vec2, accesskit::Role, epaint::ClippedShape, vec2};
+use egui_kittest::{Harness, kittest::Queryable};
 use thinoda_app::{
     ThinodaApp,
-    app::{Cmd, Services, SettingsTab},
+    app::{CenterMode, Cmd, Services, SettingsTab},
+    i18n::t,
 };
+use thinoda_core::Structure;
 use thinoda_platform::settings::{Language, Settings, ThemeMode};
 
 /// The least distance between text and a divider or the edge of its surface.
@@ -141,6 +143,8 @@ fn editor(size: Vec2, studio: bool, language: Language) -> Harness<'static, Thin
 fn text_keeps_its_distance_from_dividers_and_edges() {
     let views = [
         ("map", None),
+        ("tree table", None),
+        ("tree table map", None),
         ("find", Some(Cmd::Find)),
         ("replace", Some(Cmd::FindReplace)),
         ("outline", Some(Cmd::ToggleOutliner)),
@@ -179,6 +183,20 @@ fn text_keeps_its_distance_from_dividers_and_edges() {
                     h.state_mut().exec(&ctx, cmd.clone());
                     h.run_steps(6);
                 }
+                if name.starts_with("tree table") {
+                    let doc = h.state_mut().doc_mut().unwrap();
+                    doc.doc
+                        .edit_sheet("Fixture", |sheet| {
+                            sheet.structure = Structure::TreeTable;
+                            Ok(())
+                        })
+                        .unwrap();
+                    h.run_steps(4);
+                    if *name == "tree table map" {
+                        h.get_by_role_and_label(Role::Button, t("Map")).click();
+                        h.run_steps(4);
+                    }
+                }
                 let tabs: &[_] = if *name == "settings" {
                     &[
                         SettingsTab::General,
@@ -202,4 +220,53 @@ fn text_keeps_its_distance_from_dividers_and_edges() {
     problems.sort();
     problems.dedup();
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// The rows of the column `x` that only show the background of the window. Divider lines
+/// may take a single row.
+fn background_rows(shapes: &[ClippedShape], x: f32, size: Vec2) -> Vec<usize> {
+    fn covers(shape: &Shape, clip: Rect, pos: egui::Pos2, size: Vec2) -> bool {
+        match shape {
+            Shape::Vec(shapes) => shapes.iter().any(|shape| covers(shape, clip, pos, size)),
+            Shape::Rect(rect) => {
+                rect.fill.is_opaque()
+                    && rect.rect.height() < size.y - 20.0
+                    && rect.rect.contains(pos)
+                    && clip.contains(pos)
+            }
+            _ => false,
+        }
+    }
+    // The test window keeps a margin of 8 points around the app.
+    let rows: Vec<_> = (8..size.y as usize - 8)
+        .filter(|&y| {
+            let pos = egui::pos2(x, y as f32 + 0.5);
+            !shapes
+                .iter()
+                .any(|shape| covers(&shape.shape, shape.clip_rect, pos, size))
+        })
+        .collect();
+    rows.iter()
+        .copied()
+        .filter(|&y| rows.contains(&(y + 1)))
+        .collect()
+}
+
+#[test]
+fn views_leave_no_gap_to_the_window_background() {
+    let size = vec2(1280.0, 800.0);
+    for studio in [true, false] {
+        for mode in [CenterMode::Map, CenterMode::Outliner] {
+            let mut h = editor(size, studio, Language::English);
+            h.state_mut().mode = mode;
+            h.run_steps(4);
+            for x in [120.0, 500.0] {
+                let gaps = background_rows(&h.output().shapes, x, size);
+                assert!(
+                    gaps.is_empty(),
+                    "studio {studio}, {mode:?}, column {x}: nothing painted at {gaps:?}"
+                );
+            }
+        }
+    }
 }

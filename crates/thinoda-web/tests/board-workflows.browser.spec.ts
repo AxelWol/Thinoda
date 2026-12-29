@@ -536,7 +536,7 @@ test("browser-synthesized pen input creates one saved ink stroke", async ({ page
     expect(mixedInk[1].kind.ink?.pressure).toBeUndefined();
 });
 
-test("pen cancellation and blur retain input without contaminating the next mouse stroke", async ({ page, browserName }) => {
+test("pen cancellation and blur keep the drawn part without contaminating the next mouse stroke", async ({ page, browserName }) => {
     test.skip(browserName !== "chromium", "Pen input synthesis requires the Chromium DevTools protocol");
     await page.goto(process.env.THINODA_WEB_URL ?? "http://127.0.0.1:8080/");
     await expect(page.locator("#loading")).toBeHidden({ timeout: 120_000 });
@@ -576,18 +576,15 @@ test("pen cancellation and blur retain input without contaminating the next mous
     });
     await frames(page);
 
-    const discardBlockedStroke = async () => {
-        await page.evaluate(() => { window.prompt = () => "unexpected-partial-ink.thinoda"; });
-        const unexpectedDownload = page.waitForEvent("download", { timeout: 2_000 })
-            .then(() => true, () => false);
+    // An interrupted stroke keeps its drawn part and never blocks the document.
+    const savedStrokes = async (name: string) => {
+        const sheet = sheetFrom(await saveAs(page, name));
         await canvas.focus();
-        await page.keyboard.press("Control+Shift+s");
-        expect(await unexpectedDownload).toBe(false);
-        await canvas.focus();
-        await page.keyboard.press("Escape");
-        await frames(page);
+        return sheet.canvas.objects.filter(object => object.kind.ink);
     };
-    await discardBlockedStroke();
+    const canceled = await savedStrokes("after-pen-cancel.thinoda");
+    expect(canceled).toHaveLength(1);
+    expect(canceled[0].kind.ink?.pressure).toBeDefined();
     await cdp.send("Input.dispatchMouseEvent", {
         type: "mouseReleased", x: 500, y: 850, button: "left", buttons: 0,
         clickCount: 1, pointerType: "pen", force: 0,
@@ -610,7 +607,9 @@ test("pen cancellation and blur retain input without contaminating the next mous
         window.dispatchEvent(new Event("focus"));
     });
     await frames(page);
-    await discardBlockedStroke();
+    const blurred = await savedStrokes("after-pen-blur.thinoda");
+    expect(blurred).toHaveLength(2);
+    expect(blurred[1].kind.ink?.pressure).toBeDefined();
     await cdp.send("Input.dispatchMouseEvent", {
         type: "mouseReleased", x: 500, y: 850, button: "left", buttons: 0,
         clickCount: 1, pointerType: "pen", force: 0,
@@ -620,10 +619,10 @@ test("pen cancellation and blur retain input without contaminating the next mous
 
     await command(page, "Pen");
     await drag(page, [300, 1030], [600, 1100], 4);
-    const saved = sheetFrom(await saveAs(page, "after-pen-cancel.thinoda"));
-    const strokes = saved.canvas.objects.filter(object => object.kind.ink);
-    expect(strokes).toHaveLength(1);
-    expect(strokes[0].kind.ink?.pressure).toBeUndefined();
+    const strokes = await savedStrokes("mouse-after-pen.thinoda");
+    expect(strokes).toHaveLength(3);
+    expect(strokes.slice(0, 2)).toEqual(blurred);
+    expect(strokes[2].kind.ink?.pressure).toBeUndefined();
 });
 
 test("rootless board objects, styling, connections and ink survive a native save", async ({ page }) => {
@@ -1071,7 +1070,7 @@ test.describe("touch gestures", () => {
             .toEqual(strokes);
     });
 
-    test("only absent touch force becomes optional; invalid force blocks the partial stroke", async ({ page }) => {
+    test("only absent touch force becomes optional; samples with invalid force are skipped", async ({ page }) => {
         await page.goto(process.env.THINODA_WEB_URL ?? "http://127.0.0.1:8080/");
         await expect(page.locator("#loading")).toBeHidden({ timeout: 120_000 });
         const canvas = page.locator("#thinoda_canvas");
@@ -1103,16 +1102,16 @@ test.describe("touch gestures", () => {
         await frames(page);
         await touchEvents(page, [{ type: "touchend", x: 600, y: 1000, force: "missing" }]);
         await frames(page);
-        await page.evaluate(() => { window.prompt = () => "unexpected-invalid-touch.thinoda"; });
-        const unexpectedDownload = page.waitForEvent("download", { timeout: 2_000 })
-            .then(() => true, () => false);
+        const skipped = sheetFrom(await saveAs(page, "invalid-touch-force.thinoda"));
+        const kept = skipped.canvas?.objects.filter(object => object.kind.ink) ?? [];
+        expect(kept).toHaveLength(2);
+        expect(kept[0]).toEqual(strokes[0]);
+        expect(kept[1].kind.ink?.points).toHaveLength(2);
+        expect(kept[1].kind.ink?.pressure).toBeUndefined();
         await canvas.focus();
-        await page.keyboard.press("Control+Shift+s");
-        expect(await unexpectedDownload).toBe(false);
-        await canvas.focus();
-        await page.keyboard.press("Escape");
+        await page.keyboard.press("Control+z");
         await frames(page);
-        expect(sheetFrom(await saveAs(page, "discard-invalid-touch.thinoda"))).toEqual(saved);
+        expect(sheetFrom(await saveAs(page, "undo-invalid-touch.thinoda"))).toEqual(saved);
     });
 
     test("ambiguous touch pointer input cannot commit a batched stroke", async ({ page }) => {
@@ -1133,18 +1132,7 @@ test.describe("touch gestures", () => {
             { type: "touchend", x: 600, y: 800, force: 0.7 },
         ], { mismatchedPointer: true });
         await frames(page);
-        await page.evaluate(() => { window.prompt = () => "unexpected-ambiguous-touch.thinoda"; });
-        const unexpectedDownload = page.waitForEvent("download", { timeout: 2_000 })
-            .then(() => true, () => false);
-        await canvas.focus();
-        await page.keyboard.press("Control+Shift+s");
-        expect(await unexpectedDownload).toBe(false);
-        // The egui feedback window is not exposed in the browser accessibility tree.
-        await page.mouse.move(1055, 276);
-        await expect.poll(() => canvas.evaluate(element => (element as HTMLCanvasElement).style.cursor))
-            .toBe("pointer");
-        await page.mouse.click(1055, 276);
-        await frames(page);
+        // The stroke is dropped with a notice; it neither asks nor blocks the document.
         const rejected = sheetFrom(await saveAs(page, "ambiguous-touch-rejected.thinoda"));
         expect(rejected.canvas?.objects.filter(object => object.kind.ink) ?? []).toHaveLength(0);
 
