@@ -75,7 +75,25 @@ impl Lang {
     }
 }
 
+#[cfg(not(test))]
 static CURRENT: AtomicU8 = AtomicU8::new(0);
+
+// Unit tests run in parallel threads of one process, so each thread has its own
+// language. Worker threads start in English.
+#[cfg(test)]
+thread_local! {
+    static CURRENT: AtomicU8 = const { AtomicU8::new(0) };
+}
+
+#[cfg(not(test))]
+fn with_current<R>(access: impl FnOnce(&AtomicU8) -> R) -> R {
+    access(&CURRENT)
+}
+
+#[cfg(test)]
+fn with_current<R>(access: impl FnOnce(&AtomicU8) -> R) -> R {
+    CURRENT.with(access)
+}
 
 /// Resolves the configured language (Auto = system or browser locale).
 pub fn resolve(lang: Language) -> Lang {
@@ -128,7 +146,7 @@ pub fn resolve_locale(locale: &str) -> Lang {
 }
 
 pub fn set_lang(lang: Lang) {
-    CURRENT.store(lang as u8, Ordering::Relaxed);
+    with_current(|current| current.store(lang as u8, Ordering::Relaxed));
     #[cfg(target_arch = "wasm32")]
     {
         let root = web_sys::window()
@@ -146,7 +164,7 @@ pub fn set_lang(lang: Lang) {
 }
 
 pub fn lang() -> Lang {
-    match CURRENT.load(Ordering::Relaxed) {
+    match with_current(|current| current.load(Ordering::Relaxed)) {
         1 => Lang::De,
         2 => Lang::Es,
         3 => Lang::Fr,
@@ -5849,6 +5867,23 @@ mod tests {
         Lang::Pl,
         Lang::PtBr,
     ];
+
+    #[test]
+    fn a_test_does_not_change_the_language_of_a_parallel_test() {
+        let previous = lang();
+        set_lang(Lang::Fr);
+        let other = std::thread::spawn(|| {
+            let initial = lang();
+            set_lang(Lang::De);
+            (initial, lang())
+        })
+        .join()
+        .unwrap();
+        let current = lang();
+        set_lang(previous);
+        assert_eq!(other, (Lang::En, Lang::De));
+        assert_eq!(current, Lang::Fr);
+    }
 
     #[test]
     fn sankey_endpoint_load_errors_are_localized_in_every_language() {
