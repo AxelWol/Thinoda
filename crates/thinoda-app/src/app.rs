@@ -467,6 +467,11 @@ impl ThinodaApp {
         #[cfg(target_arch = "wasm32")]
         let recovery_is_memory_only =
             services.paths.is_some() && !thinoda_platform::vfs::global_uses_local_storage();
+        let accent = settings
+            .accent_color
+            .map_or(thinoda_ui::tokens::DEFAULT_ACCENT, |[r, g, b]| {
+                egui::Color32::from_rgb(r, g, b)
+            });
         let mut app = Self {
             docs: Vec::new(),
             document_windows: HashMap::new(),
@@ -515,7 +520,7 @@ impl ThinodaApp {
             palette: CommandPalette::default(),
             search: SearchState::default(),
             dialogs: Dialogs::default(),
-            accent: thinoda_ui::tokens::DEFAULT_ACCENT,
+            accent,
             applied: None,
             pending_close: None,
             approved_close: None,

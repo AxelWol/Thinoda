@@ -8,6 +8,8 @@ use crate::{
 use egui::{Key, Modifiers, Ui};
 use thinoda_ui::icons;
 use thinoda_ui::ribbon::{CommandIcon, Detail, IconTone, command_button, menu_button};
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+use thinoda_ui::{Bar, BarButton};
 use thinoda_ui::{tokens::Palette, widgets};
 
 #[derive(Default)]
@@ -243,40 +245,23 @@ impl ThinodaApp {
                 let hint = Self::shortcut_hint_for_mode(ui.ctx(), &command, self.mode);
                 let tooltip =
                     hint.map_or_else(|| label.to_owned(), |hint| format!("{label} ({hint})"));
-                let (_, activated) = ui
+                let response = ui
                     .add_enabled_ui(snapshot.command_enabled(&command), |ui| {
-                        command_button(
-                            ui,
-                            command_glyph(&command),
-                            label,
-                            Detail::Icon,
-                            false,
-                            Some(&tooltip),
-                        )
+                        BarButton::icon(command_glyph(&command).symbol, label)
+                            .hint(&tooltip)
+                            .show(ui, Bar::Header)
                     })
                     .inner;
-                if activated {
+                if response.clicked() && widgets::touch_activation_allowed(ui.ctx()) {
                     self.ribbon.pending = Some((snapshot.clone(), command));
                     ui.ctx().request_repaint();
                 }
             }
             let mut preferences = preferences;
-            let (response, activated) = command_button(
-                ui,
-                icons::CHEVRON_DOWN,
-                t("Quick Access Toolbar"),
-                Detail::Icon,
-                false,
-                None,
-            );
-            let popup = egui::Popup::menu(&response).open_memory(None);
-            if activated {
-                if popup.is_open() {
-                    egui::Popup::close_id(ui.ctx(), popup.get_id());
-                } else {
-                    egui::Popup::open_id(ui.ctx(), popup.get_id());
-                }
-            }
+            let response = BarButton::icon(icons::CHEVRON_DOWN, t("Quick Access Toolbar"))
+                .menu()
+                .show(ui, Bar::Header);
+            let popup = egui::Popup::menu(&response);
             popup.show(|ui| {
                 ui.label(t("Quick Access Toolbar"));
                 ui.checkbox(&mut preferences.save, t("Save"));

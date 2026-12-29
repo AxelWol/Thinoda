@@ -8,7 +8,7 @@ use egui::{
     Color32, ColorImage, Context, Key, Modifiers, Pos2, Rect, Sense, Stroke, TextureHandle,
 };
 
-use crate::{app::ThinodaApp, i18n::t};
+use crate::{app::ThinodaApp, color_ui, i18n::t};
 
 const MAX_PIXELS: usize = 32 * 1024 * 1024;
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -312,8 +312,13 @@ impl ShotEditor {
                     .labelled_by(label.id);
                 ui.end_row();
                 let label = ui.label(t("Frame color"));
-                ui.color_edit_button_srgba(&mut self.frame_color)
-                    .labelled_by(label.id);
+                let color = crate::ui::to_color(self.frame_color);
+                let (well, picked) =
+                    color_ui::picker(ui, "map-shot-frame", t("Frame color"), Some(color)).well(ui);
+                well.labelled_by(label.id);
+                if let Some(Some(color)) = picked {
+                    self.frame_color = crate::ui::from_color(color);
+                }
                 ui.end_row();
             });
         if self.square

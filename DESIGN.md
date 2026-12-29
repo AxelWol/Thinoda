@@ -175,6 +175,32 @@ and stacked slides distinguish the three actions without relying on color.
 - **Hover / Focus:** lighten the starter inset and change + to →. Focus adds
   a two-point stroke in the starter’s color.
 
+### Bars: header and status bar
+
+Every control of a bar is a `thinoda_ui::BarButton`. An icon, a label and a menu
+arrow are contents of the same button, never a different kind of button. All
+controls are quiet at rest, tinted on hover and accented while selected or
+while their menu is open.
+
+| Bar | Height | Icon | Text | Used by |
+| --- | --- | --- | --- | --- |
+| `Bar::Header` | 44 | 20 | 14 | Studio header; ribbon header with Quick Access |
+| `Bar::Toolbar` | 28 | 20 | 13 | Classic header, Gantt toolbar |
+| `Bar::Status` | 24 | 16 | 13 | Status bar |
+
+- Text that is not a control uses `Bar::label`, or `Bar::label_within` to
+  shorten it with an ellipsis. Separate groups with `Bar::divider`, not with
+  frames.
+- Use `.menu_bar()` for the entries of the wide classic menu bar. They behave
+  like menus but have no arrow.
+- Icons are centered on the text line by the font itself. Do not add offsets.
+- Mark buttons that open a menu with `.menu()`. A labeled button then shows an
+  arrow; an icon-only button does not.
+- Name a control for assistive technology even if it shows a value. The zoom
+  button shows “100%” and is called Zoom.
+- Keep **New Sheet** directly after the last sheet tab. The controls behind it
+  do not move when sheets are added or renamed.
+
 ### Editor header
 
 - **Navigation** uses 44 × 44 minimum tool targets in a 56-point header.
@@ -182,6 +208,29 @@ and stacked slides distinguish the three actions without relying on color.
   menu when space is tight. Optional commands remain in Main Menu.
 - **Export** distinguishes the converted source, the `.thinoda` working copy
   and the export scope: current sheet, all sheets or slides.
+
+### Color control
+
+`thinoda_ui::ColorPicker` is the only control for choosing a color. In the app,
+create it with `color_ui::picker` or one of the field helpers, which add the
+theme of the sheet and the translations. It always offers three things:
+
+1. **Theme colors**, taken from the theme of the sheet.
+2. **Standard colors**, the same twelve everywhere.
+3. **Custom color**, a hex field and the gradient with channel fields.
+
+Choose the presentation by the room available, not by the property:
+
+- `row`: the name and a color button on one line, swatches below it across the
+  whole width, for the properties people change most.
+- `well`: only the color button, for dense forms.
+- `panel`: the contents of the popup, for a menu that is already open.
+
+A color that no palette contains gets a swatch of its own. Offer “Auto” or “Use
+theme default” inside the panel with `.auto()`. A gradient drag or a series of
+channel steps is one undo step; Escape and a canceled touch discard it. The
+accent color of the app has no theme colors because it does not belong to a
+sheet. A menu that hosts the control closes only on clicks outside.
 
 ### Dialogs and panels
 
@@ -223,5 +272,7 @@ records which controls stay direct and why.
 
 ### Don't
 
+- **Don't** place a framed button, a small button or a text glyph next to `BarButton`s.
+- **Don't** offer swatches without a way to choose any other color.
 - **Don't** squeeze the narrow canvas beside a permanent inspector.
 - **Don't** promise editable exchange just because a file opens or a picture exports.

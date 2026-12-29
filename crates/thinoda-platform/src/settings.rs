@@ -427,6 +427,8 @@ impl Default for TreeTableSettings {
 pub struct Settings {
     pub tree_table: TreeTableSettings,
     pub theme: ThemeMode,
+    /// Accent color of the app as sRGB; `None` is the Thinoda accent.
+    pub accent_color: Option<[u8; 3]>,
     pub language: Language,
     /// Only autosave documents that already have an original file path.
     pub autosave: bool,
@@ -495,6 +497,7 @@ impl Default for Settings {
         Self {
             tree_table: TreeTableSettings::default(),
             theme: ThemeMode::System,
+            accent_color: None,
             language: Language::Auto,
             autosave: true,
             autosave_interval_secs: 30,

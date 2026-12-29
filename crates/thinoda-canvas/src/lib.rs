@@ -84,3 +84,19 @@ pub const FORMAT_SWATCHES: [egui::Color32; 12] = [
     egui::Color32::from_rgb(0xEE, 0xEE, 0xEE),
     egui::Color32::WHITE,
 ];
+
+/// Enough for the built-in themes, and a bound for large custom palettes.
+const MAX_THEME_SWATCHES: usize = 12;
+
+/// The opaque colors of the document theme, offered before the [`FORMAT_SWATCHES`].
+pub fn theme_swatches(settings: &thinoda_core::theme::ThemeSettings) -> Vec<egui::Color32> {
+    let theme = thinoda_core::theme::Theme::for_settings(settings);
+    let mut colors = Vec::new();
+    for color in theme.palette.into_iter().chain([theme.central_fill]) {
+        let color = color32(color);
+        if color.is_opaque() && !colors.contains(&color) && colors.len() < MAX_THEME_SWATCHES {
+            colors.push(color);
+        }
+    }
+    colors
+}

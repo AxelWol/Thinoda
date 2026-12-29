@@ -1052,10 +1052,15 @@ fn style_sidebar_tracks_selected_topic_and_undo_without_changing_properties() {
         h.query_by_role_and_label(Role::ColorWell, "#123456")
             .is_none()
     );
-    assert_eq!(
-        h.query_all_by_role_and_label(Role::Label, "None").count(),
-        2
-    );
+    for label in ["Fill · Custom color", "Border · Custom color"] {
+        assert_eq!(
+            h.get_by_role_and_label(Role::ColorWell, label)
+                .value()
+                .as_deref(),
+            Some("None"),
+            "{label}"
+        );
+    }
     h.event(egui::Event::PointerMoved(rect.center()));
     for pressed in [true, false] {
         h.event(egui::Event::PointerButton {
@@ -1138,15 +1143,12 @@ fn map_sidebar_shows_sheet_values_not_selected_topic_overrides() {
         h.query_by_role_and_label(Role::ColorWell, "#123456")
             .is_none()
     );
-    let d = h.state().doc().unwrap();
-    let ts = &d.doc.sheet().theme;
-    let bg = thinoda_core::theme::Theme::builtin(&ts.theme_id).background(ts, d.view.dark);
-    let hex = format!("#{:02X}{:02X}{:02X}", bg.r, bg.g, bg.b);
+    // Without an override, the well names the automatic background instead of a color.
     assert_eq!(
-        h.get_by_role_and_label(Role::ColorWell, &hex)
-            .accesskit_node()
-            .toggled(),
-        Some(Toggled::True)
+        h.get_by_role_and_label(Role::ColorWell, "Background · Custom color")
+            .value()
+            .as_deref(),
+        Some("Auto")
     );
 }
 

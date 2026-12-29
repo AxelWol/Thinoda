@@ -69,6 +69,11 @@ fn assert_visible(h: &Harness<'_, ThinodaApp>, label: &str) -> egui::Rect {
 }
 
 fn assert_paint(h: &Harness<'_, ThinodaApp>, text: &str, target: egui::Rect) {
+    assert!(painted(h, text, target), "{text}: no paint in {target:?}");
+}
+
+/// Whether `text` is painted inside `target`. Clipped paint is always an error.
+fn painted(h: &Harness<'_, ThinodaApp>, text: &str, target: egui::Rect) -> bool {
     fn texts<'a>(shape: &'a egui::Shape, result: &mut Vec<&'a egui::epaint::TextShape>) {
         match shape {
             egui::Shape::Text(text) => result.push(text),
@@ -98,7 +103,7 @@ fn assert_paint(h: &Harness<'_, ThinodaApp>, text: &str, target: egui::Rect) {
             );
         }
     }
-    assert!(found, "{text}: no paint in {target:?}");
+    found
 }
 
 fn assert_sheet_paint_is_clipped(h: &Harness<'_, ThinodaApp>, left: f32, right: f32) {
@@ -484,8 +489,19 @@ fn bottom_navigation_stays_reachable_without_overlapping_or_changing_sheet_conte
                     h.run_steps(8);
                     let statistics = assert_visible(&h, t("Statistics"));
                     assert!(statistics.left() >= add.right());
-                    let count = h.state().doc().unwrap().doc.sheet().topics.len();
-                    assert_paint(&h, &format!("{}: {count}", t("Topics")), statistics);
+                    let sheet = h.state().doc().unwrap().doc.sheet();
+                    let count = sheet.topics.len();
+                    let words = thinoda_core::search::word_count(sheet);
+                    let topics = format!("{}: {count}", t("Topics"));
+                    let counts = format!("{topics} · {}: {words}", t("Words"));
+                    // Narrow windows show the topics only; the menu always lists both.
+                    let text = if painted(&h, &counts, statistics) {
+                        &counts
+                    } else {
+                        assert!(size.x < 900.0, "{counts} should fit in {size:?}");
+                        &topics
+                    };
+                    assert_paint(&h, text, statistics);
                     let first = h.state().doc().unwrap().doc.workbook().sheets[0]
                         .title
                         .clone();

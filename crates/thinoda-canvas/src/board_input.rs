@@ -7635,6 +7635,10 @@ enum LabelFormatAction {
     Family(Option<String>),
 }
 
+const LABEL_GRADIENT_WIDTH: f32 = 180.0;
+/// The gradient square, its sliders and the channel fields.
+const LABEL_GRADIENT_HEIGHT: f32 = LABEL_GRADIENT_WIDTH + 130.0;
+
 #[allow(clippy::too_many_arguments)]
 fn show_label_text_section(
     ui: &Ui,
@@ -7644,6 +7648,7 @@ fn show_label_text_section(
     labels: &BoardLabels,
     edit: &LabelEdit,
     font_families: &[String],
+    theme_colors: &[egui::Color32],
     input_only: bool,
 ) -> LabelTextSection {
     use label_format::Format;
@@ -7651,6 +7656,19 @@ fn show_label_text_section(
     let compact = canvas.width() < 360.0 || canvas.height() < 180.0;
     let width = (canvas.width() - 16.0).clamp(1.0, 300.0);
     let columns = |button_width: f32| ((width - 14.0) / button_width).floor().max(1.0) as usize;
+    let swatches: Vec<_> = theme_colors
+        .iter()
+        .copied()
+        .chain(
+            crate::FORMAT_SWATCHES
+                .into_iter()
+                .filter(|color| !theme_colors.contains(color)),
+        )
+        .collect();
+    // The gradient needs a canvas that still shows the label next to the menu.
+    let gradient = edit.toolbar_page == LabelToolbarPage::ColorValue
+        && canvas.width() >= 360.0
+        && canvas.height() >= 420.0;
     let rows = match edit.toolbar_page {
         LabelToolbarPage::Formatting if compact => {
             8_usize.div_ceil(columns(28.0)) + 7_usize.div_ceil(columns(36.0))
@@ -7658,9 +7676,9 @@ fn show_label_text_section(
         LabelToolbarPage::Formatting => {
             8_usize.div_ceil(columns(28.0))
                 + 6_usize.div_ceil(columns(36.0))
-                + (crate::FORMAT_SWATCHES.len() + 2).div_ceil(columns(24.0))
+                + (swatches.len() + 2).div_ceil(columns(24.0))
         }
-        LabelToolbarPage::Colors => (crate::FORMAT_SWATCHES.len() + 3).div_ceil(columns(22.0)),
+        LabelToolbarPage::Colors => (swatches.len() + 3).div_ceil(columns(22.0)),
         LabelToolbarPage::Families => 1,
         LabelToolbarPage::SizeValue | LabelToolbarPage::ColorValue => 1,
     } as f32;
@@ -7671,7 +7689,13 @@ fn show_label_text_section(
             edit.toolbar_page,
             LabelToolbarPage::SizeValue | LabelToolbarPage::ColorValue
         ) {
-            if compact { 76.0 } else { 90.0 }
+            if gradient {
+                90.0 + LABEL_GRADIENT_HEIGHT
+            } else if compact {
+                76.0
+            } else {
+                90.0
+            }
         } else if compact {
             16.0 + 28.0 * rows
         } else {
@@ -7955,7 +7979,7 @@ fn show_label_text_section(
                             if response.clicked() {
                                 action = Some(LabelFormatAction::Color(None));
                             }
-                            for swatch in crate::FORMAT_SWATCHES {
+                            for swatch in swatches {
                                 let [r, g, b, a] = swatch.to_srgba_unmultiplied();
                                 let value = thinoda_core::Color::rgba(r, g, b, a);
                                 let selected = color == Some(Some(value));
@@ -8097,6 +8121,37 @@ fn show_label_text_section(
                                     ui.colored_label(ui.visuals().error_fg_color, &error);
                                 } else if !is_size && value.is_empty() {
                                     ui.label("#RGB · #RRGGBB · #RRGGBBAA");
+                                }
+                                if gradient {
+                                    let start = thinoda_core::Color::from_hex(&value)
+                                        .or(color.flatten())
+                                        .map_or(ui.visuals().text_color(), crate::color32);
+                                    let picker = ui.add_enabled_ui(choices_enabled, |ui| {
+                                        ui.spacing_mut().slider_width = LABEL_GRADIENT_WIDTH;
+                                        let mut picked = start;
+                                        // Picking fills the field; Apply stays the one way to commit.
+                                        egui::color_picker::color_picker_color32(
+                                            ui,
+                                            &mut picked,
+                                            egui::color_picker::Alpha::OnlyBlend,
+                                        )
+                                        .then_some(picked)
+                                    });
+                                    if let Some(picked) = picker.inner {
+                                        let [r, g, b, a] = picked.to_srgba_unmultiplied();
+                                        value = thinoda_core::Color::rgba(r, g, b, a).to_hex();
+                                        value_attempted = false;
+                                    }
+                                    // Its channel fields belong to the menu: focusing one must
+                                    // not end the label edit.
+                                    let bounds = picker.response.rect;
+                                    buttons.extend(
+                                        ui.memory(|memory| memory.focused()).filter(|id| {
+                                            ui.ctx().read_response(*id).is_some_and(|field| {
+                                                bounds.contains_rect(field.rect)
+                                            })
+                                        }),
+                                    );
                                 }
                                 if apply {
                                     if let Some(parsed) = parsed {
@@ -9701,6 +9756,7 @@ fn show_label_editor_pass(
             &labels,
             edit,
             font_families.as_deref().unwrap_or(&[]),
+            &crate::theme_swatches(&doc.sheet().theme),
             input_only,
         );
         if let Some(section) = toolbar.section {
@@ -9711,10 +9767,10 @@ fn show_label_editor_pass(
             (input.pointer.any_down()
                 || input.pointer.any_pressed()
                 || input.pointer.any_released())
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|position| toolbar.rect.contains(position))
+                && [input.pointer.interact_pos(), input.pointer.press_origin()]
+                    .into_iter()
+                    .flatten()
+                    .any(|position| toolbar.rect.contains(position))
         });
         toolbar_lost_focus = ui.memory(|memory| {
             edit.toolbar_buttons

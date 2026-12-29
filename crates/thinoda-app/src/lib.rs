@@ -17,6 +17,7 @@ mod board_ui;
 pub mod brand;
 mod cloud_changes;
 mod cloud_program;
+mod color_ui;
 mod command_icons;
 mod command_ids;
 mod context_menus;

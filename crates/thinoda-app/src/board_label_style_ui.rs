@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use egui::{Color32, Ui};
+use egui::Ui;
 use thinoda_core::{
     CanvasObject, CanvasObjectKind, Color, TextAlign,
     board::BoardMember,
@@ -13,7 +13,7 @@ use thinoda_core::{
 };
 use thinoda_ui::widgets;
 
-use crate::{app::ThinodaApp, i18n::t};
+use crate::{app::ThinodaApp, color_ui, i18n::t};
 
 const DEFAULT_BACKGROUND: Color = Color::rgb(255, 255, 255);
 const DEFAULT_BORDER: Color = Color::rgb(51, 51, 51);
@@ -197,19 +197,21 @@ fn color_option(
 ) -> Option<Option<Color>> {
     let mut change = None;
     let mut on = current.is_some();
-    if ui.checkbox(&mut on, t(label)).changed() {
-        change = Some(on.then_some(fallback));
-    }
-    if let Some(color) = current {
-        let selected = Some(Color32::from_rgb(color.r, color.g, color.b));
-        if let Some(picked) = widgets::color_swatches(ui, &crate::ui::SWATCHES, selected) {
-            let [r, g, b, _] = picked.to_srgba_unmultiplied();
-            let picked = Color::rgb(r, g, b);
-            if picked != color {
+    ui.horizontal(|ui| {
+        if ui.checkbox(&mut on, t(label)).changed() {
+            change = Some(on.then_some(fallback));
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(color) = current
+                && let (_, Some(Some(picked))) =
+                    color_ui::picker(ui, "label", t(label), Some(color))
+                        .opaque()
+                        .well(ui)
+            {
                 change = Some(Some(picked));
             }
-        }
-    }
+        });
+    });
     change
 }
 

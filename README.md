@@ -716,6 +716,9 @@ those system-owned controls. WinGet publishing remains paused.
   Unsupported draw.io content can be simplified or omitted with a warning.
   Style reflects the selected topic's resolved properties, including inherited/custom
   colors with checked swatches and hex values; Map controls apply to the entire sheet.
+  Every color control offers the theme colors of the sheet, the standard colors and a
+  **Custom color** with hex code and gradient, whether in an inspector, a context menu,
+  the label toolbar, a zone, the theme editor or Map Shot.
   Data groups Local Image, Attachment, Hyperlink, Labels, Notes and notes equations
   in both Map and Outliner. Notes/Hyperlink shortcuts open Data directly.
   Each has its own titled group with dividers and consistent spacing; Markdown
@@ -737,7 +740,7 @@ those system-owned controls. WinGet publishing remains paused.
   Canceled or multitouch releases cannot apply symbol insertion/removal or
   default-color/contrast actions; swiping the Symbols inspector only scrolls.
   In that context menu, **Symbol color** opens a scrollable color submenu that
-  remains usable in short windows; the sidebar retains its color swatch picker.
+  remains usable in short windows; the sidebar opens the same choices as a popup.
   Changes are undoable, keep the one-per-category semantics and preserve legacy
   default rendering. Contrast uses WCAG relative luminance against the composited
   topic fill/sheet background (including boundary overlays): graphics require 3:1,
@@ -794,9 +797,11 @@ those system-owned controls. WinGet publishing remains paused.
   Style, structure, theme and template preview cards use the same protection;
   rejected double taps cannot create a map from a template.
   The zoom menu offers 10–500% presets, the current value and Fit Map.
-  The topic-count menu shows current-sheet topic, word and Unicode character statistics.
+  The Statistics button shows the topic and word count of the current sheet; its menu
+  adds Unicode characters. Header and status bar controls share one height, icon size
+  and set of hover, selected and disabled states in every layout.
   Sheet tabs and bottom controls scroll independently in narrow windows; New Sheet
-  stays visible. Fixed left/right arrows browse sheet names without switching the
+  follows the last sheet name and stays visible. Fixed left/right arrows browse sheet names without switching the
   active sheet, and disable at either end. Names are clipped away from the arrows,
   New Sheet and status controls. Long tab names are shortened visually, with full
   names in tooltips. Touch/mouse dragging, mouse wheels, horizontal scrolling and

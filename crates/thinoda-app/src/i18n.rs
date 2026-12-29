@@ -1626,6 +1626,13 @@ const DE: &[(&str, &str)] = &[
     ("Card", "Karte"),
     ("Rotation", "Drehung"),
     ("Custom color", "Benutzerdefinierte Farbe"),
+    ("Theme colors", "Designfarben"),
+    ("Standard colors", "Standardfarben"),
+    ("Hex code", "Hex-Code"),
+    (
+        "Color controls offer the theme colors of the sheet, the standard colors and Custom color. Type a hex code or drag in the gradient to choose any color. The color button shows the current color and opens the same choices for every property.",
+        "Farbfelder bieten die Designfarben des Blatts, die Standardfarben und „Benutzerdefinierte Farbe“. Mit einem Hex-Code oder durch Ziehen im Farbverlauf lässt sich jede Farbe wählen. Die Farbschaltfläche zeigt die aktuelle Farbe und öffnet bei jeder Eigenschaft dieselbe Auswahl.",
+    ),
     (
         "Replaces topic titles and board labels, descriptions and property values; not notes, topic labels or tags.",
         "Ersetzt Thementitel sowie Board-Beschriftungen, Beschreibungen und Eigenschaftswerte; nicht Notizen, Themenlabels oder Tags.",
@@ -4086,7 +4093,6 @@ const DE: &[(&str, &str)] = &[
     ("First control Y", "Erster Kurvengriff Y"),
     ("Second control X", "Zweiter Kurvengriff X"),
     ("Second control Y", "Zweiter Kurvengriff Y"),
-    ("Automatic line color", "Automatische Linienfarbe"),
     ("Reset curve", "Kurve zurücksetzen"),
     ("Invalid curve coordinate", "Ungültige Kurvenkoordinate"),
     (

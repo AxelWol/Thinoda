@@ -14,6 +14,8 @@ use egui::{
     StrokeKind, TextStyle, Ui, Vec2, WidgetInfo, emath::GuiRounding as _, pos2, vec2,
 };
 
+pub use crate::color_picker::color_swatches;
+
 /// Reject click activation through canceled/multitouch sequences and their pointer release.
 /// Call each frame, including when the guarded controls are hidden.
 pub fn touch_activation_allowed(ctx: &egui::Context) -> bool {
@@ -421,74 +423,6 @@ pub fn panel_header(ui: &mut Ui, title: &str, close: &str) -> bool {
     .inner
 }
 
-/// A row of color swatches, including the current color if it is not a preset.
-/// Returns the clicked color.
-pub fn color_swatches(
-    ui: &mut Ui,
-    colors: &[Color32],
-    selected: Option<Color32>,
-) -> Option<Color32> {
-    let design = Design::of(ui.ctx());
-    let p = design.palette;
-    let mut picked = None;
-    ui.vertical(|ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-            let custom = selected.filter(|c| !colors.contains(c));
-            for c in custom.into_iter().chain(colors.iter().copied()) {
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                let resp = ui.interact(
-                    rect,
-                    ui.unique_id().with(("color-swatch", c)),
-                    Sense::click(),
-                );
-                let is_sel = selected == Some(c);
-                let label = format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b());
-                resp.widget_info(|| {
-                    WidgetInfo::selected(Role::ColorWell, ui.is_enabled(), is_sel, &label)
-                });
-                let radius = UiTokens::corner(design.tokens.shape.radius.sm);
-                let stroke = if is_sel {
-                    Stroke::new(design.tokens.stroke.thick, p.selection_edge())
-                } else if resp.hovered() {
-                    Stroke::new(design.tokens.stroke.thin, p.text_muted)
-                } else {
-                    Stroke::new(design.tokens.stroke.thin, p.border)
-                };
-                ui.painter().rect_filled(rect.shrink(2.0), radius, c);
-                ui.painter()
-                    .rect_stroke(rect.shrink(1.0), radius, stroke, StrokeKind::Inside);
-                if resp.has_focus() && ui.is_enabled() {
-                    design.focus_ring(ui, rect, radius);
-                }
-                if is_sel {
-                    let contrast = ink_on(c);
-                    ui.painter().line_segment(
-                        [rect.min + vec2(5.0, 10.0), rect.min + vec2(9.0, 14.0)],
-                        Stroke::new(2.0, contrast),
-                    );
-                    ui.painter().line_segment(
-                        [rect.min + vec2(9.0, 14.0), rect.min + vec2(15.0, 6.0)],
-                        Stroke::new(2.0, contrast),
-                    );
-                }
-                if touch_activation_allowed(ui.ctx()) && resp.on_hover_text(label).clicked() {
-                    picked = Some(c);
-                }
-            }
-        });
-        if let Some(c) = selected {
-            let hex = if c.a() == 255 {
-                format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b())
-            } else {
-                format!("#{:02X}{:02X}{:02X}{:02X}", c.r(), c.g(), c.b(), c.a())
-            };
-            ui.label(egui::RichText::new(hex).small().color(p.text_muted));
-        }
-    });
-    picked
-}
-
 /// A small pill/chip for labels and tags.
 pub fn chip(ui: &mut Ui, text: &str, color: Color32) -> Response {
     let design = Design::of(ui.ctx());
@@ -625,9 +559,13 @@ pub fn danger_button(ui: &mut Ui, text: &str) -> Response {
     ))
 }
 
-/// Secondary button.
+/// The other actions of a dialog, next to [`primary`].
+pub fn secondary(ui: &Ui, text: impl Into<egui::RichText>) -> egui::Button<'static> {
+    action(ui, text.into(), Variant::SECONDARY)
+}
+
 pub fn secondary_button(ui: &mut Ui, text: &str) -> Response {
-    ui.add(action(ui, text.into(), Variant::SECONDARY))
+    ui.add(secondary(ui, text))
 }
 
 /// Reserve actual translated button widths before drawing a scrollable form.
@@ -1005,7 +943,6 @@ mod tests {
                 .toggled(),
             Some(egui::accesskit::Toggled::True)
         );
-        h.get_by_role_and_label(Role::Label, "#FFA366");
         *h.state_mut() = Some(Color32::from_rgb(0x12, 0x34, 0x56));
         h.run_steps(3);
         assert!(

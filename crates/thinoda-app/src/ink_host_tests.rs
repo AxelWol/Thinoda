@@ -379,7 +379,11 @@ fn successful_touch_ink_preserves_style_pressure_undo_redo_and_native_save_reope
     let mut h = harness();
     h.get_by_label("Ink color").click();
     h.run_steps(2);
-    h.get_by_label("Auto").click();
+    // The inspector offers the same colors; the popup is painted last.
+    h.query_all_by_role_and_label(egui::Role::ColorWell, "#2E7CF6")
+        .last()
+        .unwrap()
+        .click();
     h.run_steps(2);
     h.key_press(egui::Key::Escape);
     h.run_steps(2);

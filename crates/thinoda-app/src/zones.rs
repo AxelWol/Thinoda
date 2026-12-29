@@ -4,7 +4,7 @@ use egui::Context;
 use thinoda_core::{CanvasObjectId, Color, Rect, TopicId, ZoneId, board::BoardMember};
 use thinoda_ui::widgets;
 
-use crate::{app::ThinodaApp, i18n::t};
+use crate::{app::ThinodaApp, color_ui, i18n::t};
 
 #[derive(Clone)]
 struct ZoneOwner {
@@ -59,31 +59,6 @@ impl ZoneState {
 fn default_zone_frame_color(dark: bool) -> Color {
     let value = if dark { 170 } else { 85 };
     Color::rgb(value, value, value)
-}
-
-fn zone_color_row(
-    ui: &mut egui::Ui,
-    label: &'static str,
-    color: &mut Option<Color>,
-    fallback: Color,
-    reset_label: &'static str,
-) {
-    let touch = widgets::touch_activation_allowed(ui.ctx());
-    ui.horizontal_wrapped(|ui| {
-        let label = ui.label(t(label));
-        let mut value = thinoda_canvas::color32(color.unwrap_or(fallback));
-        if ui
-            .color_edit_button_srgba(&mut value)
-            .labelled_by(label.id)
-            .changed()
-            && touch
-        {
-            *color = Some(crate::ui::to_color(value));
-        }
-        if color.is_some() && ui.button(t(reset_label)).clicked() && touch {
-            *color = None;
-        }
-    });
 }
 
 impl ThinodaApp {
@@ -636,16 +611,20 @@ impl ThinodaApp {
                     ui.separator();
                     let default_frame = default_zone_frame_color(ui.visuals().dark_mode);
                     let background_fallback = editor.frame_color.unwrap_or(default_frame);
-                    zone_color_row(
+                    color_ui::optional_color_field(
                         ui,
-                        "Frame color",
+                        "zone",
+                        t("Frame color"),
+                        (),
                         &mut editor.frame_color,
                         default_frame,
                         "Use theme default",
                     );
-                    zone_color_row(
+                    color_ui::optional_color_field(
                         ui,
-                        "Background color",
+                        "zone",
+                        t("Background color"),
+                        (),
                         &mut editor.background_color,
                         background_fallback,
                         "Use frame color",

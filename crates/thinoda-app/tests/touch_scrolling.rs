@@ -1253,6 +1253,11 @@ fn first_touch_swipes_scroll_menus_and_settings_without_activating_controls() {
                     h.run_steps(4);
                 } else {
                     assert_eq!(h.state().accent, egui::Color32::from_rgb(0, 0xA8, 0x9D));
+                    // The next start uses the saved accent color.
+                    let settings = h.state().settings.clone();
+                    assert_eq!(settings.accent_color, Some([0, 0xA8, 0x9D]));
+                    let restarted = ThinodaApp::new(settings, Services::default(), &[]);
+                    assert_eq!(restarted.accent, h.state().accent);
                 }
             }
             inspector_symbols(&mut harness(theme, scale));
@@ -1730,14 +1735,31 @@ fn inspector_symbols(h: &mut Harness<'_, ThinodaApp>) {
     h.run_steps(4);
     let colored = h.state().doc().unwrap().doc.workbook().clone();
     let colored_revision = h.state().doc().unwrap().doc.state_id();
-    for label in ["Default symbol color", "Improve contrast"] {
-        h.query_all_by_role_and_label(Role::Button, t(label))
-            .last()
-            .unwrap()
-            .scroll_to_me();
-        h.run_steps(8);
+    let automatic = format!("{} · {}", t("Symbol color"), t("Default symbol color"));
+    for (role, label) in [
+        (Role::ColorWell, t("Symbol color")),
+        (Role::Button, automatic.as_str()),
+        (Role::Button, t("Improve contrast")),
+    ] {
+        if label == automatic {
+            assert!(
+                !egui::Popup::is_any_open(&h.ctx),
+                "a rejected tap must not open the color panel"
+            );
+            h.query_all_by_role_and_label(Role::ColorWell, t("Symbol color"))
+                .last()
+                .unwrap()
+                .click();
+            h.run_steps(8);
+        } else {
+            h.query_all_by_role_and_label(role, label)
+                .last()
+                .unwrap()
+                .scroll_to_me();
+            h.run_steps(8);
+        }
         let target = h
-            .query_all_by_role_and_label(Role::Button, t(label))
+            .query_all_by_role_and_label(role, label)
             .last()
             .unwrap()
             .rect()
@@ -1750,6 +1772,10 @@ fn inspector_symbols(h: &mut Harness<'_, ThinodaApp>) {
                 "rejected symbol color action must not change map history"
             );
             assert_eq!(h.state().doc().unwrap().doc.workbook(), &colored);
+        }
+        if label == automatic {
+            h.key_press(egui::Key::Escape);
+            h.run_steps(4);
         }
     }
     h.query_all_by_role_and_label(Role::Button, t("Improve contrast"))

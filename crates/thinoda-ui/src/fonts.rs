@@ -169,9 +169,8 @@ pub fn add_icon_font(defs: &mut FontDefinitions) {
     if defs.font_data.contains_key(ICON_FONT_KEY) {
         return;
     }
-    let mut data = FontData::from_static(ICON_FONT);
-    // Material glyphs sit on the baseline; center them on the line like text.
-    data.tweak.y_offset_factor = 0.1;
+    // Material glyphs are centered in their line, which egui centers on the text line.
+    let data = FontData::from_static(ICON_FONT);
     defs.font_data.insert(ICON_FONT_KEY.into(), Arc::new(data));
     for family in [FontFamily::Proportional, FontFamily::Monospace] {
         defs.families

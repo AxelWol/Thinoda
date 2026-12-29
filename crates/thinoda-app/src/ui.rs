@@ -15,8 +15,8 @@ use thinoda_core::{
 };
 use thinoda_platform::settings::{Language, ThemeMode as SettingsTheme};
 use thinoda_ui::{
-    Dialog, DialogButton, Palette, Tokens, confirm_dialog_with_labels as confirm_dialog, icons,
-    widgets,
+    Bar, BarButton, Dialog, DialogButton, Palette, Tokens,
+    confirm_dialog_with_labels as confirm_dialog, icons, widgets,
 };
 
 use crate::{
@@ -24,6 +24,7 @@ use crate::{
         CenterMode, CloseIntent, Cmd, EXPORT_MENU, FocusField, FormatTab, SettingsTab,
         SidebarFamily, ThinodaApp,
     },
+    color_ui,
     context_menus::CtxEntry,
     i18n::{self, t},
     quick_styles::{StyleColor, StyleTargets},
@@ -518,70 +519,6 @@ fn card_text_icon_response(
     )
 }
 
-fn card_text_swatch(
-    ui: &mut Ui,
-    color: Color,
-    selected: bool,
-    label: &str,
-    owned: &mut Vec<egui::Id>,
-) -> bool {
-    let value = from_color(color);
-    let hex = if color.a == 255 {
-        format!("#{:02X}{:02X}{:02X}", color.r, color.g, color.b)
-    } else {
-        format!(
-            "#{:02X}{:02X}{:02X}{:02X}",
-            color.r, color.g, color.b, color.a
-        )
-    };
-    let label = format!("{label} {hex}");
-    let palette = Palette::of_ui(ui);
-    let (rect, response) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
-    owned.push(response.id);
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::ColorWell, ui.is_enabled(), selected, &label)
-    });
-    if response.gained_focus() {
-        response.scroll_to_me(None);
-    }
-    if ui.is_rect_visible(rect) {
-        let swatch = egui::Rect::from_center_size(rect.center(), vec2(18.0, 18.0));
-        ui.painter()
-            .rect_filled(swatch.shrink(2.0), Tokens::RADIUS_S, value);
-        ui.painter().rect_stroke(
-            swatch,
-            Tokens::RADIUS_S,
-            egui::Stroke::new(
-                if selected { 2.0 } else { 1.0 },
-                if selected {
-                    palette.accent
-                } else {
-                    palette.border
-                },
-            ),
-            egui::StrokeKind::Inside,
-        );
-        if response.has_focus() && ui.is_enabled() {
-            ui.painter().rect_stroke(
-                rect,
-                Tokens::RADIUS_S,
-                egui::Stroke::new(2.0, palette.text),
-                egui::StrokeKind::Inside,
-            );
-        }
-    }
-    let keyboard = ui.is_enabled()
-        && response.has_focus()
-        && ui.input_mut(|input| {
-            input.consume_key(Modifiers::NONE, Key::Enter)
-                || input.consume_key(Modifiers::NONE, Key::Space)
-        });
-    let activated = ui.is_enabled()
-        && ((widgets::touch_activation_allowed(ui.ctx()) && response.clicked()) || keyboard);
-    response.on_hover_text(label);
-    activated
-}
-
 fn card_text_color_menu(
     ui: &mut Ui,
     target: &CardTextTarget,
@@ -598,53 +535,17 @@ fn card_text_color_menu(
         .ui(ui, |ui| {
             scroll_menu(ui, |ui| {
                 ui.set_width(232.0);
-                let auto = ui
-                    .selectable_label(current == Some(None), t("Auto"))
-                    .accessible_name(format!("{} · {}", t("Text Color"), t("Auto")));
-                owned.push(auto.id);
-                if auto.clicked() && widgets::touch_activation_allowed(ui.ctx()) {
-                    picked = Some(None);
-                    ui.close();
-                }
-                ui.horizontal_wrapped(|ui| {
-                    let custom = current
-                        .flatten()
-                        .filter(|color| !SWATCHES.contains(&from_color(*color)));
-                    for color in custom
-                        .into_iter()
-                        .chain(SWATCHES.iter().copied().map(to_color))
-                    {
-                        if card_text_swatch(
-                            ui,
-                            color,
-                            current == Some(Some(color)),
-                            t("Text Color"),
-                            owned,
-                        ) {
-                            picked = Some(Some(color));
-                            ui.close();
-                        }
-                    }
-                });
-                let custom = ui.collapsing(t("Custom color"), |ui| {
-                    ui.spacing_mut().slider_width = ui.available_width().min(260.0);
-                    if let Some(color) = crate::board_ui::custom_color_picker(
-                        ui,
-                        "card-text-color",
-                        target,
-                        current.flatten().unwrap_or(inherited),
-                    ) {
-                        picked = Some(Some(color));
-                    }
-                });
-                if custom.header_response.clicked() && custom.body_response.is_some() {
-                    custom.header_response.scroll_to_me(Some(egui::Align::Min));
-                }
+                picked = color_ui::picker(ui, "card-text", t("Text Color"), current.flatten())
+                    .owner(target)
+                    .start(current.flatten().unwrap_or(inherited))
+                    .auto("Auto", current == Some(None))
+                    .named_swatches()
+                    .panel(ui);
                 if let Some(focus) = ui.memory(|memory| memory.focused())
                     && ui
                         .ctx()
                         .read_response(focus)
-                        .is_some_and(|response| response_is_within(ui, &response))
+                        .is_some_and(|response| thinoda_ui::color_picker::is_within(ui, &response))
                 {
                     owned.push(focus);
                 }
@@ -954,29 +855,10 @@ pub(crate) fn reveal_changed_focus(ui: &mut Ui) {
         && let Some(focused) = focus
         && let Some(response) = ui.ctx().read_response(focused)
         && response.layer_id == ui.layer_id()
-        && response_is_within(ui, &response)
+        && thinoda_ui::color_picker::is_within(ui, &response)
     {
         ui.scroll_to_rect(response.rect, None);
     }
-}
-
-pub(crate) fn response_is_within(ui: &Ui, response: &egui::Response) -> bool {
-    let mut current = response.clone();
-    // Bound the walk in case conflicting widget IDs form a cycle.
-    for _ in 0..1000 {
-        let parent = current.parent_id();
-        if parent == ui.unique_id() {
-            return true;
-        }
-        if parent == current.id {
-            return false;
-        }
-        let Some(response) = ui.ctx().read_response(parent) else {
-            return false;
-        };
-        current = response;
-    }
-    false
 }
 
 #[derive(Clone, Copy)]
@@ -1472,7 +1354,7 @@ pub(crate) fn menu_button(
 }
 
 fn scroll_row(ui: &mut Ui, salt: &'static str, width: f32, content: impl FnOnce(&mut Ui)) {
-    scroll_row_offset(ui, salt, width, ui.spacing().interact_size.y, None, content);
+    scroll_row_offset(ui, salt, width, Bar::Status.height(), None, content);
 }
 
 fn board_label_edit_status(ui: &mut Ui, view: &MapView, width: f32) {
@@ -1492,20 +1374,46 @@ fn board_label_edit_status(ui: &mut Ui, view: &MapView, width: f32) {
         t("Enter: finish · Esc: cancel")
     };
     ui.add_sized(
-        vec2(width.max(0.0), ui.spacing().interact_size.y),
-        egui::Label::new(RichText::new(format!("{} · {summary}", labels.label_editing)).small())
-            .truncate(),
+        vec2(width.max(0.0), Bar::Status.height()),
+        egui::Label::new(
+            RichText::new(format!("{} · {summary}", labels.label_editing)).size(Bar::Status.text()),
+        )
+        .truncate(),
     )
     .accessible_name(format!("{}: {hint}", labels.label_editing))
     .on_hover_text(hint);
 }
 
-fn status_menu_button(
+/// Attach `content` as the menu of a bar button. Rejected touches never open it.
+pub(crate) fn guarded_menu(
     ui: &mut Ui,
-    label: impl Into<egui::WidgetText>,
+    response: egui::Response,
     content: impl FnOnce(&mut Ui),
 ) -> egui::InnerResponse<Option<()>> {
-    guarded_menu_button(ui, label, content)
+    use egui::containers::menu::MenuConfig;
+
+    if single_level_menus(ui.ctx()) {
+        return detached_menu(ui, response, content);
+    }
+    let config = MenuConfig::find(ui);
+    let inner = egui::Popup::menu(&response)
+        .close_behavior(config.close_behavior)
+        .style(config.style.clone())
+        .info(
+            egui::UiStackInfo::new(egui::UiKind::Menu)
+                .with_tag_value(MenuConfig::MENU_CONFIG_TAG, config),
+        )
+        .show(|ui| scroll_menu(ui, content));
+    egui::InnerResponse::new(inner.map(|inner| inner.inner), response)
+}
+
+/// Shows a bar button inside a scrolling row and keeps it in view when it gets the focus.
+fn status_button(ui: &mut Ui, button: BarButton<'_>) -> egui::Response {
+    let response = button.show(ui, Bar::Status);
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    response
 }
 
 pub(crate) fn guarded_menu_button(
@@ -1518,7 +1426,8 @@ pub(crate) fn guarded_menu_button(
         menu.button = menu.button.sense(Sense::hover());
     }
     if single_level_menus(ui.ctx()) {
-        return detached_menu(ui, menu.button, content);
+        let response = ui.add(menu.button);
+        return detached_menu(ui, response, content);
     }
     let (response, inner) = menu.ui(ui, |ui| scroll_menu(ui, content));
     egui::InnerResponse::new(inner.map(|inner| inner.inner), response)
@@ -1548,12 +1457,11 @@ pub(crate) fn force_detached_menus(ctx: &egui::Context) {
 /// A menu popup positioned at its button but kept out of the button's accessibility subtree.
 fn detached_menu(
     ui: &mut Ui,
-    button: egui::Button<'_>,
+    response: egui::Response,
     content: impl FnOnce(&mut Ui),
 ) -> egui::InnerResponse<Option<()>> {
     use egui::containers::menu::MenuConfig;
 
-    let response = ui.add(button);
     let popup_id = egui::Popup::default_response_id(&response);
     let drill_path = popup_id.with("drill_path");
     if response.clicked() || !egui::Popup::is_id_open(ui.ctx(), popup_id) {
@@ -1635,53 +1543,76 @@ fn scroll_row_offset(
     .inner
 }
 
-fn sheet_scroll_row(ui: &mut Ui, width: f32, arrows: bool, content: impl FnOnce(&mut Ui, f32)) {
-    if !arrows {
-        scroll_row(ui, "single_sheet", width, |ui| content(ui, width));
-        return;
-    }
-    let touch_allowed = widgets::touch_activation_allowed(ui.ctx());
-    let state_id = ui.make_persistent_id("sheet_scroll_buttons");
-    let (position, max_offset) =
-        ui.data(|data| data.get_temp::<(f32, f32)>(state_id).unwrap_or_default());
-    let button_width = ui.spacing().interact_size.y;
-    let names_width = (width - 2.0 * (button_width + ui.spacing().item_spacing.x)).max(0.0);
-    let step = (names_width * 0.8).max(1.0);
+/// The previous/next arrows of a scrolling tab row. Returns the requested scroll offset.
+fn scroll_arrows(
+    ui: &mut Ui,
+    bar: Bar,
+    [left, right]: [&str; 2],
+    position: f32,
+    max_offset: f32,
+    step: f32,
+) -> Option<f32> {
     let mut offset = None;
-    for (glyph, label, enabled, target) in [
+    for (icon, label, enabled, target) in [
         (
-            "<",
-            t("Scroll sheets left"),
+            icons::ARROW_LEFT,
+            left,
             position > 0.5,
             (position - step).max(0.0),
         ),
         (
-            ">",
-            t("Scroll sheets right"),
+            icons::ARROW_RIGHT,
+            right,
             position < max_offset - 0.5,
             (position + step).min(max_offset),
         ),
     ] {
-        if ui
-            .add_enabled(
-                enabled,
-                egui::Button::new(glyph).min_size(vec2(button_width, button_width)),
-            )
-            .accessible_name(label)
-            .on_hover_text(label)
-            .clicked()
-            && touch_allowed
-        {
+        let clicked = ui
+            .add_enabled_ui(enabled, |ui| BarButton::icon(icon, label).show(ui, bar))
+            .inner
+            .clicked();
+        if clicked && widgets::touch_activation_allowed(ui.ctx()) {
             offset = Some(target);
         }
     }
+    offset
+}
+
+/// Room the two scroll arrows of a bar take before the names.
+fn scroll_arrows_width(ui: &Ui, bar: Bar) -> f32 {
+    2.0 * (bar.height() + ui.spacing().item_spacing.x)
+}
+
+/// Shows the sheet names, `content_width` wide, in at most `names_width`.
+fn sheet_scroll_row(
+    ui: &mut Ui,
+    names_width: f32,
+    content_width: f32,
+    arrows: bool,
+    content: impl FnOnce(&mut Ui),
+) {
+    let state_id = ui.make_persistent_id("sheet_scroll_buttons");
+    let (position, max_offset) =
+        ui.data(|data| data.get_temp::<(f32, f32)>(state_id).unwrap_or_default());
+    let offset = arrows
+        .then(|| {
+            scroll_arrows(
+                ui,
+                Bar::Status,
+                [t("Scroll sheets left"), t("Scroll sheets right")],
+                position,
+                max_offset,
+                (names_width * 0.8).max(1.0),
+            )
+        })
+        .flatten();
     let output = scroll_row_offset(
         ui,
         "sheet_tabs",
-        names_width,
-        ui.spacing().interact_size.y,
+        names_width.min(content_width),
+        Bar::Status.height(),
         offset,
-        |ui| content(ui, names_width),
+        content,
     );
     ui.data_mut(|data| {
         data.insert_temp(
@@ -1696,6 +1627,7 @@ fn sheet_scroll_row(ui: &mut Ui, width: f32, arrows: bool, content: impl FnOnce(
 
 fn document_tabs(
     ui: &mut Ui,
+    bar: Bar,
     width: f32,
     docs: &[crate::doc::OpenDoc],
     visible_indices: &[usize],
@@ -1714,14 +1646,13 @@ fn document_tabs(
         .flatten()
         .map_or_else(String::new, |doc| doc.key.clone());
     let active_changed = previous_active != active_key;
-    let button_width = ui.spacing().interact_size.y;
-    let arrow_slot = button_width + ui.spacing().item_spacing.x;
-    let add_slot = Tokens::ICON_BUTTON + ui.spacing().item_spacing.x;
-    let available_names_width = (width - 2.0 * arrow_slot - add_slot).max(0.0);
+    let arrows_width = scroll_arrows_width(ui, bar);
+    let add_slot = bar.height() + ui.spacing().item_spacing.x;
+    let available_names_width = (width - arrows_width - add_slot).max(0.0);
     let max_label_width =
         (available_names_width - Tokens::ICON_BUTTON - 12.0 - 2.0 * Tokens::SPACE_XS).max(28.0);
     let palette = Palette::of_ui(ui);
-    let font = egui::TextStyle::Button.resolve(ui.style());
+    let font = egui::FontId::proportional(bar.text());
     let tabs: Vec<_> = visible_indices
         .iter()
         .filter_map(|&index| {
@@ -1752,44 +1683,27 @@ fn document_tabs(
     let mut close_tab = None;
     let mut tab_center_y = None;
     let mut last_tab_right = None;
-    for (glyph, label, enabled, target) in [
-        (
-            "<",
-            t("Scroll documents left"),
-            position > 0.5,
-            (position - step).max(0.0),
-        ),
-        (
-            ">",
-            t("Scroll documents right"),
-            position < max_offset - 0.5,
-            (position + step).min(max_offset),
-        ),
-    ] {
-        if ui
-            .add_enabled(
-                enabled,
-                egui::Button::new(glyph).min_size(vec2(button_width, button_width)),
-            )
-            .accessible_name(label)
-            .on_hover_text(label)
-            .clicked()
-            && touch_allowed
-        {
-            offset = Some(target);
-        }
+    if let Some(target) = scroll_arrows(
+        ui,
+        bar,
+        [t("Scroll documents left"), t("Scroll documents right")],
+        position,
+        max_offset,
+        step,
+    ) {
+        offset = Some(target);
     }
-    let row_height = ui.spacing().interact_size.y.max(Tokens::ICON_BUTTON) + Tokens::SPACE_S;
+    let row_height = (bar.height() + Tokens::SPACE_S).min(ui.available_height().max(bar.height()));
     let output = scroll_row_offset(ui, "document_tabs", names_width, row_height, offset, |ui| {
         for (index, label, text_width) in &tabs {
             let doc = &docs[*index];
             let (response, close) = ui
                 .push_id(&doc.key, |ui| {
-                    let palette = Palette::of_ui(ui);
                     let (rect, _) = ui.allocate_exact_size(
-                        vec2(text_width + Tokens::ICON_BUTTON + 12.0, Tokens::ICON_BUTTON),
+                        vec2(text_width + Tokens::ICON_BUTTON + 12.0, bar.height()),
                         Sense::hover(),
                     );
+                    let hovered = ui.rect_contains_pointer(rect);
                     tab_center_y = Some(rect.center().y);
                     last_tab_right = Some(rect.right());
                     ui.painter().rect(
@@ -1797,15 +1711,17 @@ fn document_tabs(
                         CornerRadius::same(Tokens::RADIUS_M),
                         if *index == active {
                             palette.accent_soft
-                        } else {
+                        } else if hovered {
                             palette.surface_alt
+                        } else {
+                            egui::Color32::TRANSPARENT
                         },
                         egui::Stroke::new(
                             1.0,
                             if *index == active {
                                 palette.selection_edge()
                             } else {
-                                palette.border
+                                egui::Color32::TRANSPARENT
                             },
                         ),
                         egui::StrokeKind::Inside,
@@ -1820,11 +1736,13 @@ fn document_tabs(
                     );
                     let response = ui.place(
                         label_rect,
-                        egui::Button::new(RichText::new(label).color(if *index == active {
-                            palette.accent_on_soft
-                        } else {
-                            palette.text
-                        }))
+                        egui::Button::new(RichText::new(label).size(bar.text()).color(
+                            if *index == active {
+                                palette.accent_on_soft
+                            } else {
+                                palette.text
+                            },
+                        ))
                         .frame(false)
                         .truncate(),
                     );
@@ -1840,7 +1758,8 @@ fn document_tabs(
                     let close = ui
                         .place(
                             close_rect,
-                            egui::Button::new(RichText::new(icons::CLOSE).size(16.0)).frame(false),
+                            egui::Button::new(RichText::new(icons::CLOSE).size(icons::SIZE_SMALL))
+                                .frame(false),
                         )
                         .accessible_name(&close_label)
                         .on_hover_text(close_label);
@@ -1868,14 +1787,13 @@ fn document_tabs(
             }
         }
     });
-    let (add_slot_rect, _) =
-        ui.allocate_exact_size(vec2(Tokens::ICON_BUTTON, row_height), Sense::hover());
+    let (add_slot_rect, _) = ui.allocate_exact_size(vec2(bar.height(), row_height), Sense::hover());
     let add_rect = egui::Rect::from_center_size(
         egui::pos2(
             add_slot_rect.center().x,
             tab_center_y.unwrap_or(add_slot_rect.center().y),
         ),
-        vec2(Tokens::ICON_BUTTON, Tokens::ICON_BUTTON),
+        vec2(bar.height(), bar.height()),
     );
     let mut add_ui = ui.new_child(
         egui::UiBuilder::new()
@@ -1883,7 +1801,9 @@ fn document_tabs(
             .max_rect(add_rect)
             .layout(Layout::left_to_right(Align::Center)),
     );
-    let new_tab = widgets::icon_button(&mut add_ui, icons::ADD, t("New Tab"), false).clicked()
+    let new_tab = BarButton::icon(icons::ADD, t("New Tab"))
+        .show(&mut add_ui, bar)
+        .clicked()
         && touch_allowed;
     let position = output.state.clamped_offset().x;
     let max_offset = last_tab_right.map_or(0.0, |right| {
@@ -1915,9 +1835,8 @@ pub(crate) fn workspace_heading(
         ui.spacing_mut().item_spacing.x = 8.0;
         ui.add_space(if width < 340.0 { 6.0 } else { 14.0 });
         let clicked = toggle.is_some_and(|(glyph, label)| {
-            ui.add(egui::Button::new(glyph).min_size(vec2(28.0, 28.0)))
-                .accessible_name(label)
-                .on_hover_text(label)
+            BarButton::icon(glyph, label)
+                .show(ui, Bar::Toolbar)
                 .clicked()
                 && widgets::touch_activation_allowed(ui.ctx())
         });
@@ -2274,18 +2193,19 @@ pub fn from_color(c: Color) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
 }
 
+/// An inspector color row. `show_none` distinguishes an absent color from a mixed one.
 fn style_color_row(
     ui: &mut Ui,
+    owner: egui::Id,
     label: &'static str,
     selected: Option<Color>,
     show_none: bool,
 ) -> Option<Color> {
-    widgets::property_row(ui, t(label), |ui| {
-        if show_none {
-            ui.label(t("None"));
-        }
-        widgets::color_swatches(ui, &SWATCHES, selected.map(from_color)).map(to_color)
-    })
+    let mut picker = color_ui::picker(ui, "style", t(label), selected).owner(owner);
+    if show_none {
+        picker = picker.empty("None");
+    }
+    picker.row(ui).flatten()
 }
 
 pub(crate) fn structure_label(s: Structure) -> &'static str {
@@ -2757,6 +2677,7 @@ impl ThinodaApp {
             data.insert_temp(card_text_slot(viewport).with("before_editor"), frame);
         });
         let visible_doc_before_chrome = self.doc().map(|doc| doc.key.clone());
+        color_ui::install_theme_colors(&ctx, self.doc().map(|doc| doc.doc.sheet()));
         self.guard_table_draft(&ctx);
         self.prepare_keymap(&ctx);
         // Menus can dismiss an open popup before its own input field is drawn.
@@ -3455,6 +3376,12 @@ impl ThinodaApp {
     fn top_bar(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let mut cmd: Option<Cmd> = None;
+        // The ribbon's header is taller; its quick access commands use the same size.
+        let bar = if self.ribbon_active() {
+            Bar::Header
+        } else {
+            Bar::Toolbar
+        };
         let touch_allowed = widgets::touch_activation_allowed(&ctx);
         let visible_documents = self.visible_document_indices(self.current_viewport);
         let outline_category = if self.ribbon_active()
@@ -3490,15 +3417,10 @@ impl ThinodaApp {
                 || !self.ribbon_active()
                 || (self.mode == CenterMode::Outliner && visible_documents.contains(&self.active))
             {
-                let menu = guarded_menu_button(
-                    ui,
-                    RichText::new(icons::MENU).size(icons::SIZE_TOOLBAR),
-                    |ui| self.main_menu(ui, &mut cmd),
-                );
-                let response = menu
-                    .response
-                    .accessible_name(t("Main Menu"))
-                    .on_hover_text(t("Main Menu"));
+                let button = BarButton::icon(icons::MENU, t("Main Menu"))
+                    .menu()
+                    .show(ui, bar);
+                let response = guarded_menu(ui, button, |ui| self.main_menu(ui, &mut cmd)).response;
                 let popup_id = egui::Popup::menu(&response).get_id();
                 if outline_category.is_some() {
                     response.request_focus();
@@ -3528,7 +3450,7 @@ impl ThinodaApp {
             if !self.ribbon_active() && !very_compact_header {
                 if ui
                     .add_enabled_ui(can_undo, |ui| {
-                        widgets::icon_button(ui, icons::UNDO, t("Undo"), false)
+                        BarButton::icon(icons::UNDO, t("Undo")).show(ui, bar)
                     })
                     .inner
                     .clicked()
@@ -3537,7 +3459,7 @@ impl ThinodaApp {
                 }
                 if ui
                     .add_enabled_ui(can_redo, |ui| {
-                        widgets::icon_button(ui, icons::REDO, t("Redo"), false)
+                        BarButton::icon(icons::REDO, t("Redo")).show(ui, bar)
                     })
                     .inner
                     .clicked()
@@ -3545,13 +3467,10 @@ impl ThinodaApp {
                     cmd = Some(Cmd::Canvas(Action::Redo));
                 }
             }
-            widgets::vdivider(ui);
-            let action_slot = Tokens::ICON_BUTTON + ui.spacing().item_spacing.x;
-            let min_tabs_width =
-                2.0 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.x) + action_slot;
-            let full_actions_width = 5.0 * action_slot
-                + ui.spacing().interact_size.x.max(Tokens::ICON_BUTTON)
-                + ui.spacing().item_spacing.x;
+            bar.divider(ui);
+            let action_slot = bar.height() + ui.spacing().item_spacing.x;
+            let min_tabs_width = scroll_arrows_width(ui, bar) + action_slot;
+            let full_actions_width = 6.0 * action_slot;
             let show_actions = !compact_inspector_layout(header_width)
                 && ui.available_width() >= min_tabs_width + 3.0 * action_slot;
             let show_extra_actions = show_actions
@@ -3567,6 +3486,7 @@ impl ThinodaApp {
             let tabs_width = (ui.available_width() - actions_width).max(0.0);
             let (selected, new_tab, close_tab) = document_tabs(
                 ui,
+                bar,
                 tabs_width,
                 &self.docs,
                 &visible_documents,
@@ -3587,25 +3507,20 @@ impl ThinodaApp {
 
             if show_actions {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let format = widgets::icon_button(
-                        ui,
-                        icons::FORMAT,
-                        t("Format Panel"),
+                    let sidebar = |family| {
                         self.doc().is_some()
                             && self.settings.show_format_panel
-                            && self.sidebar_family == SidebarFamily::Format,
-                    );
+                            && self.sidebar_family == family
+                    };
+                    let format = BarButton::icon(icons::FORMAT, t("Format Panel"))
+                        .selected(sidebar(SidebarFamily::Format))
+                        .show(ui, bar);
+                    let symbols = BarButton::icon(icons::MARKER, t("Symbols"))
+                        .selected(sidebar(SidebarFamily::Symbols))
+                        .show(ui, bar);
                     if format.clicked() {
                         cmd = Some(Cmd::ToggleFormatPanel);
                     }
-                    let symbols = widgets::icon_button(
-                        ui,
-                        icons::MARKER,
-                        t("Symbols"),
-                        self.doc().is_some()
-                            && self.settings.show_format_panel
-                            && self.sidebar_family == SidebarFamily::Symbols,
-                    );
                     if symbols.clicked() {
                         cmd = Some(Cmd::ToggleSymbolsPanel);
                     }
@@ -3615,30 +3530,38 @@ impl ThinodaApp {
                                 .iter()
                                 .any(|f| self.command_available(&Cmd::Export(*f))),
                             |ui| {
-                                guarded_menu_button(ui, RichText::new(icons::EXPORT), |ui| {
+                                let export = BarButton::icon(icons::EXPORT, t("Export"))
+                                    .menu()
+                                    .show(ui, bar);
+                                guarded_menu(ui, export, |ui| {
                                     self.render_menu_entries(
                                         ui,
                                         &crate::menus::file_exports(),
                                         &mut cmd,
                                     );
-                                })
-                                .response
-                                .accessible_name(t("Export"))
-                                .on_hover_text(t("Export"));
+                                });
                             },
                         );
-                        if widgets::icon_button(ui, icons::ZEN, t("Zen Mode"), self.zen).clicked() {
+                        if BarButton::icon(icons::ZEN, t("Zen Mode"))
+                            .selected(self.zen)
+                            .show(ui, bar)
+                            .clicked()
+                        {
                             cmd = Some(Cmd::ToggleZen);
                         }
                     }
                     let outl = self.mode == CenterMode::Outliner;
                     // A toggle: the same Outliner icon as the command, highlighted while active.
-                    let outliner = widgets::icon_button(ui, icons::OUTLINER, t("Outliner"), outl);
+                    let outliner = BarButton::icon(icons::OUTLINER, t("Outliner"))
+                        .selected(outl)
+                        .show(ui, bar);
                     if outliner.clicked() {
                         cmd = Some(Cmd::ToggleOutliner);
                     }
                     if show_extra_actions
-                        && widgets::icon_button(ui, icons::SEARCH, t("Find…"), self.search.open)
+                        && BarButton::icon(icons::SEARCH, t("Find…"))
+                            .selected(self.search.open)
+                            .show(ui, bar)
                             .clicked()
                     {
                         cmd = Some(Cmd::Find);
@@ -3679,7 +3602,10 @@ impl ThinodaApp {
             if let crate::menus::MenuEntry::Submenu { label, entries } = entry {
                 let enabled = self.menu_entries_available(&entries);
                 ui.add_enabled_ui(enabled, |ui| {
-                    menu_button(ui, label, |ui| self.render_menu_entries(ui, &entries, cmd));
+                    let button = BarButton::text(&label, &label)
+                        .menu_bar()
+                        .show(ui, Bar::Toolbar);
+                    guarded_menu(ui, button, |ui| self.render_menu_entries(ui, &entries, cmd));
                 });
             }
         }
@@ -4128,7 +4054,7 @@ impl ThinodaApp {
         popup.show(|ui| {
             scroll_menu(ui, |ui| {
                 if let Some((id, index)) = self.doc().and_then(|d| d.view.context_marker) {
-                    if let Some(command) = self.symbol_instance(ui, id, index, true) {
+                    if let Some(command) = self.symbol_instance(ui, id, index) {
                         cmd = Some(command);
                     }
                 } else {
@@ -6200,34 +6126,12 @@ impl ThinodaApp {
             if !common {
                 ui.label(t("Mixed"));
             }
-            ui.menu_button(t("Fill"), |ui| {
-                scroll_menu(ui, |ui| {
-                    ui.set_width(232.0);
-                    if ui
-                        .selectable_label(common && card.color.is_none(), t("Auto"))
-                        .clicked()
-                    {
-                        picked = Some(None);
-                    }
-                    if let Some(color) = widgets::color_swatches(
-                        ui,
-                        &SWATCHES,
-                        card.color.filter(|_| common).map(from_color),
-                    ) {
-                        picked = Some(Some(to_color(color)));
-                    }
-                    ui.collapsing(t("Custom color"), |ui| {
-                        if let Some(color) = crate::board_ui::custom_color_picker(
-                            ui,
-                            "card-fill",
-                            &target,
-                            card.color.unwrap_or(Color::WHITE),
-                        ) {
-                            picked = Some(Some(color));
-                        }
-                    });
-                });
-            });
+            picked = color_ui::picker(ui, "card-fill", t("Fill"), card.color.filter(|_| common))
+                .owner(target)
+                .start(card.color.unwrap_or(Color::WHITE))
+                .auto("Auto", common && card.color.is_none())
+                .menu(ui, t("Fill"))
+                .1;
             if ids.len() == 1 {
                 menu_button(ui, t("More style options"), |ui| {
                     self.board_card_geometry_properties(ui)
@@ -6285,12 +6189,14 @@ impl ThinodaApp {
             ("Fill", StyleColor::Fill, resolved.fill),
             ("Border", StyleColor::Border, resolved.border_color),
         ] {
-            ui.menu_button(t(label), |ui| {
-                if let Some(value) = widgets::color_swatches(ui, &SWATCHES, current.map(from_color))
-                {
-                    color = Some((field, to_color(value)));
-                }
-            });
+            if let Some(Some(value)) = color_ui::picker(ui, "context-topic", t(label), current)
+                .owner(owner)
+                .empty("None")
+                .menu(ui, t(label))
+                .1
+            {
+                color = Some((field, value));
+            }
         }
         if (shape != resolved.shape || commit && width != resolved.border_width)
             && let Some(doc) = self.doc_mut()
@@ -7482,10 +7388,9 @@ impl ThinodaApp {
                         for r in recent.iter().take(20) {
                             ui.horizontal(|ui| {
                                 let pin_label = if r.pinned { t("Unpin") } else { t("Pin") };
-                                if ui
-                                    .small_button(if r.pinned { icons::PIN } else { icons::UNPIN })
-                                    .accessible_name(pin_label)
-                                    .on_hover_text(pin_label)
+                                let pin = if r.pinned { icons::PIN } else { icons::UNPIN };
+                                if BarButton::icon(pin, pin_label)
+                                    .show(ui, Bar::Status)
                                     .clicked()
                                 {
                                     self.settings.pin_recent(&r.path, !r.pinned);
@@ -8172,8 +8077,8 @@ impl ThinodaApp {
             ctx.request_repaint();
         }
         ui.horizontal_centered(|ui| {
-            let add_width = ui.spacing().interact_size.x;
-            let height = ui.spacing().interact_size.y;
+            let height = Bar::Status.height();
+            let add_width = height;
             let show_badge = ui.available_width() >= crate::brand::GITHUB_BADGE_MIN_BAR_WIDTH;
             let badge_width = if show_badge { height } else { 0.0 };
             let label_width = if show_label_status {
@@ -8196,7 +8101,7 @@ impl ThinodaApp {
                 .max(0.0);
             let tabs_width = if self.settings.show_status_bar {
                 // Keep a whole truncated tab visible between the arrows and status controls.
-                let min_tabs_width = 2.0 * (height + ui.spacing().item_spacing.x)
+                let min_tabs_width = scroll_arrows_width(ui, Bar::Status)
                     + ui.spacing().interact_size.x
                     + 2.0 * Tokens::SPACE_XS
                     + ui.spacing().item_spacing.x;
@@ -8205,7 +8110,27 @@ impl ThinodaApp {
                 width
             };
             let arrows = !compact_studio || d.doc.workbook().sheets.len() > 1;
-            sheet_scroll_row(ui, tabs_width, arrows, |ui, names_width| {
+            let spacing = ui.spacing().item_spacing.x;
+            let names_width = if arrows {
+                (tabs_width - scroll_arrows_width(ui, Bar::Status)).max(0.0)
+            } else {
+                tabs_width
+            };
+            let max_width = (names_width - 2.0 * Tokens::SPACE_XS - spacing).clamp(0.0, 180.0);
+            let content_width = d
+                .doc
+                .workbook()
+                .sheets
+                .iter()
+                .map(|sheet| {
+                    BarButton::text(&sheet.title, &sheet.title)
+                        .max_width(max_width)
+                        .width(ui, Bar::Status)
+                        + spacing
+                })
+                .sum::<f32>()
+                + 2.0 * Tokens::SPACE_XS;
+            sheet_scroll_row(ui, names_width, content_width, arrows, |ui| {
                 // Sheet tabs.
                 let n = d.doc.workbook().sheets.len();
                 let active_index = d.doc.active_index();
@@ -8226,25 +8151,13 @@ impl ThinodaApp {
                     data.insert_temp(active_key, active);
                     previous != Some(active)
                 });
-                let max_width =
-                    (names_width - 2.0 * Tokens::SPACE_XS - ui.spacing().item_spacing.x)
-                        .clamp(0.0, 180.0);
                 for i in 0..n {
                     let title = d.doc.workbook().sheets[i].title.clone();
-                    let text = egui::WidgetText::from(title.clone()).into_galley(
-                        ui,
-                        Some(egui::TextWrapMode::Extend),
-                        f32::INFINITY,
-                        egui::TextStyle::Button,
-                    );
-                    let tab_width =
-                        (text.size().x + 2.0 * ui.spacing().button_padding.x).min(max_width);
-                    let r = ui
-                        .add_sized(
-                            vec2(tab_width, height),
-                            egui::Button::selectable(i == d.doc.active_index(), &title).truncate(),
-                        )
-                        .on_hover_text(&title);
+                    let r = BarButton::text(&title, &title)
+                        .hint(&title)
+                        .selected(i == active_index)
+                        .max_width(max_width)
+                        .show(ui, Bar::Status);
                     if r.gained_focus() || (changed && i == active_index) {
                         r.scroll_to_me(None);
                     }
@@ -8352,86 +8265,65 @@ impl ThinodaApp {
                     });
                 }
             });
-            ui.allocate_ui_with_layout(
-                vec2(add_width, height),
-                Layout::left_to_right(Align::Center),
-                |ui| {
-                    if ui
-                        .small_button(icons::ADD)
-                        .on_hover_text(t("New Sheet"))
-                        .accessible_name(t("New Sheet"))
-                        .clicked()
-                        && touch_allowed
-                    {
-                        cmd = Some(Cmd::NewSheet);
-                    }
-                },
-            );
+            // Directly after the last sheet; the controls behind it keep their place.
+            if BarButton::icon(icons::ADD, t("New Sheet"))
+                .show(ui, Bar::Status)
+                .clicked()
+                && touch_allowed
+            {
+                cmd = Some(Cmd::NewSheet);
+            }
+            ui.add_space((names_width - content_width).max(0.0));
             if self.settings.show_status_bar {
-                scroll_row(ui, "bottom_controls", width - tabs_width, |ui| {
+                let controls_width = width - tabs_width;
+                scroll_row(ui, "bottom_controls", controls_width, |ui| {
+                    let left = ui.cursor().left();
                     let (icon, current, next) = match self.mode {
                         CenterMode::Map => (icons::MAP, "Map", "Outliner"),
                         CenterMode::Outliner => (icons::OUTLINER, "Outliner", "Map"),
                     };
-                    let label = format!("{icon} {}", t(current));
-                    let text = egui::WidgetText::from(label.clone()).into_galley(
+                    let view = status_button(
                         ui,
-                        Some(egui::TextWrapMode::Extend),
-                        f32::INFINITY,
-                        egui::TextStyle::Button,
+                        BarButton::icon(icon, &format!("{}: {}", t("View"), t(current)))
+                            .label(t(current))
+                            .hint(&format!(
+                                "{} ({})",
+                                t(next),
+                                ctx.format_shortcut(&egui::KeyboardShortcut::new(
+                                    Modifiers::COMMAND.plus(Modifiers::SHIFT),
+                                    Key::O
+                                ))
+                            ))
+                            .max_width(controls_width),
                     );
-                    let view_width = (text.size().x + 2.0 * ui.spacing().button_padding.x)
-                        .min(width - tabs_width);
-                    let view = ui
-                        .add_sized(
-                            vec2(view_width, height),
-                            egui::Button::new(label).truncate(),
-                        )
-                        .accessible_name(format!("{}: {}", t("View"), t(current)))
-                        .on_hover_text(format!(
-                            "{} ({})",
-                            t(next),
-                            ctx.format_shortcut(&egui::KeyboardShortcut::new(
-                                Modifiers::COMMAND.plus(Modifiers::SHIFT),
-                                Key::O
-                            ),)
-                        ));
-                    if view.gained_focus() {
-                        view.scroll_to_me(None);
-                    }
                     if view.clicked() && touch_allowed {
                         cmd = Some(Cmd::ToggleOutliner);
                     }
-                    widgets::vdivider(ui);
+                    Bar::Status.divider(ui);
                     if self.mode == CenterMode::Outliner {
                         for (icon, label, action) in [
                             (icons::EXPAND_ALL, "Expand All", Action::ExpandAll),
                             (icons::COLLAPSE_ALL, "Collapse All", Action::CollapseAll),
                         ] {
-                            let button = ui
-                                .small_button(icon)
-                                .on_hover_text(t(label))
-                                .accessible_name(t(label));
-                            if button.gained_focus() {
-                                button.scroll_to_me(None);
-                            }
-                            if button.clicked() && touch_allowed {
+                            if status_button(ui, BarButton::icon(icon, t(label))).clicked()
+                                && touch_allowed
+                            {
                                 cmd = Some(Cmd::Canvas(action));
                             }
                         }
                     } else {
-                        let minus = ui
-                            .small_button(icons::ZOOM_OUT)
-                            .on_hover_text(t("Zoom Out"))
-                            .accessible_name(t("Zoom Out"));
-                        if minus.gained_focus() {
-                            minus.scroll_to_me(None);
-                        }
-                        if minus.clicked() && touch_allowed {
+                        if status_button(ui, BarButton::icon(icons::ZOOM_OUT, t("Zoom Out")))
+                            .clicked()
+                            && touch_allowed
+                        {
                             cmd = Some(Cmd::Canvas(Action::ZoomOut));
                         }
                         let current = d.view.zoom_percent();
-                        let zoom = status_menu_button(ui, format!("{current}%"), |ui| {
+                        let zoom = status_button(
+                            ui,
+                            BarButton::text(&format!("{current}%"), t("Zoom")).menu(),
+                        );
+                        guarded_menu(ui, zoom, |ui| {
                             let mut presets =
                                 vec![500, 400, 300, 200, 150, 120, 100, 80, 50, 20, 10];
                             if !presets.contains(&current) {
@@ -8463,51 +8355,36 @@ impl ThinodaApp {
                                 cmd = Some(Cmd::Canvas(Action::Fit));
                                 ui.close();
                             }
-                        })
-                        .response
-                        .accessible_name(t("Zoom"));
-                        if zoom.gained_focus() {
-                            zoom.scroll_to_me(None);
-                        }
-                        let plus = ui
-                            .small_button(icons::ZOOM_IN)
-                            .on_hover_text(t("Zoom In"))
-                            .accessible_name(t("Zoom In"));
-                        if plus.gained_focus() {
-                            plus.scroll_to_me(None);
-                        }
-                        if plus.clicked() && touch_allowed {
-                            cmd = Some(Cmd::Canvas(Action::ZoomIn));
-                        }
-                        let fit = ui
-                            .small_button(icons::FIT)
-                            .on_hover_text(t("Fit Map"))
-                            .accessible_name(t("Fit Map"));
-                        if fit.gained_focus() {
-                            fit.scroll_to_me(None);
-                        }
-                        if fit.clicked() && touch_allowed {
-                            cmd = Some(Cmd::Canvas(Action::Fit));
+                        });
+                        for (icon, label, action) in [
+                            (icons::ZOOM_IN, "Zoom In", Action::ZoomIn),
+                            (icons::FIT, "Fit Map", Action::Fit),
+                        ] {
+                            if status_button(ui, BarButton::icon(icon, t(label))).clicked()
+                                && touch_allowed
+                            {
+                                cmd = Some(Cmd::Canvas(action));
+                            }
                         }
                     }
-                    widgets::vdivider(ui);
+                    Bar::Status.divider(ui);
                     let sheet = d.doc.sheet();
-                    widgets::caption(
-                        ui,
-                        format!(
-                            "{}: {}",
-                            t("Words"),
-                            thinoda_core::search::word_count(sheet)
-                        ),
-                    );
-                    let statistics = status_menu_button(
-                    ui,
-                    format!("{}: {}", t("Topics"), sheet.topic_count()),
-                    |ui| {
+                    let words = thinoda_core::search::word_count(sheet);
+                    let topics = format!("{}: {}", t("Topics"), sheet.topic_count());
+                    let counts = format!("{topics} · {}: {words}", t("Words"));
+                    let counts = BarButton::text(&counts, t("Statistics")).menu();
+                    // The menu lists the words when only the topics fit.
+                    let counts = if counts.width(ui, Bar::Status) <= controls_width {
+                        counts
+                    } else {
+                        BarButton::text(&topics, t("Statistics")).menu()
+                    };
+                    let statistics = status_button(ui, counts);
+                    guarded_menu(ui, statistics, |ui| {
                         ui.strong(t("Current sheet"));
                         for (label, value) in [
                             ("Topics", sheet.topic_count()),
-                            ("Words", thinoda_core::search::word_count(sheet)),
+                            ("Words", words),
                             (
                                 "Characters",
                                 sheet
@@ -8527,18 +8404,12 @@ impl ThinodaApp {
                             ui,
                             t("Words split at whitespace; characters count Unicode scalar values."),
                         );
-                    },
-                )
-                .response
-                .accessible_name(t("Statistics"));
-                    if statistics.gained_focus() {
-                        statistics.scroll_to_me(None);
-                    }
-                    widgets::vdivider(ui);
+                    });
+                    Bar::Status.divider(ui);
                     if let Some(c) = d.path.as_ref().and_then(|p| {
                         thinoda_platform::cloud::provider_for_path(&self.services.cloud, p)
                     }) {
-                        widgets::caption(ui, format!("{} {}", icons::CLOUD, c.name));
+                        Bar::Status.label(ui, format!("{} {}", icons::CLOUD, c.name));
                         #[cfg(not(target_arch = "wasm32"))]
                         if self.settings.cloud.show_cloud_badges
                             && let Some(path) = &d.path
@@ -8548,19 +8419,23 @@ impl ThinodaApp {
                                 Ok(false) => t("Local copy; sync status unavailable"),
                                 Err(_) => t("Sync status unavailable"),
                             };
-                            widgets::caption(ui, state);
+                            Bar::Status.label(ui, state);
                         }
                     }
-                    widgets::caption(
-                        ui,
-                        if d.is_dirty() {
-                            t("Unsaved changes")
-                        } else if !has_destination {
-                            t("Not saved yet")
-                        } else {
-                            t("Saved")
-                        },
-                    );
+                    let status = if d.is_dirty() {
+                        t("Unsaved changes")
+                    } else if !has_destination {
+                        t("Not saved yet")
+                    } else {
+                        t("Saved")
+                    };
+                    // Shorten the text at the end of the bar before it has to be scrolled.
+                    let room = controls_width - (ui.cursor().left() - left);
+                    if room >= 48.0 {
+                        Bar::Status.label_within(ui, status, room);
+                    } else {
+                        Bar::Status.label(ui, status);
+                    }
                 });
             }
             if show_label_status {
@@ -8898,19 +8773,27 @@ impl ThinodaApp {
         let border_enabled = targets.supports_color(sheet, StyleColor::Border);
         let text_enabled = targets.supports_color(sheet, StyleColor::Text);
         let single = targets.topics.len() + targets.shapes.len() == 1;
+        let owner = egui::Id::unique((
+            &doc.key,
+            doc.doc.state_id(),
+            &doc.view.selection,
+            &doc.view.board_selection,
+        ));
         if targets.locked {
             widgets::caption(ui, t("Locked"));
         }
         let mut change = None;
         widgets::section(ui, t("Shape"), true, |ui| {
             ui.add_enabled_ui(fill_enabled, |ui| {
-                if let Some(color) = style_color_row(ui, "Fill", fill, single && fill.is_none()) {
+                if let Some(color) =
+                    style_color_row(ui, owner, "Fill", fill, single && fill.is_none())
+                {
                     change = Some((StyleColor::Fill, color));
                 }
             });
             ui.add_enabled_ui(border_enabled, |ui| {
                 if let Some(color) =
-                    style_color_row(ui, "Border", border, single && border.is_none())
+                    style_color_row(ui, owner, "Border", border, single && border.is_none())
                 {
                     change = Some((StyleColor::Border, color));
                 }
@@ -8918,7 +8801,7 @@ impl ThinodaApp {
         });
         widgets::section(ui, t("Text"), true, |ui| {
             ui.add_enabled_ui(text_enabled, |ui| {
-                if let Some(color) = style_color_row(ui, "Text Color", text, false) {
+                if let Some(color) = style_color_row(ui, owner, "Text Color", text, false) {
                     change = Some((StyleColor::Text, color));
                 }
             });
@@ -8991,6 +8874,7 @@ impl ThinodaApp {
                 d.doc.state_id(),
             ))
         });
+        let color_owner = egui::Id::unique((&d.key, d.doc.state_id(), &sel));
         let can_set_branch_side = sel.iter().all(|id| sheet.parent(*id) == Some(sheet.root))
             && matches!(
                 sheet.structure,
@@ -9115,15 +8999,23 @@ impl ThinodaApp {
             if touch_allowed && shape != resolved.shape {
                 change = Some(("Shape", Box::new(move |st| st.shape = Some(shape))));
             }
-            if let Some(color) =
-                style_color_row(ui, "Fill", fill, !has_cards && resolved.fill.is_none())
-            {
+            if let Some(color) = style_color_row(
+                ui,
+                color_owner,
+                "Fill",
+                fill,
+                !has_cards && resolved.fill.is_none(),
+            ) {
                 color_change = Some((StyleColor::Fill, color));
             }
             ui.add_enabled_ui(border_enabled, |ui| {
-                if let Some(color) =
-                    style_color_row(ui, "Border", border_color, border_color.is_none())
-                {
+                if let Some(color) = style_color_row(
+                    ui,
+                    color_owner,
+                    "Border",
+                    border_color,
+                    border_color.is_none(),
+                ) {
                     color_change = Some((StyleColor::Border, color));
                 }
             });
@@ -9207,7 +9099,7 @@ impl ThinodaApp {
             } else {
                 ui.horizontal(text_toggles);
             }
-            if let Some(color) = style_color_row(ui, "Text Color", text_color, false) {
+            if let Some(color) = style_color_row(ui, color_owner, "Text Color", text_color, false) {
                 color_change = Some((StyleColor::Text, color));
             }
         });
@@ -9290,16 +9182,15 @@ impl ThinodaApp {
             if touch_allowed && ls != resolved.line_shape {
                 change = Some(("Line", Box::new(move |st| st.line_shape = Some(ls))));
             }
-            widgets::property_row(ui, t("Line Color"), |ui| {
-                if let Some(c) =
-                    widgets::color_swatches(ui, &SWATCHES, Some(from_color(resolved.line_color)))
-                {
-                    change = Some((
-                        "Line Color",
-                        Box::new(move |st| st.line_color = Some(to_color(c))),
-                    ));
-                }
-            });
+            if let Some(c) = style_color_row(
+                ui,
+                color_owner,
+                "Line Color",
+                Some(resolved.line_color),
+                false,
+            ) {
+                change = Some(("Line Color", Box::new(move |st| st.line_color = Some(c))));
+            }
             let mut lw = resolved.line_width;
             widgets::property_field(ui, t("Line Width"), |ui| {
                 let (r, commit) =
@@ -9706,14 +9597,10 @@ impl ThinodaApp {
                     .response
             });
         }
-        let mut color = None;
-        widgets::property_row(ui, t("Line Color"), |ui| {
-            color = widgets::color_swatches(ui, &SWATCHES, rel.color.map(from_color))
-                .map(|color| Some(to_color(color)));
-        });
-        if rel.color.is_some() && ui.button(t("Automatic line color")).clicked() && touch_allowed {
-            color = Some(None);
-        }
+        let color = color_ui::picker(ui, "relationship", t("Line Color"), rel.color)
+            .owner((&d.key, d.doc.state_id(), id))
+            .auto("Auto", rel.color.is_none())
+            .row(ui);
         let layout = d.view.layout_for(&d.doc);
         let points = rel.control_points.or_else(|| {
             let curve = layout.relationships.iter().find(|r| r.id == id)?;
@@ -9990,17 +9877,15 @@ impl ThinodaApp {
         });
 
         widgets::section(ui, t("Background"), true, |ui| {
-            ui.horizontal(|ui| {
-                if ui
-                    .selectable_label(ts.background.is_none(), t("Auto"))
-                    .clicked()
-                {
-                    ts.background = None;
-                }
-            });
             let background = Theme::for_settings(&ts).background(&ts, d.view.dark);
-            if let Some(c) = widgets::color_swatches(ui, &SWATCHES, Some(from_color(background))) {
-                ts.background = Some(to_color(c));
+            if let Some(color) =
+                color_ui::picker(ui, "map-background", t("Background"), ts.background)
+                    .owner((&d.key, d.doc.state_id()))
+                    .start(background)
+                    .auto("Auto", ts.background.is_none())
+                    .row(ui)
+            {
+                ts.background = color;
             }
         });
 
@@ -11227,13 +11112,16 @@ impl ThinodaApp {
                                 ],
                             );
                         });
-                        widgets::property_row(ui, t("Accent Color"), |ui| {
-                            if let Some(c) =
-                                widgets::color_swatches(ui, &SWATCHES[..8], Some(self.accent))
-                            {
-                                self.accent = c;
-                            }
-                        });
+                        let accent = to_color(self.accent);
+                        if let Some(Some(color)) =
+                            color_ui::picker(ui, "accent", t("Accent Color"), Some(accent))
+                                .without_theme()
+                                .opaque()
+                                .row(ui)
+                        {
+                            self.accent = from_color(color);
+                            self.settings.accent_color = Some([color.r, color.g, color.b]);
+                        }
                         widgets::property_row(ui, t("Language"), |ui| {
                             let mut l = self.settings.language;
                             egui::ComboBox::from_id_salt("settings_language")

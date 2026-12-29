@@ -294,10 +294,8 @@ pub(crate) fn show(
             if category.is_none() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let label = format!("{}: {}", t("Browse templates"), t(group.label()));
-                    if ui
-                        .small_button(thinoda_ui::icons::CHEVRON_RIGHT)
-                        .on_hover_text(&label)
-                        .accessible_name(label)
+                    if thinoda_ui::BarButton::icon(thinoda_ui::icons::CHEVRON_RIGHT, &label)
+                        .show(ui, thinoda_ui::Bar::Status)
                         .clicked()
                         && thinoda_ui::widgets::touch_activation_allowed(ui.ctx())
                     {
