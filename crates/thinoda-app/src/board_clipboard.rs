@@ -140,7 +140,7 @@ pub(crate) enum Completion {
 
 fn localize_error(error: thinoda_core::EditError) -> String {
     let message = error.to_string();
-    crate::i18n::localize_model_error(&message).to_owned()
+    crate::i18n::localize_model_error(&message).into_owned()
 }
 
 #[derive(Default)]
@@ -2303,7 +2303,7 @@ mod tests {
                 Some(prepared.rich.clone())
             )
             .unwrap_err()
-            .contains("nonworking")
+            .contains("not a working day")
         );
         assert_eq!(target.doc.workbook(), &before);
         assert!(target.view.clipboard.is_none());

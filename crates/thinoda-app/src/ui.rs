@@ -9628,7 +9628,7 @@ impl ThinodaApp {
                     }
                 }
                 Err(error) => {
-                    ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+                    ui.colored_label(ui.visuals().error_fg_color, i18n::model_error(error));
                 }
             }
         }
