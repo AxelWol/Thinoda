@@ -577,24 +577,6 @@ fn expanded_shape_color_mixers_fit_roomy_viewports_without_scrolling() {
 
 #[test]
 fn expanded_shape_color_mixer_fits_in_every_supported_language() {
-    const CHILD: &str = "THINODA_TEST_COLOR_MIXER_LOCALES";
-    if std::env::var_os(CHILD).is_none() {
-        // The application's active locale is process-wide.
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .arg("expanded_shape_color_mixer_fits_in_every_supported_language")
-            .arg("--test-threads=1")
-            .env(CHILD, "1")
-            .output()
-            .expect("run locale test in a separate process");
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(
-            output.status.success() && stdout.contains("1 passed"),
-            "isolated locale test failed:\n{stdout}\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        return;
-    }
-
     struct RestoreLanguage(i18n::Lang);
     impl Drop for RestoreLanguage {
         fn drop(&mut self) {
