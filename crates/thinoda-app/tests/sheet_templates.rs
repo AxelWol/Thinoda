@@ -9,7 +9,7 @@ use egui_kittest::{
 };
 use thinoda_app::{
     ThinodaApp,
-    app::{Cmd, Services},
+    app::{CenterMode, Cmd, Services},
     i18n::{Lang, set_lang, t},
 };
 use thinoda_core::{
@@ -190,4 +190,19 @@ fn the_dialog_fits_phones_and_tablets_in_both_orientations() {
         }
     }
     set_lang(Lang::En);
+}
+
+#[test]
+fn a_board_template_leaves_the_outliner_that_cannot_show_it() {
+    let mut app = ThinodaApp::new(Settings::default(), Services::default(), &[]);
+    let ctx = egui::Context::default();
+    app.exec(&ctx, Cmd::New);
+    for (template, shown) in [
+        ("mind-map", CenterMode::Outliner),
+        ("flowchart", CenterMode::Map),
+    ] {
+        app.mode = CenterMode::Outliner;
+        app.exec(&ctx, Cmd::NewSheetFromTemplate(template));
+        assert_eq!(app.mode, shown, "{template}");
+    }
 }

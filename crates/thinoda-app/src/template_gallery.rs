@@ -323,14 +323,17 @@ pub(crate) fn show(
 
 /// What the user chose so far in the New Sheet dialog.
 pub(crate) struct SheetTemplates {
+    /// Key of the document that receives the sheet.
+    document: String,
     category: Option<TemplateCategory>,
     choice: Option<&'static str>,
     query: String,
 }
 
-impl Default for SheetTemplates {
-    fn default() -> Self {
+impl SheetTemplates {
+    pub(crate) fn for_document(document: String) -> Self {
         Self {
+            document,
             category: None,
             // Create adds a mind map unless another template is chosen.
             choice: Some("mind-map"),
@@ -342,10 +345,23 @@ impl Default for SheetTemplates {
 impl ThinodaApp {
     /// Choose the template of a sheet to add to the open document.
     pub(crate) fn sheet_template_dialog(&mut self, ctx: &egui::Context) {
+        // Dialogs are shared by all windows; only the one with the document shows this one.
+        let Some(draft) = self.dialogs.sheet_template.as_ref() else {
+            return;
+        };
+        let owner = self
+            .document_windows
+            .get(&draft.document)
+            .copied()
+            .unwrap_or(egui::ViewportId::ROOT);
+        let open = self.docs.iter().any(|doc| doc.key == draft.document);
+        if open && owner != self.current_viewport {
+            return;
+        }
         let Some(mut draft) = self.dialogs.sheet_template.take() else {
             return;
         };
-        if self.doc().is_none() {
+        if self.doc().is_none_or(|doc| doc.key != draft.document) {
             return;
         }
         let software = self.settings.enable_software_board_features;
@@ -490,6 +506,47 @@ mod tests {
                 .join("../../target")
                 .join(format!("template-software-{dark}.png"));
             h.render().unwrap().save(output).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_new_sheet_dialog_stays_with_its_document_window() {
+        let ctx = egui::Context::default();
+        let window = egui::ViewportId::from_hash_of("sheet-template-window");
+        let show = |app: &mut ThinodaApp, viewport| {
+            app.current_viewport = viewport;
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                app.sheet_template_dialog(ui.ctx());
+            });
+            output.textures_delta.clear();
+        };
+        for home in [false, true] {
+            let mut app = ThinodaApp::headless();
+            app.exec(&ctx, Cmd::New);
+            app.exec(&ctx, Cmd::New);
+            let key = app.docs[1].key.clone();
+            app.document_windows.insert(key.clone(), window);
+            app.active = 1;
+            app.current_viewport = window;
+            app.exec(&ctx, Cmd::SheetTemplates);
+            assert!(app.dialogs.sheet_template.is_some());
+
+            // The main window shows another document or Home.
+            app.active = if home { app.docs.len() } else { 0 };
+            show(&mut app, egui::ViewportId::ROOT);
+            assert!(app.dialogs.sheet_template.is_some(), "home: {home}");
+            app.active = 1;
+            show(&mut app, window);
+            assert!(app.dialogs.sheet_template.is_some());
+
+            // A closed window returns its document, and the dialog follows it.
+            app.document_windows.clear();
+            show(&mut app, egui::ViewportId::ROOT);
+            assert!(app.dialogs.sheet_template.is_some());
+            // Another document never receives the sheet.
+            app.active = 0;
+            show(&mut app, egui::ViewportId::ROOT);
+            assert!(app.dialogs.sheet_template.is_none());
         }
     }
 

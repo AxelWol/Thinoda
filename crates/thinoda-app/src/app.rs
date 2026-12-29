@@ -908,6 +908,10 @@ impl ThinodaApp {
             Ok(i) => {
                 d.doc.set_active(i);
                 d.view.reset();
+                // The outliner lists topics only.
+                if d.doc.sheet().uses_board_semantics() {
+                    self.mode = CenterMode::Map;
+                }
             }
             Err(error) => {
                 self.toasts.error(format!("{}: {error}", t("New Sheet")));
@@ -1559,8 +1563,11 @@ impl ThinodaApp {
             }
             Cmd::NewSheet => self.add_template_sheet("mind-map"),
             Cmd::SheetTemplates => {
-                if self.command_available(&Cmd::SheetTemplates) {
-                    self.dialogs.sheet_template = Some(Default::default());
+                if self.command_available(&Cmd::SheetTemplates)
+                    && let Some(key) = self.doc().map(|doc| doc.key.clone())
+                {
+                    self.dialogs.sheet_template =
+                        Some(crate::template_gallery::SheetTemplates::for_document(key));
                 } else {
                     self.toasts.warning(t("Not possible here"));
                 }

@@ -1452,25 +1452,12 @@ fn single_level_menus(ctx: &Context) -> bool {
     detached_menus(ctx) || ctx.content_rect().width() < 560.0
 }
 
-/// Whether menus render as detached drill-down popups.
-///
-/// egui parents a menu popup under its anchor button, and accesskit_ios exposes actionable
-/// nodes as leaves, so VoiceOver would never reach anchored menu items.
-pub(crate) fn detached_menus(ctx: &egui::Context) -> bool {
-    cfg!(target_os = "ios") || ctx.data(|data| data.get_temp(detached_menus_id())) == Some(true)
-}
-
-fn detached_menus_id() -> egui::Id {
-    egui::Id::unique("thinoda_detached_menus")
-}
-
+pub(crate) use thinoda_ui::widgets::detached_menus;
 #[cfg(test)]
-pub(crate) fn force_detached_menus(ctx: &egui::Context) {
-    ctx.data_mut(|data| data.insert_temp(detached_menus_id(), true));
-}
+pub(crate) use thinoda_ui::widgets::force_detached_menus;
 
 /// A menu popup positioned at its button but kept out of the button's accessibility subtree.
-fn detached_menu(
+pub(crate) fn detached_menu(
     ui: &mut Ui,
     response: egui::Response,
     content: impl FnOnce(&mut Ui),
@@ -9933,7 +9920,7 @@ impl ThinodaApp {
             let background = Theme::for_settings(&ts).background(&ts, d.view.dark);
             if let Some(color) =
                 color_ui::picker(ui, "map-background", t("Background"), ts.background)
-                    .owner((&d.key, d.doc.state_id()))
+                    .owner((&d.key, d.doc.active_index(), d.doc.state_id()))
                     .start(background)
                     .auto("Auto", ts.background.is_none())
                     .row(ui)

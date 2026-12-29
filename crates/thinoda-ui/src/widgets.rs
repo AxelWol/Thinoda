@@ -34,6 +34,24 @@ pub fn touch_device(ctx: &egui::Context) -> bool {
         || ctx.data(|data| data.get_temp(touch_device_id()).unwrap_or(false))
 }
 
+fn detached_menus_id() -> egui::Id {
+    egui::Id::unique("thinoda_detached_menus")
+}
+
+/// Whether menus must not be anchored to their button in the accessibility tree.
+///
+/// egui parents a menu popup under its anchor button, and accesskit_ios exposes actionable
+/// nodes as leaves, so VoiceOver would never reach anchored menu items.
+pub fn detached_menus(ctx: &egui::Context) -> bool {
+    cfg!(target_os = "ios") || ctx.data(|data| data.get_temp(detached_menus_id())) == Some(true)
+}
+
+/// Use the menus of iOS on other systems, for tests.
+#[doc(hidden)]
+pub fn force_detached_menus(ctx: &egui::Context) {
+    ctx.data_mut(|data| data.insert_temp(detached_menus_id(), true));
+}
+
 /// Reject click activation through canceled/multitouch sequences and their pointer release.
 /// Call each frame, including when the guarded controls are hidden.
 pub fn touch_activation_allowed(ctx: &egui::Context) -> bool {

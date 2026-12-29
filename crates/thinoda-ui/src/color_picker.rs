@@ -13,10 +13,13 @@ use std::{hash::Hash, sync::Arc};
 
 use craft_ui::style::UiTokens;
 use egui::{
-    Atom, Button, Color32, Id, IdSalt, Key, Modifiers, Popup, PopupCloseBehavior, Response, Role,
-    ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2, WidgetInfo,
+    Atom, Button, Color32, Id, IdSalt, Key, Modifiers, Popup, PopupCloseBehavior, PopupKind,
+    Response, Role, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2, WidgetInfo,
     color_picker::{Alpha, color_picker_hsva_2d, show_color_at},
-    containers::menu::{MenuConfig, SubMenuButton, is_in_menu},
+    containers::{
+        SetOpenCommand,
+        menu::{MenuConfig, SubMenuButton, is_in_menu},
+    },
     ecolor::Hsva,
     vec2,
 };
@@ -24,7 +27,7 @@ use egui::{
 use crate::{
     icons,
     tokens::{Design, ink_on},
-    widgets::touch_activation_allowed,
+    widgets::{detached_menus, touch_activation_allowed},
 };
 
 /// Unmultiplied sRGB with alpha. Unlike [`Color32`] it survives a round trip at low alpha.
@@ -105,6 +108,8 @@ struct Draft {
     value: Hsva,
     frame: u64,
     canceled: bool,
+    /// Whether the color itself has changed, not only the hue of a gray.
+    recolored: bool,
 }
 
 /// See the [module documentation](self).
@@ -287,6 +292,13 @@ impl<'a> ColorPicker<'a> {
         if !is_in_menu(ui) {
             return self.popup_well(ui, &self.name);
         }
+        if detached_menus(ui.ctx()) {
+            // A submenu would be unreachable under its button, so unfold in place.
+            let folded = egui::CollapsingHeader::new(self.name.as_str())
+                .id_salt((self.key, "well"))
+                .show(ui, |ui| self.contents(ui, true));
+            return (folded.header_response, folded.body_returned.flatten());
+        }
         // A root popup would replace the menu that contains this well.
         let mut button = SubMenuButton::new(self.name.as_str());
         button.sub_menu = button
@@ -355,7 +367,21 @@ impl<'a> ColorPicker<'a> {
                 StrokeKind::Inside,
             );
         }
-        let inner = Popup::menu(&response)
+        let popup = if detached_menus(ui.ctx()) {
+            Popup::new(
+                Popup::default_response_id(&response),
+                ui.ctx().clone(),
+                &response,
+                response.layer_id,
+            )
+            .open_memory(response.clicked().then_some(SetOpenCommand::Toggle))
+            .kind(PopupKind::Menu)
+            .layout(egui::Layout::top_down_justified(egui::Align::Min))
+            .style(MenuConfig::new().style)
+        } else {
+            Popup::menu(&response)
+        };
+        let inner = popup
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| self.scrolling_panel(ui));
         let response = response.on_hover_text(format!("{name}: {text}"));
@@ -489,6 +515,7 @@ impl<'a> ColorPicker<'a> {
     /// touch, Escape or a changed selection discards it.
     fn gradient(&self, ui: &mut Ui) -> Option<Rgba> {
         let id = ui.make_persistent_id((self.key, "draft"));
+        let last = id.with("last");
         let frame = ui.ctx().cumulative_frame_nr();
         let pending = ui.data(|data| data.get_temp::<Draft>(id));
         let allowed = touch_activation_allowed(ui.ctx());
@@ -504,7 +531,10 @@ impl<'a> ColorPicker<'a> {
                 let [r, g, b, a] = self.start;
                 let mut value = Hsva::from_srgb([r, g, b]);
                 value.a = f32::from(a) / 255.0;
-                value
+                // Black, white and gray have no hue of their own: keep the chosen one.
+                ui.data(|data| data.get_temp::<Hsva>(last))
+                    .filter(|last| last.to_srgba_unmultiplied() == self.start)
+                    .unwrap_or(value)
             },
             |draft| draft.value,
         );
@@ -513,7 +543,9 @@ impl<'a> ColorPicker<'a> {
         } else {
             Alpha::Opaque
         };
+        let before = value;
         let changed = color_picker_hsva_2d(ui, &mut value, alpha);
+        let color = value.to_srgba_unmultiplied();
         let pointer_down = ui.input(|input| input.pointer.primary_down());
         let editing = ui.ctx().text_edit_focused()
             && ui
@@ -535,6 +567,7 @@ impl<'a> ColorPicker<'a> {
             value,
             frame,
             canceled,
+            recolored: color != self.start || pending.is_some_and(|draft| draft.recolored),
         };
         if canceled {
             store(pointer_down.then_some(draft));
@@ -543,10 +576,10 @@ impl<'a> ColorPicker<'a> {
         if !changed && pending.is_none() {
             return None;
         }
-        let color = value.to_srgba_unmultiplied();
-        // A gamma round trip while unfolding is not an edit. Once a channel has actually
-        // changed, returning it to the inherited value is an explicit choice.
-        if pending.is_none() && color == self.start {
+        // A gamma round trip while unfolding is not an edit. It never touches hue and
+        // saturation, which may change without changing a gray.
+        let steered = value.h != before.h || value.s != before.s;
+        if pending.is_none() && !draft.recolored && !steered {
             return None;
         }
         if pointer_down || editing && !enter {
@@ -554,7 +587,10 @@ impl<'a> ColorPicker<'a> {
             return None;
         }
         store(None);
-        Some(color)
+        ui.data_mut(|data| data.insert_temp(last, value));
+        // Once a channel has actually changed, returning it to the inherited value is an
+        // explicit choice.
+        draft.recolored.then_some(color)
     }
 }
 
@@ -893,5 +929,113 @@ mod tests {
             2,
             "The submenu opens next to the menu instead of replacing it"
         );
+    }
+
+    fn drag(h: &mut Harness<'_, State>, from: egui::Pos2, to: egui::Pos2) {
+        h.hover_at(from);
+        h.run_steps(2);
+        h.drag_at(from);
+        h.run_steps(2);
+        h.hover_at(to);
+        h.run_steps(2);
+        h.drop_at(to);
+        h.run_steps(3);
+    }
+
+    /// The gradient square and the hue slider below it, found by their size.
+    fn gradient_rects(h: &Harness<'_, State>) -> (egui::Rect, egui::Rect) {
+        let wells = h.ctx.viewport(|viewport| {
+            let mut rects: Vec<_> = viewport
+                .prev_pass
+                .widgets
+                .layers()
+                .flat_map(|(_, widgets)| widgets.iter())
+                .filter(|widget| widget.sense.senses_drag() && widget.rect.width() > 150.0)
+                .map(|widget| widget.rect)
+                .collect();
+            rects.sort_by(|a, b| a.top().total_cmp(&b.top()));
+            rects
+        });
+        let square = wells
+            .iter()
+            .position(|rect| rect.height() > 100.0 && rect.height() < 300.0)
+            .expect("gradient square");
+        (wells[square], wells[square + 1])
+    }
+
+    #[test]
+    fn a_hue_chosen_for_black_white_or_gray_applies_to_the_next_drag() {
+        for color in [[0, 0, 0, 255], [255; 4], [128, 128, 128, 255]] {
+            let mut h = well(State {
+                color: Some(color),
+                ..Default::default()
+            });
+            let (square, hue) = gradient_rects(&h);
+            // Two thirds along the slider is blue.
+            let blue = hue.left() + hue.width() * 2.0 / 3.0;
+            drag(
+                &mut h,
+                egui::pos2(hue.left() + 20.0, hue.center().y),
+                egui::pos2(blue, hue.center().y),
+            );
+            assert!(h.state().changes.is_empty(), "the color is still {color:?}");
+            drag(
+                &mut h,
+                square.center(),
+                square.right_top() + vec2(-2.0, 2.0),
+            );
+            let [r, g, b, _] = h.state().color.unwrap();
+            assert!(b > 200 && r < 60 && g < 60, "{color:?} became {r},{g},{b}");
+            assert_eq!(h.state().changes.len(), 1, "one drag is one edit");
+        }
+    }
+
+    #[test]
+    fn detached_wells_keep_the_panel_outside_their_accessibility_subtree() {
+        for in_menu in [false, true] {
+            let mut h = Harness::builder()
+                .with_size(vec2(500.0, 900.0))
+                .build_ui_state(
+                    move |ui, state: &mut State| {
+                        if in_menu {
+                            let config = MenuConfig::new()
+                                .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+                            egui::containers::menu::MenuButton::new("Menu")
+                                .config(config)
+                                .ui(ui, |ui| {
+                                    let (_, choice) = state.picker().well(ui);
+                                    state.apply(choice);
+                                });
+                        } else {
+                            let (_, choice) = state.picker().well(ui);
+                            state.apply(choice);
+                        }
+                    },
+                    State::default(),
+                );
+            crate::widgets::force_detached_menus(&h.ctx);
+            h.run_steps(3);
+            if in_menu {
+                h.get_by_label("Menu").click();
+                h.run_steps(4);
+            }
+            let well = h.get_by_label("Fill");
+            let anchor = well.accesskit_node().id();
+            well.click();
+            h.run_steps(30);
+            for (role, label) in [
+                (Role::Button, "Fill · Auto"),
+                (Role::TextInput, "Hex code"),
+                (Role::ColorWell, "#0000FF"),
+            ] {
+                let mut parent = h.get_by_role_and_label(role, label).parent();
+                while let Some(node) = parent {
+                    assert_ne!(node.accesskit_node().id(), anchor, "{label}");
+                    parent = node.parent();
+                }
+            }
+            type_hex(&mut h, "#ABCDEF");
+            assert_eq!(h.state().color, Some([0xAB, 0xCD, 0xEF, 255]));
+        }
     }
 }

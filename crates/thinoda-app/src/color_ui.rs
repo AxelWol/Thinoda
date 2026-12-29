@@ -10,7 +10,10 @@ use egui::{
 use thinoda_core::{Color, Sheet};
 use thinoda_ui::{ColorChoice, ColorLabels, ColorPicker, widgets};
 
-use crate::{i18n::t, ui::SWATCHES};
+use crate::{
+    i18n::t,
+    ui::{SWATCHES, detached_menu, detached_menus},
+};
 
 fn slot() -> egui::Id {
     egui::Id::unique("thinoda_theme_colors")
@@ -106,21 +109,24 @@ impl Picker {
     /// A text button that opens the panel, for toolbars that name their properties. Only
     /// clicks outside close it: hex field and gradient need several clicks.
     pub(crate) fn menu(self, ui: &mut Ui, label: &str) -> (Response, Option<Option<Color>>) {
+        let mut picked = None;
+        let panel = |ui: &mut Ui| {
+            ui.set_width(232.0);
+            picked = self.panel(ui);
+        };
         let mut button = MenuButton::new(label).config(
             MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
         );
         if !widgets::touch_activation_allowed(ui.ctx()) {
             button.button = button.button.sense(egui::Sense::hover());
         }
-        let (response, inner) = button.ui(ui, |ui| {
-            let mut picked = None;
-            crate::ui::scroll_menu(ui, |ui| {
-                ui.set_width(232.0);
-                picked = self.panel(ui);
-            });
-            picked
-        });
-        (response, inner.and_then(|inner| inner.inner))
+        let response = if detached_menus(ui.ctx()) {
+            let response = ui.add(button.button);
+            detached_menu(ui, response, panel).response
+        } else {
+            button.ui(ui, |ui| crate::ui::scroll_menu(ui, panel)).0
+        };
+        (response, picked)
     }
 
     pub(crate) fn well(self, ui: &mut Ui) -> (Response, Option<Option<Color>>) {
@@ -180,4 +186,46 @@ pub(crate) fn optional_color_field(
         return true;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::Role;
+    use egui_kittest::{
+        Harness,
+        kittest::{NodeT, Queryable},
+    };
+
+    use super::*;
+
+    #[test]
+    fn detached_color_menus_keep_the_panel_outside_their_accessibility_subtree() {
+        let mut h = Harness::builder()
+            .with_size(egui::vec2(500.0, 900.0))
+            .build_ui_state(
+                |ui, state: &mut Option<Color>| {
+                    if let (_, Some(color)) = picker(ui, "test", "Fill", *state).menu(ui, "Fill") {
+                        *state = color;
+                    }
+                },
+                None,
+            );
+        crate::ui::force_detached_menus(&h.ctx);
+        h.run_steps(3);
+        let anchor = h.get_by_role_and_label(Role::Button, "Fill");
+        let id = anchor.accesskit_node().id();
+        anchor.click();
+        h.run_steps(5);
+        let hex = SWATCHES[0].to_hex();
+        let label = hex[..7].to_uppercase();
+        let swatch = h.get_by_role_and_label(Role::ColorWell, &label);
+        let mut parent = swatch.parent();
+        while let Some(node) = parent {
+            assert_ne!(node.accesskit_node().id(), id);
+            parent = node.parent();
+        }
+        swatch.click();
+        h.run_steps(3);
+        assert_eq!(*h.state(), Some(crate::ui::to_color(SWATCHES[0])));
+    }
 }

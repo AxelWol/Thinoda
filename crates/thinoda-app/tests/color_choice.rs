@@ -203,3 +203,28 @@ fn app_accent_color_has_no_theme_colors_but_a_free_choice() {
         "the accent color must survive a restart"
     );
 }
+
+#[test]
+fn an_unfinished_background_color_stays_with_its_sheet() {
+    let mut h = harness(false);
+    let ctx = h.ctx.clone();
+    h.state_mut().exec(&ctx, Cmd::NewSheet);
+    h.state_mut().format_tab = FormatTab::Map;
+    h.run_steps(6);
+    open_well(&mut h, "Background · Custom color");
+    h.get_by_role_and_label(Role::TextInput, "Hex code").focus();
+    h.run_steps(3);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.get_by_role_and_label(Role::TextInput, "Hex code")
+        .type_text(FREE);
+    h.run_steps(3);
+    h.state_mut().switch_sheet(0);
+    h.run_steps(3);
+    h.key_press(Key::Enter);
+    h.run_steps(5);
+    let doc = h.state().doc().unwrap();
+    assert_eq!(doc.doc.active_index(), 0);
+    for sheet in &doc.doc.workbook().sheets {
+        assert_eq!(sheet.theme.background, None, "{}", sheet.title);
+    }
+}
