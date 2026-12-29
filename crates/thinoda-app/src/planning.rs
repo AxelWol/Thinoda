@@ -212,7 +212,7 @@ impl ThinodaApp {
                         }));
                     let start = projection
                         .compute_schedule()
-                        .map_err(|error| error.to_string())?
+                        .map_err(crate::i18n::model_error)?
                         .get(topic)
                         .and_then(|task| task.start_date)
                         .ok_or_else(|| t("Set a start date before a due date.").to_string())?;
@@ -222,7 +222,7 @@ impl ThinodaApp {
                             .scheduling
                             .calendar
                             .working_duration(start, finish)
-                            .map_err(|error| error.to_string())?,
+                            .map_err(crate::i18n::model_error)?,
                     );
                 }
                 doc.doc
@@ -259,7 +259,7 @@ impl ThinodaApp {
                             .map_err(|error| thinoda_core::EditError::Invalid(error.to_string()))?;
                         Ok(())
                     })
-                    .map_err(|error| error.to_string())?;
+                    .map_err(crate::i18n::model_error)?;
             }
             PlanningDraft::Calendar {
                 calendar,
@@ -276,7 +276,7 @@ impl ThinodaApp {
                 }
                 doc.doc
                     .set_work_calendar(calendar)
-                    .map_err(|error| error.to_string())?;
+                    .map_err(crate::i18n::model_error)?;
             }
         }
         Ok(())

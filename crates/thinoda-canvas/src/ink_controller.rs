@@ -517,8 +517,8 @@ impl InkController {
     /// The pointer identity recognized by the host for the retained gesture.
     pub fn pending_pointer(&self) -> Option<RecoveredPointer> {
         self.gesture.as_ref().map(|gesture| {
-            gesture.recovery_origin.map_or_else(
-                || match gesture.owner {
+            gesture.recovery_origin.map_or(
+                match gesture.owner {
                     PointerOwner::Mouse => RecoveredPointer::Mouse,
                     PointerOwner::Pen(id) => RecoveredPointer::Pen { id },
                     PointerOwner::Touch(TouchKey(device, id)) => RecoveredPointer::Touch {

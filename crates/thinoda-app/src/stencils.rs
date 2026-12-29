@@ -1228,7 +1228,7 @@ fn entry_title(section: &Section, entry: SectionEntry<'_>) -> String {
 }
 
 fn localize_edit_error(error: thinoda_core::EditError) -> String {
-    crate::i18n::localize_model_error(&error.to_string()).to_owned()
+    crate::i18n::localize_model_error(&error.to_string()).into_owned()
 }
 
 fn paint_sample(painter: &egui::Painter, prepared: &Prepared, rect: Rect, dark: bool) {

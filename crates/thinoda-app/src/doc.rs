@@ -1389,7 +1389,7 @@ pub(crate) fn import_error(path: &Path, error: thinoda_io::IoError) -> String {
         log::warn!("MindManager import failed: {error}");
         t("Could not read this MindManager file. It may be invalid, encrypted, too large or unsafe.").into()
     } else {
-        error.to_string()
+        crate::i18n::model_error(error)
     }
 }
 
@@ -1430,6 +1430,7 @@ pub(crate) fn export_error(error: thinoda_io::IoError) -> String {
             log::warn!("MindManager export failed: {detail}");
             t("Could not write this MindManager file. The map may be too large or contain invalid data.").into()
         }
+        thinoda_io::IoError::GanttSchedule(error) => crate::i18n::model_error(error),
         error => error.to_string(),
     }
 }

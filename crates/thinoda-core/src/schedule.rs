@@ -431,6 +431,17 @@ pub struct ComputedTask {
     pub finish_date: Option<LocalDate>,
 }
 
+/// Message templates shared with the app, which uses them as translation keys.
+/// `{date}` stands for the rejected date in `YYYY-MM-DD` format.
+pub const START_NOT_WORKING_DAY_ERROR: &str =
+    "This task can't start on {date} because it is not a working day.";
+pub const FINISH_NOT_WORKING_DAY_ERROR: &str =
+    "This task can't finish on {date} because it is not a working day.";
+
+fn dated_message(template: &str, date: &LocalDate) -> String {
+    template.replace("{date}", &date.to_string())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ScheduleError {
     #[error("date must use YYYY-MM-DD format")]
@@ -453,9 +464,9 @@ pub enum ScheduleError {
     InvalidDuration(u16),
     #[error("task progress {0} is outside the supported range 0..=100")]
     InvalidProgress(u8),
-    #[error("task starts on nonworking date {0:?}")]
+    #[error("{}", dated_message(START_NOT_WORKING_DAY_ERROR, .0))]
     StartIsNotWorkingDay(LocalDate),
-    #[error("task finishes on nonworking date {0:?}")]
+    #[error("{}", dated_message(FINISH_NOT_WORKING_DAY_ERROR, .0))]
     FinishIsNotWorkingDay(LocalDate),
     #[error("finish date {finish} precedes start date {start}")]
     InvertedDateRange { start: LocalDate, finish: LocalDate },
@@ -803,6 +814,25 @@ mod tests {
             every_day.add_working_days(LocalDate::MIN, MAX_TASK_DURATION_DAYS + 1),
             Err(ScheduleError::InvalidDuration(_))
         ));
+    }
+
+    #[test]
+    fn nonworking_day_errors_are_readable_sentences() {
+        let saturday = date(2027, 2, 13);
+        for (error, expected) in [
+            (
+                ScheduleError::StartIsNotWorkingDay(saturday),
+                "This task can't start on 2027-02-13 because it is not a working day.",
+            ),
+            (
+                ScheduleError::FinishIsNotWorkingDay(saturday),
+                "This task can't finish on 2027-02-13 because it is not a working day.",
+            ),
+        ] {
+            let message = error.to_string();
+            assert_eq!(message, expected);
+            assert!(!message.contains("LocalDate") && !message.contains('{'));
+        }
     }
 
     #[test]
