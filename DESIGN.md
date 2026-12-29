@@ -144,6 +144,11 @@ Use `TextStyle` for shared controls. The workbook owns document typography.
 
 Measure in egui logical points. Use the spacing steps in `thinoda-ui`’s
 `tokens.rs`. Default item gaps are 8 × 6 and button padding is 8 × 4 (x × y).
+Text and controls stay at least 4 points away from vertical dividers, scroll bars
+and the edges of their surface; a page beside a divider starts 16 points after it.
+Dialogs and side panels reserve the space of a visible scroll bar with
+`widgets::reserve_scroll_bar_space`. The `content_spacing` test measures this in
+every dialog and panel.
 
 | Region | Wide | When space runs out |
 | --- | --- | --- |

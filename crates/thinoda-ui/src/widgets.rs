@@ -407,6 +407,19 @@ pub fn page_section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R)
     ui.vertical(add).inner
 }
 
+/// Keeps the contents of the scroll areas in `ui` beside their scroll bar.
+///
+/// The space is only taken while a bar is shown.
+pub fn reserve_scroll_bar_space(ui: &mut Ui) {
+    let scroll = &mut ui.spacing_mut().scroll;
+    if scroll.floating {
+        // Floating bars otherwise cover the controls and intercept clicks on them.
+        scroll.floating_allocated_width = scroll
+            .floating_allocated_width
+            .max(scroll.bar_width + scroll.bar_outer_margin);
+    }
+}
+
 /// A local heading and a trailing rule, without another enclosing panel.
 pub fn section_heading(ui: &mut Ui, title: &str) {
     let design = Design::of(ui.ctx());

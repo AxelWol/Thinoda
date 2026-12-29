@@ -41,6 +41,8 @@ pub(crate) const CONTEXT_STRIP_HEIGHT: f32 = 48.0;
 /// The panel buttons of the classic phone layout with their margins.
 pub(crate) const INSPECTOR_RAIL_WIDTH: f32 = 34.0 + 16.0 + 2.0 * 8.0;
 const BOARD_TOOLBAR_TOP_INSET: f32 = CONTEXT_STRIP_HEIGHT + 16.0;
+/// Fits into the margin of the card around the tools.
+const TOOLBAR_SCROLL_BAR_SPACE: i8 = 6;
 const MIN_BOARD_TOOLBAR_HEIGHT: f32 = 70.0;
 
 pub(crate) fn board_toolbar_fits_below_context(canvas: Rect) -> bool {
@@ -1352,9 +1354,17 @@ impl ThinodaApp {
                         (inner_height - (ui.cursor().min.y - inner_top)).max(0.0);
                     let scroll = egui::ScrollArea::vertical()
                         .id_salt("board_toolbar_scroll")
+                        .content_margin(egui::Margin {
+                            right: TOOLBAR_SCROLL_BAR_SPACE,
+                            ..Default::default()
+                        })
                         .min_scrolled_height(0.0)
                         .max_height(available_height);
-                    scroll.show(ui, |ui| {
+                    // The bar runs in the margin of the card, beside the buttons.
+                    let mut area = ui.available_rect_before_wrap();
+                    area.max.x += f32::from(TOOLBAR_SCROLL_BAR_SPACE);
+                    let mut scroll_ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
+                    scroll.show(&mut scroll_ui, |ui| {
                         for (value, label) in [
                             (BoardTool::Select, "Select tool"),
                             (BoardTool::Hand, "Hand tool"),
@@ -1515,6 +1525,9 @@ impl ThinodaApp {
                         }
                         crate::ui::reveal_changed_focus(ui);
                     });
+                    let mut used = scroll_ui.min_rect();
+                    used.max.x -= f32::from(TOOLBAR_SCROLL_BAR_SPACE);
+                    ui.allocate_rect(used, egui::Sense::hover());
                 });
             });
         if compact_tools
@@ -1900,7 +1913,7 @@ impl ThinodaApp {
                                                             (canvas.width() - 24.0)
                                                                 .clamp(1.0, 164.0),
                                                         );
-                                                        reserve_popup_scrollbar_space(ui);
+                                                        widgets::reserve_scroll_bar_space(ui);
                                                         let max_height = (canvas.height() - 32.0)
                                                             .clamp(1.0, 180.0);
                                                         egui::ScrollArea::vertical()
@@ -1974,7 +1987,7 @@ impl ThinodaApp {
                                                             (canvas.width() - 24.0)
                                                                 .clamp(1.0, 206.0),
                                                         );
-                                                        reserve_popup_scrollbar_space(ui);
+                                                        widgets::reserve_scroll_bar_space(ui);
                                                         let max_height = (canvas.height() - 32.0)
                                                             .clamp(1.0, 180.0);
                                                         egui::ScrollArea::vertical()
@@ -4730,7 +4743,7 @@ fn connector_context_controls(
         row_height,
         |ui| {
             ui.set_width((canvas.width() - 24.0).clamp(1.0, 170.0));
-            reserve_popup_scrollbar_space(ui);
+            widgets::reserve_scroll_bar_space(ui);
             let max_height = (canvas.height() - 32.0).clamp(1.0, 180.0);
             egui::ScrollArea::vertical()
                 .id_salt("connector_route_choices")
@@ -4975,7 +4988,7 @@ fn color_popup(
         row_height,
         |ui| {
             ui.set_width((canvas.width() - 24.0).clamp(1.0, 275.0));
-            reserve_popup_scrollbar_space(ui);
+            widgets::reserve_scroll_bar_space(ui);
             crate::ui::scroll_menu(ui, |ui| {
                 change = color_ui::picker(ui, control.key, t(control.label), current)
                     .owner(target)
@@ -5029,7 +5042,7 @@ fn width_popup(
         row_height,
         |ui| {
             ui.set_width((canvas.width() - 24.0).clamp(1.0, 206.0));
-            reserve_popup_scrollbar_space(ui);
+            widgets::reserve_scroll_bar_space(ui);
             let max_height = (canvas.height() - 32.0).clamp(1.0, 180.0);
             egui::ScrollArea::vertical()
                 .id_salt((control.key, "width_choices"))
@@ -5291,7 +5304,7 @@ fn shape_grid(
     const GAP: f32 = 4.0;
     const COLUMNS: f32 = 6.0;
 
-    reserve_popup_scrollbar_space(ui);
+    widgets::reserve_scroll_bar_space(ui);
     let available = canvas.size().min(ui.ctx().content_rect().size());
     let frame = egui::Frame::popup(ui.style()).total_margin().sum();
     let width = (available.x - frame.x - 8.0)
@@ -5803,16 +5816,6 @@ fn shape_tile(
         response.on_hover_text(name),
         activated.then_some(ShapePick::Choose(shape)),
     )
-}
-
-fn reserve_popup_scrollbar_space(ui: &mut Ui) {
-    let scroll = &mut ui.spacing_mut().scroll;
-    if scroll.floating {
-        // Floating bars otherwise intercept clicks on controls under their full hit area.
-        scroll.floating_allocated_width = scroll
-            .floating_allocated_width
-            .max(scroll.bar_width + scroll.bar_outer_margin);
-    }
 }
 
 fn width_presets(ui: &mut Ui, current: &mut f32, field: &'static str) {

@@ -2945,6 +2945,7 @@ impl ThinodaApp {
                             if self.workspace_blocked() {
                                 ui.disable();
                             }
+                            widgets::reserve_scroll_bar_space(ui);
                             self.ai_chat_panel(ui);
                         });
                 } else if self.inspector_visible(&ctx) {
@@ -2974,6 +2975,7 @@ impl ThinodaApp {
                             // survive turning a phone or tablet.
                             let content = egui::UiBuilder::new()
                                 .scope_id(egui::Id::unique("thinoda_inspector_content"));
+                            widgets::reserve_scroll_bar_space(ui);
                             ui.scope_builder(content, |ui| self.sidebar(ui));
                         });
                 }
@@ -11124,6 +11126,8 @@ impl ThinodaApp {
                 }
                 egui::ScrollArea::vertical()
                     .id_salt(("settings_page", self.dialogs.settings_tab as u8))
+                    // The divider of the page list must not touch the settings.
+                    .content_margin(Margin {left: if rail { 16 } else { 0 }, ..Default::default()})
                     .auto_shrink([false, false])
                     .min_scrolled_height(0.0)
                     .show(ui, |ui| {
