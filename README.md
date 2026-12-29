@@ -7,7 +7,7 @@ _Last updated: 2026-12-17 14:58:51 UTC (non-binding repository metadata)._ <!-- 
 *Give your thoughts shape.*
 
 ▶ **[Watch Thinoda in 5 minutes on YouTube](https://youtu.be/ia6kQUNY6KQ)**: a tour of
-mind maps, boards, Gantt charts and presentations.
+mind maps, boards, Gantt charts and presentations, with English subtitles.
 
 A cross-platform Rust editor for mind maps, diagrams and presentations.
 Open XMind, MindManager, draw.io and PowerPoint files in one workspace, then
