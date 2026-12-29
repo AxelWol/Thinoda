@@ -104,6 +104,16 @@ class WorkflowContractTests(unittest.TestCase):
         test_step = test_step.split("\n      - name:", 1)[0]
         self.assertIn('          RUST_TEST_THREADS: "1"\n', test_step)
 
+    def test_native_tests_limit_debug_info_in_ci_and_packaging(self):
+        # Full debug info filled the disk of the Linux x86 release runner for v1.1.0.
+        ci = job((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"), "test")
+        packaging = job((WORKFLOWS / "package-target.yml").read_text(encoding="utf-8"), "package")
+        test_step = packaging.split("      - name: Test on the native target\n", 1)[1]
+        test_step = test_step.split("\n      - name:", 1)[0]
+        for source in (ci, test_step):
+            for profile in ("DEV", "TEST"):
+                self.assertRegex(source, rf'(?m)^\s+CARGO_PROFILE_{profile}_DEBUG: "1"$')
+
     def test_macos_intel_settings_regressions_run_before_full_native_tests(self):
         ci = job((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"), "test")
         self.assertIn("macos-15-intel", ci)
