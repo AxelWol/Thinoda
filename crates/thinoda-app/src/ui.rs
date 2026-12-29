@@ -1125,6 +1125,9 @@ pub(crate) fn selection_menu_layout(
         .or_else(compact)
 }
 
+/// Room for the zoom level with its menu arrow in the status bar.
+const ZOOM_LEVEL_WIDTH: f32 = 64.0;
+
 /// Below this width the inspector pane opens from a right-edge rail one tab at a time.
 const COMPACT_INSPECTOR_WIDTH: f32 = 600.0;
 
@@ -1354,7 +1357,14 @@ pub(crate) fn menu_button(
 }
 
 fn scroll_row(ui: &mut Ui, salt: &'static str, width: f32, content: impl FnOnce(&mut Ui)) {
-    scroll_row_offset(ui, salt, width, Bar::Status.height(), None, content);
+    scroll_row_offset(
+        ui,
+        salt,
+        width,
+        Bar::Status.height_in(ui.ctx()),
+        None,
+        content,
+    );
 }
 
 fn board_label_edit_status(ui: &mut Ui, view: &MapView, width: f32) {
@@ -1374,7 +1384,7 @@ fn board_label_edit_status(ui: &mut Ui, view: &MapView, width: f32) {
         t("Enter: finish · Esc: cancel")
     };
     ui.add_sized(
-        vec2(width.max(0.0), Bar::Status.height()),
+        vec2(width.max(0.0), Bar::Status.height_in(ui.ctx())),
         egui::Label::new(
             RichText::new(format!("{} · {summary}", labels.label_editing)).size(Bar::Status.text()),
         )
@@ -1580,7 +1590,7 @@ fn scroll_arrows(
 
 /// Room the two scroll arrows of a bar take before the names.
 fn scroll_arrows_width(ui: &Ui, bar: Bar) -> f32 {
-    2.0 * (bar.height() + ui.spacing().item_spacing.x)
+    2.0 * (bar.height_in(ui.ctx()) + ui.spacing().item_spacing.x)
 }
 
 /// Shows the sheet names, `content_width` wide, in at most `names_width`.
@@ -1610,7 +1620,7 @@ fn sheet_scroll_row(
         ui,
         "sheet_tabs",
         names_width.min(content_width),
-        Bar::Status.height(),
+        Bar::Status.height_in(ui.ctx()),
         offset,
         content,
     );
@@ -1647,7 +1657,7 @@ fn document_tabs(
         .map_or_else(String::new, |doc| doc.key.clone());
     let active_changed = previous_active != active_key;
     let arrows_width = scroll_arrows_width(ui, bar);
-    let add_slot = bar.height() + ui.spacing().item_spacing.x;
+    let add_slot = bar.height_in(ui.ctx()) + ui.spacing().item_spacing.x;
     let available_names_width = (width - arrows_width - add_slot).max(0.0);
     let max_label_width =
         (available_names_width - Tokens::ICON_BUTTON - 12.0 - 2.0 * Tokens::SPACE_XS).max(28.0);
@@ -1693,14 +1703,18 @@ fn document_tabs(
     ) {
         offset = Some(target);
     }
-    let row_height = (bar.height() + Tokens::SPACE_S).min(ui.available_height().max(bar.height()));
+    let row_height = (bar.height_in(ui.ctx()) + Tokens::SPACE_S)
+        .min(ui.available_height().max(bar.height_in(ui.ctx())));
     let output = scroll_row_offset(ui, "document_tabs", names_width, row_height, offset, |ui| {
         for (index, label, text_width) in &tabs {
             let doc = &docs[*index];
             let (response, close) = ui
                 .push_id(&doc.key, |ui| {
                     let (rect, _) = ui.allocate_exact_size(
-                        vec2(text_width + Tokens::ICON_BUTTON + 12.0, bar.height()),
+                        vec2(
+                            text_width + Tokens::ICON_BUTTON + 12.0,
+                            bar.height_in(ui.ctx()),
+                        ),
                         Sense::hover(),
                     );
                     let hovered = ui.rect_contains_pointer(rect);
@@ -1787,13 +1801,14 @@ fn document_tabs(
             }
         }
     });
-    let (add_slot_rect, _) = ui.allocate_exact_size(vec2(bar.height(), row_height), Sense::hover());
+    let (add_slot_rect, _) =
+        ui.allocate_exact_size(vec2(bar.height_in(ui.ctx()), row_height), Sense::hover());
     let add_rect = egui::Rect::from_center_size(
         egui::pos2(
             add_slot_rect.center().x,
             tab_center_y.unwrap_or(add_slot_rect.center().y),
         ),
-        vec2(bar.height(), bar.height()),
+        vec2(bar.height_in(ui.ctx()), bar.height_in(ui.ctx())),
     );
     let mut add_ui = ui.new_child(
         egui::UiBuilder::new()
@@ -2117,6 +2132,7 @@ fn font_choice_with_mixed(
                 let response = ui
                     .add(
                         egui::TextEdit::singleline(&mut query)
+                            .align(egui::Align2::LEFT_CENTER)
                             .id(search_id)
                             .char_limit(thinoda_core::rich_text::MAX_INLINE_FONT_FAMILY_BYTES)
                             .hint_text(t("Search")),
@@ -2609,15 +2625,19 @@ impl ThinodaApp {
     }
 
     pub(crate) fn inspector_visible(&self, ctx: &Context) -> bool {
-        if self.studio_enabled() && compact_inspector_layout(ctx.content_rect().width()) {
+        if compact_inspector_layout(ctx.content_rect().width()) {
+            // An enlarged editor belongs to the panel: turning a phone or tablet upright
+            // must not hide it with its unapplied text.
             self.doc().is_some_and(|doc| doc.compact_inspector)
+                || crate::notes::enlarged_active(ctx)
+                || crate::equations::enlarged_active(ctx)
         } else {
             self.settings.show_format_panel
         }
     }
 
     pub(crate) fn set_inspector_visible(&mut self, ctx: &Context, visible: bool) {
-        if self.studio_enabled() && compact_inspector_layout(ctx.content_rect().width()) {
+        if compact_inspector_layout(ctx.content_rect().width()) {
             if let Some(doc) = self.doc_mut() {
                 doc.compact_inspector = visible;
             }
@@ -2852,7 +2872,7 @@ impl ThinodaApp {
                 } else if self.ribbon_active() {
                     56.0
                 } else {
-                    Tokens::TOOLBAR_HEIGHT
+                    Tokens::TOOLBAR_HEIGHT + Bar::Toolbar.height_in(&ctx) - Bar::Toolbar.height()
                 })
                 .frame(
                     egui::Frame::new()
@@ -2879,7 +2899,7 @@ impl ThinodaApp {
             }
             if show_doc {
                 egui::Panel::bottom("thinoda_statusbar")
-                    .exact_size(30.0)
+                    .exact_size(Bar::Status.height_in(&ctx) + 6.0)
                     .frame(
                         egui::Frame::new()
                             .fill(Palette::of(&ctx).surface)
@@ -2914,14 +2934,12 @@ impl ThinodaApp {
                         });
                 } else if self.inspector_visible(&ctx) {
                     let width = ctx.content_rect().width();
-                    let panel = if self.studio_enabled() && compact_inspector_layout(width) {
-                        egui::Panel::bottom("thinoda_studio_inspector")
-                            .exact_size(ui.available_height() * 0.56)
-                    } else if compact_inspector_layout(width) {
-                        // Leave room for the left toolbox and the right inspector rail, but never
-                        // drop below the content's 240pt minimum (long locales overflow narrower).
-                        egui::Panel::right("thinoda_format")
-                            .exact_size((width - 128.0).clamp(240.0, 320.0))
+                    let panel = if compact_inspector_layout(width) {
+                        // Short windows, as with an open screen keyboard, need more than a
+                        // share of the height to show a whole field.
+                        let height = ui.available_height();
+                        egui::Panel::bottom("thinoda_compact_inspector")
+                            .exact_size((height * 0.56).max((height - 40.0).clamp(0.0, 280.0)))
                     } else {
                         egui::Panel::right("thinoda_format")
                             .default_size(280.0)
@@ -2937,7 +2955,11 @@ impl ThinodaApp {
                             if self.workspace_blocked() {
                                 ui.disable();
                             }
-                            self.sidebar(ui);
+                            // The same id beside and below the map: focus and unapplied text
+                            // survive turning a phone or tablet.
+                            let content = egui::UiBuilder::new()
+                                .scope_id(egui::Id::unique("thinoda_inspector_content"));
+                            ui.scope_builder(content, |ui| self.sidebar(ui));
                         });
                 }
             }
@@ -3097,6 +3119,8 @@ impl ThinodaApp {
         if show_doc
             && compact_inspector_layout(ctx.content_rect().width())
             && !self.studio_enabled()
+            // The outline needs the full width; the main menu opens the panel there.
+            && self.mode == CenterMode::Map
             && !self.zen
             && !self.ai.chat.open
             && !self.any_modal_open()
@@ -3125,6 +3149,9 @@ impl ThinodaApp {
 
         if show_doc && self.search.open && !self.map_shot.active() && !self.printing.active() {
             self.search_bar(&ctx);
+        }
+        if !self.any_modal_open() && !self.dialogs.settings {
+            self.settle_ink();
         }
         if show_doc && !self.any_modal_open() && !self.dialogs.settings {
             self.ink_recovery_ui(&ctx);
@@ -3363,6 +3390,7 @@ impl ThinodaApp {
             || !d.imports.is_empty()
             || d.conflict.is_some()
             || d.rename_sheet.is_some()
+            || d.sheet_template.is_some()
             || d.delete_sheet.is_some()
             || !d.recovery.is_empty()
             || self.ai.prompt.is_some()
@@ -3468,7 +3496,7 @@ impl ThinodaApp {
                 }
             }
             bar.divider(ui);
-            let action_slot = bar.height() + ui.spacing().item_spacing.x;
+            let action_slot = bar.height_in(ui.ctx()) + ui.spacing().item_spacing.x;
             let min_tabs_width = scroll_arrows_width(ui, bar) + action_slot;
             let full_actions_width = 6.0 * action_slot;
             let show_actions = !compact_inspector_layout(header_width)
@@ -7231,6 +7259,7 @@ impl ThinodaApp {
                     let search = ui
                         .add(
                             TextEdit::singleline(&mut self.studio_home.query)
+                                .align(egui::Align2::LEFT_CENTER)
                                 .hint_text(t("Search templates"))
                                 .desired_width(ui.available_width().min(420.0)),
                         )
@@ -7243,29 +7272,13 @@ impl ThinodaApp {
                 }
                 let previous = self.template_category;
                 ui.horizontal_wrapped(|ui| {
-                    egui::ComboBox::from_id_salt("template_category")
-                        .selected_text(
-                            self.template_category
-                                .map_or(t("All"), |category| t(category.label())),
-                        )
-                        .width(ui.available_width().min(360.0))
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.template_category, None, t("All"));
-                            for category in templates::TemplateCategory::ALL {
-                                if category == templates::TemplateCategory::Software
-                                    && !self.settings.enable_software_board_features
-                                {
-                                    continue;
-                                }
-                                ui.selectable_value(
-                                    &mut self.template_category,
-                                    Some(category),
-                                    t(category.label()),
-                                );
-                            }
-                        })
-                        .response
-                        .accessible_name(t("Template Category"));
+                    let width = ui.available_width().min(360.0);
+                    crate::template_gallery::category_choice(
+                        ui,
+                        &mut self.template_category,
+                        self.settings.enable_software_board_features,
+                        width,
+                    );
                     if self.template_category.is_some()
                         && ui.button(t("All templates")).clicked()
                         && widgets::touch_activation_allowed(ui.ctx())
@@ -7698,6 +7711,7 @@ impl ThinodaApp {
                                     let r = ui
                                         .add(
                                             TextEdit::singleline(&mut text)
+                                                .align(egui::Align2::LEFT_CENTER)
                                                 .id(te_id)
                                                 .lock_focus(true)
                                                 .hint_text(t("Topic title"))
@@ -8052,8 +8066,7 @@ impl ThinodaApp {
     fn bottom_bar(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let touch_allowed = widgets::touch_activation_allowed(&ctx);
-        let compact_studio =
-            self.studio_enabled() && compact_inspector_layout(ctx.content_rect().width());
+        let phone = compact_inspector_layout(ctx.content_rect().width());
         let mut cmd = None;
         let Some(d) = self.docs.get_mut(self.active) else {
             return;
@@ -8077,7 +8090,7 @@ impl ThinodaApp {
             ctx.request_repaint();
         }
         ui.horizontal_centered(|ui| {
-            let height = Bar::Status.height();
+            let height = Bar::Status.height_in(ui.ctx());
             let add_width = height;
             let show_badge = ui.available_width() >= crate::brand::GITHUB_BADGE_MIN_BAR_WIDTH;
             let badge_width = if show_badge { height } else { 0.0 };
@@ -8099,17 +8112,20 @@ impl ThinodaApp {
                 - label_width
                 - gaps * ui.spacing().item_spacing.x)
                 .max(0.0);
+            let arrows = !phone || d.doc.workbook().sheets.len() > 1;
             let tabs_width = if self.settings.show_status_bar {
                 // Keep a whole truncated tab visible between the arrows and status controls.
-                let min_tabs_width = scroll_arrows_width(ui, Bar::Status)
-                    + ui.spacing().interact_size.x
+                let min_tabs_width = if arrows {
+                    scroll_arrows_width(ui, Bar::Status)
+                } else {
+                    0.0
+                } + ui.spacing().interact_size.x
                     + 2.0 * Tokens::SPACE_XS
                     + ui.spacing().item_spacing.x;
                 (width * 0.4).max(min_tabs_width.min(width))
             } else {
                 width
             };
-            let arrows = !compact_studio || d.doc.workbook().sheets.len() > 1;
             let spacing = ui.spacing().item_spacing.x;
             let names_width = if arrows {
                 (tabs_width - scroll_arrows_width(ui, Bar::Status)).max(0.0)
@@ -8186,7 +8202,10 @@ impl ThinodaApp {
                             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                             // Create, edit, clipboard, order, export, then the destructive row.
                             for group in [
-                                &[("New Sheet", Cmd::NewSheet)][..],
+                                &[
+                                    ("New Sheet", Cmd::NewSheet),
+                                    ("New Sheet from Template…", Cmd::SheetTemplates),
+                                ][..],
                                 &[
                                     ("Rename Sheet", Cmd::RenameSheet),
                                     ("Duplicate Sheet", Cmd::DuplicateSheet),
@@ -8271,7 +8290,7 @@ impl ThinodaApp {
                 .clicked()
                 && touch_allowed
             {
-                cmd = Some(Cmd::NewSheet);
+                cmd = Some(Cmd::SheetTemplates);
             }
             ui.add_space((names_width - content_width).max(0.0));
             if self.settings.show_status_bar {
@@ -8282,20 +8301,30 @@ impl ThinodaApp {
                         CenterMode::Map => (icons::MAP, "Map", "Outliner"),
                         CenterMode::Outliner => (icons::OUTLINER, "Outliner", "Map"),
                     };
-                    let view = status_button(
-                        ui,
-                        BarButton::icon(icon, &format!("{}: {}", t("View"), t(current)))
-                            .label(t(current))
-                            .hint(&format!(
-                                "{} ({})",
-                                t(next),
-                                ctx.format_shortcut(&egui::KeyboardShortcut::new(
-                                    Modifiers::COMMAND.plus(Modifiers::SHIFT),
-                                    Key::O
-                                ))
-                            ))
-                            .max_width(controls_width),
+                    let name = format!("{}: {}", t("View"), t(current));
+                    let hint = format!(
+                        "{} ({})",
+                        t(next),
+                        ctx.format_shortcut(&egui::KeyboardShortcut::new(
+                            Modifiers::COMMAND.plus(Modifiers::SHIFT),
+                            Key::O
+                        ))
                     );
+                    let icon_only = BarButton::icon(icon, &name).hint(&hint);
+                    let labeled = BarButton::icon(icon, &name)
+                        .label(t(current))
+                        .hint(&hint)
+                        .max_width(controls_width);
+                    // The zoom level, or both outline buttons, must fit next to it.
+                    let others =
+                        2.0 * (height + spacing) + ZOOM_LEVEL_WIDTH.max(height) + 2.0 * spacing;
+                    let view = if phone && labeled.width(ui, Bar::Status) + others > controls_width
+                    {
+                        icon_only
+                    } else {
+                        labeled
+                    };
+                    let view = status_button(ui, view);
                     if view.clicked() && touch_allowed {
                         cmd = Some(Cmd::ToggleOutliner);
                     }
@@ -8374,7 +8403,8 @@ impl ThinodaApp {
                     let counts = format!("{topics} · {}: {words}", t("Words"));
                     let counts = BarButton::text(&counts, t("Statistics")).menu();
                     // The menu lists the words when only the topics fit.
-                    let counts = if counts.width(ui, Bar::Status) <= controls_width {
+                    let room = controls_width - (ui.cursor().left() - left);
+                    let counts = if counts.width(ui, Bar::Status) <= room {
                         counts
                     } else {
                         BarButton::text(&topics, t("Statistics")).menu()
@@ -10002,7 +10032,7 @@ impl ThinodaApp {
                             if self.search.show_replace {
                                 widgets::section_heading(ui, t("Replace with"));
                                 ui.add(
-                                    TextEdit::singleline(&mut self.search.replace)
+                                    TextEdit::singleline(&mut self.search.replace).align(egui::Align2::LEFT_CENTER)
                                         .hint_text(t("Replace"))
                                         .desired_width(ui.available_width()),
                                 )
@@ -10759,6 +10789,7 @@ impl ThinodaApp {
         }
 
         // Rename sheet.
+        self.sheet_template_dialog(ctx);
         if let Some(mut draft) = self.dialogs.rename_sheet.take() {
             let valid = self.doc().is_some_and(|doc| {
                 doc.key == draft.document_key
@@ -10795,6 +10826,7 @@ impl ThinodaApp {
                             let r = ui
                                 .add(
                                     TextEdit::singleline(&mut draft.name)
+                                        .align(egui::Align2::LEFT_CENTER)
                                         .id(edit_id)
                                         .lock_focus(draft.ime_composing)
                                         .desired_width(f32::INFINITY),
@@ -11448,7 +11480,7 @@ pub(crate) fn buffered_text(
     }
     ui.data_mut(|data| data.insert_temp(source_id, current.to_owned()));
     let edit = if rows == 0 {
-        TextEdit::singleline(&mut buf)
+        TextEdit::singleline(&mut buf).align(egui::Align2::LEFT_CENTER)
     } else {
         TextEdit::multiline(&mut buf).desired_rows(rows)
     };

@@ -150,7 +150,7 @@ Measure in egui logical points. Use the spacing steps in `thinoda-ui`’s
 | Projects | Center up to 1080 with at least 40 on each side. | Below 620 available points, use 14-point margins. |
 | Starters | Three equal columns. Keep Open File… by the heading. | Below 620 **content** points, stack three 88-point rows. Move link import below the strip, not Open. |
 | Lists | Recent gets 55% beside Import and Export. | Below 700 content points, put format guidance after the files. |
-| Studio inspector | Right panel, initially 280, adjustable from 240 to 420. | Below 600 **viewport** points, the optional bottom panel takes 56% of the height between header and status bar. Keep its close control and wrap the tabs. |
+| Inspector | Right panel, initially 280, adjustable from 240 to 420. | Below 600 **viewport** points, the optional bottom panel takes 56% of the height between header and status bar. Keep its close control and wrap the tabs. |
 
 ## Elevation & Depth
 
@@ -188,6 +188,12 @@ while their menu is open.
 | `Bar::Toolbar` | 28 | 20 | 13 | Classic header, Gantt toolbar |
 | `Bar::Status` | 24 | 16 | 13 | Status bar |
 
+On devices operated by finger (`thinoda_ui::widgets::touch_device`: iOS, Android
+and browsers whose main pointer is coarse) `Bar::height_in` returns 40 for
+`Bar::Toolbar` and 36 for `Bar::Status`; buttons, lists and fields are 36 high.
+Lay out rows with `height_in`, not with `height`. The size is fixed at the start,
+so controls never move under a finger.
+
 - Text that is not a control uses `Bar::label`, or `Bar::label_within` to
   shorten it with an ellipsis. Separate groups with `Bar::divider`, not with
   frames.
@@ -198,7 +204,7 @@ while their menu is open.
   arrow; an icon-only button does not.
 - Name a control for assistive technology even if it shows a value. The zoom
   button shows “100%” and is called Zoom.
-- Keep **New Sheet** directly after the last sheet tab. The controls behind it
+- **New Sheet** opens the template dialog. Keep it directly after the last sheet tab. The controls behind it
   do not move when sheets are added or renamed.
 
 ### Editor header
@@ -268,6 +274,10 @@ records which controls stay direct and why.
 ### Do
 
 - **Do** check translated labels, scaling and keyboard focus in both themes.
+- **Do** pass dialog actions to `add_enabled(…, widgets::secondary(…))`.
+  `add_enabled_ui` squeezes the last button of a full row instead of wrapping it.
+- **Do** check new dialogs with `tests/mobile_layout.rs`: phones upright and
+  sideways, tablets, both layouts.
 - **Do** keep the Outliner reachable and honor cancelled touches.
 
 ### Don't

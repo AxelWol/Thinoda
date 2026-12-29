@@ -342,6 +342,7 @@ impl ThinodaApp {
                         let label = ui.strong(t("Theme name"));
                         ui.add(
                             egui::TextEdit::singleline(&mut draft.theme.name)
+                                .align(egui::Align2::LEFT_CENTER)
                                 .desired_width(f32::INFINITY),
                         )
                         .labelled_by(label.id);

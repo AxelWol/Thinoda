@@ -11,7 +11,12 @@ use thinoda_core::{
     templates::{self, TemplateCategory, TemplateInfo},
 };
 
-use crate::i18n::{Lang, t, t_in};
+use thinoda_ui::widgets;
+
+use crate::{
+    app::{Cmd, ThinodaApp},
+    i18n::{Lang, t, t_in},
+};
 
 pub(crate) enum GalleryAction {
     Navigate(TemplateCategory),
@@ -314,6 +319,146 @@ pub(crate) fn show(
         ui.add_space(16.0);
     }
     action
+}
+
+/// What the user chose so far in the New Sheet dialog.
+pub(crate) struct SheetTemplates {
+    category: Option<TemplateCategory>,
+    choice: Option<&'static str>,
+    query: String,
+}
+
+impl Default for SheetTemplates {
+    fn default() -> Self {
+        Self {
+            category: None,
+            // Create adds a mind map unless another template is chosen.
+            choice: Some("mind-map"),
+            query: String::new(),
+        }
+    }
+}
+
+impl ThinodaApp {
+    /// Choose the template of a sheet to add to the open document.
+    pub(crate) fn sheet_template_dialog(&mut self, ctx: &egui::Context) {
+        let Some(mut draft) = self.dialogs.sheet_template.take() else {
+            return;
+        };
+        if self.doc().is_none() {
+            return;
+        }
+        let software = self.settings.enable_software_board_features;
+        let touch_allowed = widgets::touch_activation_allowed(ctx);
+        let mut cancel = false;
+        let response =
+            thinoda_ui::Dialog::new(egui::Id::unique("thinoda_sheet_template"), t("New Sheet"))
+                .icon(thinoda_ui::icons::SHEET)
+                .labels(&crate::i18n::dialog_labels())
+                .modal(true)
+                .close_on_backdrop(true)
+                .default_width(760.0)
+                .default_height(600.0)
+                .min_size(vec2(280.0, 220.0))
+                .show_with_footer(
+                    ctx,
+                    &[t("Create"), t("Cancel")],
+                    |ui| {
+                        let mut create = None;
+                        let previous = draft.category;
+                        ui.horizontal_wrapped(|ui| {
+                            let width = ui.available_width();
+                            let field = if width < 460.0 {
+                                width
+                            } else {
+                                (width - ui.spacing().item_spacing.x) / 2.0
+                            };
+                            let search = ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut draft.query)
+                                        .align(egui::Align2::LEFT_CENTER)
+                                        .hint_text(t("Search templates"))
+                                        .desired_width(field - 8.0),
+                                )
+                                .accessible_name(t("Search templates"));
+                            if search.changed() {
+                                draft.choice = None;
+                            }
+                            category_choice(ui, &mut draft.category, software, field);
+                        });
+                        if previous != draft.category {
+                            draft.choice = None;
+                        }
+                        ui.add_space(12.0);
+                        if !draft.query.trim().is_empty() {
+                            create = search(
+                                ui,
+                                draft.category,
+                                &mut draft.choice,
+                                software,
+                                &draft.query,
+                            );
+                        } else {
+                            match show(
+                                ui,
+                                draft.category,
+                                &mut draft.choice,
+                                &self.settings.recent_templates,
+                                software,
+                            ) {
+                                Some(GalleryAction::Navigate(category)) => {
+                                    draft.category = Some(category);
+                                    draft.choice = None;
+                                }
+                                Some(GalleryAction::Create(id)) => create = Some(id),
+                                None => {}
+                            }
+                        }
+                        (create, draft.choice)
+                    },
+                    |ui, (mut create, choice)| {
+                        if ui
+                            .add_enabled(choice.is_some(), widgets::primary(ui, t("Create")))
+                            .clicked()
+                            && touch_allowed
+                        {
+                            create = choice;
+                        }
+                        if widgets::secondary_button(ui, t("Cancel")).clicked() && touch_allowed {
+                            cancel = true;
+                        }
+                        create
+                    },
+                );
+        if let Some(id) = response.inner.flatten() {
+            self.exec(ctx, Cmd::NewSheetFromTemplate(id));
+        } else if !cancel && !(response.close_requested && touch_allowed) {
+            self.dialogs.sheet_template = Some(draft);
+        }
+    }
+}
+
+/// The template groups as a drop-down list, with “All” first.
+pub(crate) fn category_choice(
+    ui: &mut Ui,
+    category: &mut Option<TemplateCategory>,
+    software_enabled: bool,
+    width: f32,
+) {
+    egui::ComboBox::from_id_salt("template_category")
+        .selected_text(category.map_or(t("All"), |category| t(category.label())))
+        .width(width)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(category, None, t("All"));
+            for group in TemplateCategory::ALL {
+                if group == TemplateCategory::Software && !software_enabled {
+                    continue;
+                }
+                ui.selectable_value(category, Some(group), t(group.label()));
+            }
+        })
+        .response
+        .accessible_name(t("Template Category"));
 }
 
 #[cfg(test)]

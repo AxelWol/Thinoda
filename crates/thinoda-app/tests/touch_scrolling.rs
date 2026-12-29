@@ -1476,6 +1476,8 @@ fn sheet_controls(h: &mut Harness<'_, ThinodaApp>) {
         .focus();
     h.key_press(egui::Key::Space);
     h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, t("Create")).click();
+    h.run_steps(4);
     assert_eq!(h.state().doc().unwrap().doc.workbook().sheets.len(), 3);
     h.state_mut()
         .exec(&ctx, Cmd::Canvas(thinoda_canvas::Action::Undo));

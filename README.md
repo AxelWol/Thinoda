@@ -593,6 +593,9 @@ those system-owned controls. WinGet publishing remains paused.
 - Sheet menu and sheet-tab context menu offer Copy/Paste of complete sheets through
   the OS clipboard (including across Thinoda instances), and Save Sheet As for a
   separate `.thinoda`/`.xmind` copy without changing the source save state.
+  The **+** button after the last sheet tab, and **New Sheet from Template…** in both
+  menus, add a sheet to the open file: choose a template from its group or search for
+  it. A mind map is preselected, and adding the sheet is one undo step.
   **Sheet > New Sheet from Topic** (also under **Structure** on a topic) copies a branch with its owned annotations and internal
   relationships; relationships to topics outside the branch remain in the original sheet.
   **Settings > General > Confirm sheet deletion** asks before removing a sheet.
@@ -621,6 +624,14 @@ those system-owned controls. WinGet publishing remains paused.
   guaranteed. The original document and its save destination are retained.
 - Floating editing toolbar with a `+` insert menu, selection-aware topic toolbar, child/sibling plus connectors,
   and contextual right-click actions
+- Drawing with a finger, pen or mouse never opens a dialog. Lifting the pen finishes the
+  stroke; if the system interrupts it, the part already drawn is kept as one undo step.
+  Resting a second finger after a short dot drops the dot. Only a stroke restored after
+  a crash asks what to do with it.
+- Phones and tablets get taller buttons, lists and fields. Below 600 points, both
+  layouts open Format, Symbols and the AI chat under the map instead of beside it, and
+  fold the board tools into one button. Computers keep their compact controls, also
+  with a touch screen.
 - Touch navigation in the shared desktop/web canvas: drag empty background with
   one finger to pan; use two fingers to pan and pinch simultaneously, keeping the
   map point under the gesture center. Pinch uses the same 10%-500% map-zoom limits

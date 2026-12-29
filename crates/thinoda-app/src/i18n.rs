@@ -637,6 +637,22 @@ const DE: &[(&str, &str)] = &[
         "Finish the active text editor before drawing again.",
         "Beenden Sie die aktive Textbearbeitung, bevor Sie erneut zeichnen.",
     ),
+    (
+        "Finish the current stroke, then try again.",
+        "Beenden Sie den aktuellen Strich und versuchen Sie es dann erneut.",
+    ),
+    (
+        "The stroke was not recorded. Please draw it again.",
+        "Der Strich wurde nicht erfasst. Bitte zeichnen Sie ihn erneut.",
+    ),
+    (
+        "Locked objects cannot be erased.",
+        "Gesperrte Objekte können nicht radiert werden.",
+    ),
+    (
+        "This part cannot be erased because it would change the frame clipping.",
+        "Dieser Teil kann nicht radiert werden, weil sich dadurch der Rahmenzuschnitt ändern würde.",
+    ),
     // Offline board guide.
     (
         "If the selected-topic toolbar cannot fit, use the main menu or the topic's context menu.",
@@ -2843,6 +2859,10 @@ const DE: &[(&str, &str)] = &[
         "Labels ordnen Themen ohne Titeländerung. Notizen und Hyperlinks sind in der Seitenleiste verfügbar. Strg+F sucht; Strg+H öffnet das Ersetzen, wahlweise über alle Blätter.",
     ),
     (
+        "The plus button after the last sheet tab adds a sheet to the open file. Choose a template from the groups or search for one.",
+        "Das Plus hinter dem letzten Blattregister fügt der geöffneten Datei ein Blatt hinzu. Wähle eine Vorlage aus den Gruppen oder suche danach.",
+    ),
+    (
         "Right-click a sheet tab to rename, duplicate, copy, paste, delete or save it separately. Sheet > New Sheet from Topic copies a branch. External relationships stay on the original sheet.",
         "Per Rechtsklick auf ein Blattregister kannst du das Blatt umbenennen, duplizieren, kopieren, einfügen, löschen oder separat speichern. Blatt > Neues Blatt aus Thema kopiert einen Zweig. Externe Beziehungen bleiben im Ursprungsblatt.",
     ),
@@ -3096,6 +3116,7 @@ const DE: &[(&str, &str)] = &[
         "Ausrichten erfordert freie Themen; verteilt werden Mittelpunkte, nicht Kanten.",
     ),
     ("New Sheet from Topic", "Neues Blatt aus Thema"),
+    ("New Sheet from Template…", "Neues Blatt aus Vorlage…"),
     (
         "External relationships remain only in the original sheet",
         "Externe Beziehungen verbleiben nur im ursprünglichen Blatt",
@@ -6832,6 +6853,10 @@ mod tests {
             "This operation would change frame clipping. Copy the samples or discard the gesture.",
             "Adjust ink simplification and retry, or copy the samples and discard the gesture.",
             "Finish the active text editor before drawing again.",
+            "Finish the current stroke, then try again.",
+            "The stroke was not recorded. Please draw it again.",
+            "Locked objects cannot be erased.",
+            "This part cannot be erased because it would change the frame clipping.",
         ];
         for key in keys {
             for language in Lang::ALL {

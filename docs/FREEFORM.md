@@ -1294,8 +1294,11 @@ recorded in [WEB-STARTUP.md](WEB-STARTUP.md#browser-accessibility-checkpoint).
   Native keyboard, light/dark, compact-window, per-gesture and undo/redo checks
   cover the slice; physical touch, screen readers and realistic performance
   remain separate acceptance gates.
-- Ink gestures commit atomically, and pending or rejected gestures are exposed
-  for review, retry where safe, or cancellation rather than silently discarded.
+- Ink gestures commit atomically. The app finishes an interrupted pen or
+  highlighter stroke by itself and keeps what was drawn as one undoable edit. An
+  interrupted eraser or lasso, and a short dot followed by a second finger, change
+  nothing. Only ink restored after a crash is shown for review, retry or
+  cancellation.
   The bounded [pending-ink recovery checkpoint](#pending-ink-recovery-checkpoint-critique)
   records crash-recovery behavior and its limitations.
 - A touch-host regression checks captured style and pressure through one stroke,

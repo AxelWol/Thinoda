@@ -132,7 +132,7 @@ impl ThinodaApp {
         .show_with_footer(ctx, &[t("Save prompt"), t("Cancel")], |ui| {
                     widgets::caption(ui, t("Prompts are saved locally in settings. Do not include passwords or secrets."));
                     let name = ui.label(t("Prompt name"));
-                    ui.add(egui::TextEdit::singleline(&mut editor.prompt.name)
+                    ui.add(egui::TextEdit::singleline(&mut editor.prompt.name).align(egui::Align2::LEFT_CENTER)
                         .id(egui::Id::unique("saved_prompt_name"))
                         .char_limit(ai_prompts::MAX_NAME_BYTES)
                         .desired_width(f32::INFINITY)).labelled_by(name.id);

@@ -220,18 +220,133 @@ fn touch_pointer(
     issue
 }
 
+/// A crash-recovered stroke whose retry failed, the only ink that asks for a decision.
 fn failed_drawing(h: &mut Harness<'_, ThinodaApp>) {
-    h.state_mut()
-        .doc_mut()
-        .unwrap()
-        .view
-        .ink_settings
-        .finish
-        .tolerance = -1.0;
     let p = start(h);
     move_to(h, p + vec2(30.0, 12.0));
+    move_to(h, p + vec2(60.0, 20.0));
+    let doc = h.state_mut().doc_mut().unwrap();
+    let payload = doc.pending_ink_for_recovery(false).unwrap();
+    doc.discard_pending_ink();
     release(h, p + vec2(60.0, 20.0));
+    let doc = h.state_mut().doc_mut().unwrap();
+    doc.restore_pending_ink(&payload).unwrap();
+    doc.view.ink_settings.finish.tolerance = -1.0;
+    assert!(doc.retry_pending_ink().is_err());
+    h.run_steps(2);
     assert!(h.state().doc().unwrap().view.has_released_ink_gesture());
+}
+
+fn ink_strokes(h: &Harness<'_, ThinodaApp>, doc: usize) -> Vec<thinoda_core::InkStroke> {
+    let objects = &h.state().docs[doc].doc.sheet().canvas.objects;
+    objects
+        .iter()
+        .filter_map(|object| match &object.kind {
+            CanvasObjectKind::Ink(stroke) => Some(stroke.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn assert_no_ink_dialog(h: &Harness<'_, ThinodaApp>) {
+    for label in [
+        "Pending ink gesture",
+        "Retry ink",
+        "Discard ink",
+        "Dismiss ink feedback",
+    ] {
+        assert!(h.query_by_label(label).is_none(), "{label}");
+    }
+}
+
+fn toasted(h: &Harness<'_, ThinodaApp>, text: &str) -> bool {
+    h.state().toasts.texts().any(|toast| toast == text)
+}
+
+#[test]
+fn drawing_with_mouse_touch_and_pen_never_opens_a_dialog() {
+    let mut h = harness();
+    let p = start(&mut h);
+    h.run_steps(3);
+    assert_no_ink_dialog(&h);
+    move_to(&mut h, p + vec2(40.0, 10.0));
+    h.run_steps(3);
+    assert_no_ink_dialog(&h);
+    release(&mut h, p + vec2(60.0, 20.0));
+    assert_eq!(ink_strokes(&h, 0).len(), 1);
+
+    touch(&mut h, TouchPhase::Start, p, Some(0.2));
+    h.run_steps(3);
+    assert_no_ink_dialog(&h);
+    touch(&mut h, TouchPhase::Move, p + vec2(30.0, 40.0), Some(0.5));
+    assert!(h.state().doc().unwrap().view.has_pending_ink_gesture());
+    h.run_steps(3);
+    assert_no_ink_dialog(&h);
+    touch(&mut h, TouchPhase::End, p + vec2(60.0, 40.0), Some(0.8));
+    h.run_steps(2);
+    assert_eq!(ink_strokes(&h, 0).len(), 2);
+
+    let mut matcher = PenInputMatcher::default();
+    let press = PointerPhase::Press(PointerButton::Primary);
+    let up = PointerPhase::Release(PointerButton::Primary);
+    let q = p + vec2(0.0, 60.0);
+    pen(&mut h, &mut matcher, press, q, 0.2);
+    h.run_steps(3);
+    assert_no_ink_dialog(&h);
+    pen(
+        &mut h,
+        &mut matcher,
+        PointerPhase::Move,
+        q + vec2(30.0, 5.0),
+        0.6,
+    );
+    h.run_steps(3);
+    assert_no_ink_dialog(&h);
+    pen(&mut h, &mut matcher, up, q + vec2(60.0, 5.0), 0.8);
+    h.run_steps(2);
+    assert_eq!(ink_strokes(&h, 0).len(), 3);
+    assert!(ink_strokes(&h, 0)[2].pressure.is_some());
+    assert_no_ink_dialog(&h);
+}
+
+#[test]
+fn a_second_finger_drops_a_dot_but_keeps_a_drawn_stroke() {
+    for (length, strokes) in [(6.0, 0), (120.0, 1)] {
+        let mut h = harness();
+        let canvas = h.state().doc().unwrap().view.canvas_rect();
+        let p = canvas.left_top() + vec2(canvas.width() * 0.3, canvas.height() * 0.65);
+        h.hover_at(p);
+        h.run_steps(1);
+        touch(&mut h, TouchPhase::Start, p, Some(0.2));
+        touch(&mut h, TouchPhase::Move, p + vec2(length, 0.0), Some(0.5));
+        h.event(Event::Touch {
+            device_id: TouchDeviceId(1),
+            id: TouchId(2),
+            phase: TouchPhase::Start,
+            pos: p + vec2(200.0, 40.0),
+            force: Some(0.4),
+        });
+        h.run_steps(3);
+        assert_no_ink_dialog(&h);
+        let doc = h.state().doc().unwrap();
+        assert!(!doc.has_unresolved_ink());
+        assert_eq!(doc.is_dirty(), strokes > 0);
+        assert_eq!(ink_strokes(&h, 0).len(), strokes, "{length}");
+        h.event(Event::Touch {
+            device_id: TouchDeviceId(1),
+            id: TouchId(2),
+            phase: TouchPhase::End,
+            pos: p + vec2(200.0, 40.0),
+            force: None,
+        });
+        touch(&mut h, TouchPhase::End, p + vec2(length, 0.0), None);
+        h.run_steps(3);
+        assert_eq!(ink_strokes(&h, 0).len(), strokes);
+        touch(&mut h, TouchPhase::Start, p, Some(0.4));
+        touch(&mut h, TouchPhase::End, p + vec2(40.0, 0.0), Some(0.7));
+        h.run_steps(2);
+        assert_eq!(ink_strokes(&h, 0).len(), strokes + 1);
+    }
 }
 
 fn close_event(app: &mut ThinodaApp, viewport: ViewportId) -> Vec<ViewportCommand> {
@@ -648,7 +763,7 @@ fn queued_synthetic_touch_buttons_do_not_block_a_real_touch_stroke() {
 }
 
 #[test]
-fn unmatched_touch_pointer_reports_feedback_before_allowing_mouse_input() {
+fn unmatched_touch_pointer_gives_notice_and_allows_mouse_input() {
     let scratch = Scratch::new();
     let path = scratch.path().join("unmatched-touch-pointer.thinoda");
     let mut h = harness();
@@ -662,20 +777,15 @@ fn unmatched_touch_pointer_reports_feedback_before_allowing_mouse_input() {
     );
     h.run_steps(1);
     let doc = h.state().doc().unwrap();
-    assert!(doc.has_unresolved_ink());
-    assert!(!doc.view.has_pending_ink_gesture());
+    assert!(!doc.has_unresolved_ink());
+    assert!(!doc.is_dirty());
     assert!(doc.doc.sheet().canvas.objects.is_empty());
-    assert!(
-        h.query_by_label(
-            "Touch pointer input could not be matched. Check the gesture or dismiss this message."
-        )
-        .is_some()
-    );
-    assert!(!h.state_mut().save_active_to(&path, false));
-    assert!(!path.exists());
-    h.get_by_role_and_label(Role::Button, "Dismiss ink feedback")
-        .click();
-    h.run_steps(2);
+    assert_no_ink_dialog(&h);
+    assert!(toasted(
+        &h,
+        "The stroke was not recorded. Please draw it again."
+    ));
+    assert!(h.state_mut().save_active_to(&path, false));
     let mouse_start = start(&mut h);
     move_to(&mut h, mouse_start + vec2(40.0, 20.0));
     release(&mut h, mouse_start + vec2(80.0, 40.0));
@@ -728,21 +838,15 @@ fn unmatched_first_pen_reports_the_lost_start_and_does_not_commit_mouse_ink() {
     }
     h.run_steps(2);
     let doc = h.state().doc().unwrap();
-    assert!(doc.has_unresolved_ink());
+    assert!(!doc.has_unresolved_ink());
+    assert!(!doc.is_dirty());
     assert!(doc.doc.sheet().canvas.objects.is_empty());
-    assert!(!doc.view.has_pending_ink_gesture());
-    assert!(
-        h.query_by_label(
-            "Pen input could not be matched. No stroke was started; dismiss this message and try again."
-        )
-        .is_some()
-    );
-    assert!(!h.state_mut().save_active_to(&path, false));
-    assert!(!path.exists());
-    h.get_by_role_and_label(Role::Button, "Dismiss ink feedback")
-        .click();
-    h.run_steps(2);
-    assert!(!h.state().doc().unwrap().has_unresolved_ink());
+    assert_no_ink_dialog(&h);
+    assert!(toasted(
+        &h,
+        "The stroke was not recorded. Please draw it again."
+    ));
+    assert!(h.state_mut().save_active_to(&path, false));
     let mouse_start = start(&mut h);
     move_to(&mut h, mouse_start + vec2(40.0, 20.0));
     release(&mut h, mouse_start + vec2(80.0, 40.0));
@@ -754,7 +858,7 @@ fn unmatched_first_pen_reports_the_lost_start_and_does_not_commit_mouse_ink() {
 }
 
 #[test]
-fn rejected_touch_samples_stay_visible_and_copyable_until_explicit_discard() {
+fn rejected_touch_samples_are_skipped_and_the_stroke_is_kept() {
     let mut h = harness();
     let canvas = h.state().doc().unwrap().view.canvas_rect();
     let p = canvas.left_top() + vec2(canvas.width() * 0.3, canvas.height() * 0.65);
@@ -764,49 +868,19 @@ fn rejected_touch_samples_stay_visible_and_copyable_until_explicit_discard() {
     touch(&mut h, TouchPhase::Move, p + vec2(15.0, 0.0), Some(1.5));
     touch(&mut h, TouchPhase::End, p + vec2(30.0, 0.0), Some(0.8));
     h.run_steps(2);
+    assert_no_ink_dialog(&h);
     let doc = h.state().doc().unwrap();
-    assert!(doc.view.has_released_ink_gesture());
-    assert!(doc.view.pending_ink_has_rejected_input());
+    assert!(!doc.has_unresolved_ink());
     assert!(doc.is_dirty());
-    assert!(
-        h.get_by_role_and_label(Role::Button, "Retry ink")
-            .accesskit_node()
-            .is_disabled()
-    );
-    h.get_by_role_and_label(Role::Button, "Copy ink samples")
-        .click();
-    h.run_steps(1);
-    let copied = h
-        .output()
-        .platform_output
-        .commands
-        .iter()
-        .find_map(|command| match command {
-            egui::OutputCommand::CopyText(text) => Some(text.as_str()),
-            _ => None,
-        })
-        .unwrap();
-    assert!(copied.contains("InvalidSample"));
-    assert!(copied.contains("Input source: Some(Touch"));
-    assert!(copied.contains("1.5"));
-    assert!(copied.contains("0.2"));
-    assert!(copied.contains("0.8"));
-    let before = h.state().doc().unwrap().view.pending_ink_samples().to_vec();
-    h.state_mut().approved_close = Some(CloseIntent::Quit);
-    let commands = close_event(h.state_mut(), ViewportId::ROOT);
-    assert!(commands.contains(&ViewportCommand::CancelClose));
-    assert!(h.state().approved_close.is_none());
-    assert_eq!(h.state().docs.len(), 1);
-    assert_eq!(h.state().doc().unwrap().view.pending_ink_samples(), before);
-    h.run_steps(2);
-    h.get_by_role_and_label(Role::Button, "Discard ink").click();
-    h.run_steps(2);
-    assert!(!h.state().doc().unwrap().has_unresolved_ink());
-    assert!(!h.state().doc().unwrap().is_dirty());
+    let strokes = ink_strokes(&h, 0);
+    assert_eq!(strokes.len(), 1);
+    assert_eq!(strokes[0].pressure.as_deref(), Some(&[0.2, 0.8][..]));
+    assert!(h.state_mut().doc_mut().unwrap().doc.undo());
+    assert!(ink_strokes(&h, 0).is_empty());
 }
 
 #[test]
-fn rejected_first_sample_is_dirty_and_blocks_close_even_without_a_gesture() {
+fn a_rejected_start_gives_notice_without_blocking_the_document() {
     let mut h = harness();
     h.state_mut().doc_mut().unwrap().view.ink_settings.width = -1.0;
     let canvas = h.state().doc().unwrap().view.canvas_rect();
@@ -820,17 +894,15 @@ fn rejected_first_sample_is_dirty_and_blocks_close_even_without_a_gesture() {
         modifiers: Modifiers::NONE,
     });
     h.run_steps(2);
-    assert!(!h.state().doc().unwrap().view.has_pending_ink_gesture());
-    assert!(h.state().doc().unwrap().has_unresolved_ink());
-    assert!(h.state().doc().unwrap().is_dirty());
-    h.state_mut().request_close_tab(0);
-    assert_eq!(h.state().docs.len(), 1);
-    h.run_steps(2);
-    h.get_by_role_and_label(Role::Button, "Dismiss ink feedback")
-        .click();
-    h.run_steps(2);
-    assert!(!h.state().doc().unwrap().has_unresolved_ink());
-    assert!(!h.state().doc().unwrap().is_dirty());
+    assert_no_ink_dialog(&h);
+    let doc = h.state().doc().unwrap();
+    assert!(!doc.view.has_pending_ink_gesture());
+    assert!(!doc.has_unresolved_ink());
+    assert!(!doc.is_dirty());
+    assert!(toasted(
+        &h,
+        "The stroke was not recorded. Please draw it again."
+    ));
 }
 
 #[test]
@@ -860,7 +932,9 @@ fn root_and_child_close_and_stale_discard_dialog_cannot_drop_ink() {
             h.run_steps(3);
             choose_close(&mut h, "Don't Save");
             assert_eq!(h.state().docs.len(), 1);
-            assert_eq!(h.state().docs[0].view.pending_ink_samples(), samples);
+            h.run_steps(2);
+            assert_eq!(ink_strokes(&h, 0).len(), 1);
+            assert!(h.state().docs[0].is_dirty());
         }
     }
 }
@@ -925,14 +999,15 @@ fn stale_window_discard_choice_does_not_mark_a_pending_document_saved() {
     }
     let p = start(&mut h);
     move_to(&mut h, p + vec2(20.0, 0.0));
-    let samples = h.state().doc().unwrap().view.pending_ink_samples().to_vec();
     h.state_mut().dialogs.close = Some(CloseIntent::Window);
     h.run_steps(3);
+    assert!(h.state().doc().unwrap().view.has_released_ink_gesture());
     choose_close(&mut h, "Don't Save");
+    h.run_steps(2);
     let doc = h.state().doc().unwrap();
     assert!(doc.doc.is_dirty());
     assert!(doc.is_dirty());
-    assert_eq!(doc.view.pending_ink_samples(), samples);
+    assert_eq!(ink_strokes(&h, 0).len(), 1);
     assert!(h.state().approved_close.is_none());
     assert_eq!(h.state().docs.len(), 1);
 }
@@ -958,7 +1033,7 @@ fn modal_interruption_retains_owned_samples_from_the_same_frame() {
 fn close_request_samples_owned_input_once_before_interrupting() {
     let mut h = harness();
     let p = start(&mut h);
-    let before = h.state().doc().unwrap().view.pending_ink_samples().len();
+    assert_eq!(h.state().doc().unwrap().view.pending_ink_samples().len(), 1);
     let end = p + vec2(20.0, 10.0);
     h.input_mut().events.extend([
         Event::PointerMoved(end),
@@ -976,11 +1051,12 @@ fn close_request_samples_owned_input_once_before_interrupting() {
         .events
         .push(ViewportEvent::Close);
     h.run_steps(1);
-    let doc = h.state().doc().unwrap();
-    assert!(doc.view.has_released_ink_gesture());
-    assert_eq!(doc.view.pending_ink_samples().len(), before + 1);
-    assert!(doc.doc.sheet().canvas.objects.is_empty());
     assert_eq!(h.state().docs.len(), 1);
+    h.run_steps(1);
+    assert!(!h.state().doc().unwrap().has_unresolved_ink());
+    let strokes = ink_strokes(&h, 0);
+    assert_eq!(strokes.len(), 1);
+    assert_eq!(strokes[0].points.len(), 2);
 }
 
 #[test]
@@ -1035,7 +1111,7 @@ fn touch_released_while_modal_is_open_does_not_stick_pointer_ownership() {
 }
 
 #[test]
-fn rejected_touch_sample_during_interruption_is_retained_for_copy() {
+fn rejected_touch_sample_during_interruption_keeps_the_accepted_part() {
     let mut h = harness();
     let canvas = h.state().doc().unwrap().view.canvas_rect();
     let p = canvas.left_top() + vec2(canvas.width() * 0.3, canvas.height() * 0.65);
@@ -1069,22 +1145,10 @@ fn rejected_touch_sample_during_interruption_is_retained_for_copy() {
     );
     h.state_mut().dialogs.close = None;
     h.run_steps(3);
-    h.get_by_role_and_label(Role::Button, "Copy ink samples")
-        .click();
-    h.run_steps(1);
-    let copied = h
-        .output()
-        .platform_output
-        .commands
-        .iter()
-        .find_map(|command| match command {
-            egui::OutputCommand::CopyText(text) => Some(text.as_str()),
-            _ => None,
-        })
-        .unwrap();
-    assert!(copied.contains("InvalidSample"));
-    assert!(copied.contains("1.5"));
-    assert!(copied.contains("0.2"));
+    assert_no_ink_dialog(&h);
+    let strokes = ink_strokes(&h, 0);
+    assert_eq!(strokes.len(), 1);
+    assert_eq!(strokes[0].pressure.as_deref(), Some(&[0.2][..]));
 }
 
 #[test]
@@ -1106,15 +1170,15 @@ fn inactive_tab_tracks_touch_release_and_accepts_a_later_gesture() {
     touch(&mut h, TouchPhase::Start, p, Some(0.2));
     h.state_mut().active = 1;
     h.run_steps(1);
-    assert!(h.state().docs[0].view.has_released_ink_gesture());
+    assert!(!h.state().docs[0].has_unresolved_ink());
+    assert_eq!(ink_strokes(&h, 0).len(), 1);
     touch(&mut h, TouchPhase::End, p + vec2(10.0, 0.0), Some(0.8));
     h.state_mut().active = 0;
-    h.state_mut().docs[0].discard_pending_ink();
     h.run_steps(3);
     touch(&mut h, TouchPhase::Start, p, Some(0.4));
     assert!(h.state().docs[0].view.has_pending_ink_gesture());
     touch(&mut h, TouchPhase::End, p + vec2(15.0, 0.0), Some(0.7));
-    assert_eq!(h.state().docs[0].doc.sheet().canvas.objects.len(), 1);
+    assert_eq!(ink_strokes(&h, 0).len(), 2);
 }
 
 #[test]
@@ -1126,7 +1190,7 @@ fn inactive_pending_ink_does_not_consume_active_tab_pointer_metadata() {
     let old_start = start(&mut h);
     h.state_mut().active = 1;
     h.run_steps(1);
-    assert!(h.state().docs[0].view.has_released_ink_gesture());
+    assert_eq!(ink_strokes(&h, 0).len(), 1);
     release(&mut h, old_start);
     h.state_mut().docs[1].view.set_board_tool(BoardTool::Pen);
     h.run_steps(2);
@@ -1178,8 +1242,7 @@ fn inactive_pending_ink_does_not_consume_active_tab_pointer_metadata() {
         panic!("expected pen ink");
     };
     assert_eq!(&**ink.pressure.as_ref().unwrap(), &[0.2, 0.8]);
-    assert!(h.state().docs[0].view.has_released_ink_gesture());
-    assert!(h.state().docs[0].doc.sheet().canvas.objects.is_empty());
+    assert_eq!(ink_strokes(&h, 0).len(), 1);
 }
 
 #[test]
@@ -1194,6 +1257,9 @@ fn feedback_overflow_is_visible_copyable_and_requires_acknowledgement() {
                     pressure: Some(0.5),
                 }));
         }
+        let payload = doc.pending_ink_for_recovery(false).unwrap();
+        doc.discard_pending_ink();
+        doc.restore_pending_ink(&payload).unwrap();
         assert!(doc.has_unresolved_ink());
         assert!(doc.is_dirty());
     }
@@ -1228,7 +1294,7 @@ fn feedback_overflow_is_visible_copyable_and_requires_acknowledgement() {
 }
 
 #[test]
-fn save_all_focuses_unresolved_ink_in_another_tab() {
+fn save_all_and_tab_switches_keep_the_stroke_being_drawn() {
     let mut h = harness();
     {
         let app = h.state_mut();
@@ -1245,19 +1311,24 @@ fn save_all_focuses_unresolved_ink_in_another_tab() {
     h.run_steps(3);
     let p = start(&mut h);
     move_to(&mut h, p + vec2(20.0, 5.0));
-    let samples = h.state().docs[0].view.pending_ink_samples().to_vec();
+    let ctx = h.ctx.clone();
+    h.state_mut().active = 1;
+    h.state_mut().exec(&ctx, Cmd::SaveAll);
+    assert_eq!(h.state().active, 0);
+    assert!(h.state().save_all.is_none());
+    assert!(toasted(&h, "Finish the current stroke, then try again."));
+    h.run_steps(2);
+    assert_eq!(ink_strokes(&h, 0).len(), 1);
+
+    release(&mut h, p);
+    let p = start(&mut h);
+    move_to(&mut h, p + vec2(20.0, 5.0));
     h.get_by_role_and_label(Role::Button, "Second document")
         .click();
     h.run_steps(3);
     assert_eq!(h.state().active, 1);
-    assert!(h.state().docs[0].view.has_released_ink_gesture());
-    let after_switch = h.state().docs[0].view.pending_ink_samples().to_vec();
-    assert!(after_switch.starts_with(&samples));
-    let ctx = h.ctx.clone();
-    h.state_mut().exec(&ctx, Cmd::SaveAll);
-    assert_eq!(h.state().active, 0);
-    assert!(h.state().save_all.is_none());
-    assert_eq!(h.state().docs[0].view.pending_ink_samples(), after_switch);
+    assert_eq!(ink_strokes(&h, 0).len(), 2);
+    assert!(!h.state().docs[0].has_unresolved_ink());
 }
 
 #[test]
@@ -1303,24 +1374,11 @@ fn successful_retry_does_not_erase_a_separate_rejected_start() {
         assert!(doc.has_unresolved_ink());
     }
     h.run_steps(3);
-    h.get_by_role_and_label(Role::Button, "Copy ink samples")
-        .click();
-    h.run_steps(1);
-    let copied = h
-        .output()
-        .platform_output
-        .commands
-        .iter()
-        .find_map(|command| match command {
-            egui::OutputCommand::CopyText(text) => Some(text.as_str()),
-            _ => None,
-        })
-        .unwrap();
-    assert!(copied.contains("StartWhilePending"));
-    assert!(copied.contains("0.7"));
-    h.get_by_role_and_label(Role::Button, "Dismiss ink feedback")
-        .click();
-    h.run_steps(2);
+    assert_no_ink_dialog(&h);
+    assert!(toasted(
+        &h,
+        "The stroke was not recorded. Please draw it again."
+    ));
     assert!(!h.state().doc().unwrap().has_unresolved_ink());
 }
 
@@ -1464,12 +1522,6 @@ fn rejected_touch_input_remains_copyable_after_restart_and_discard() {
         point + vec2(15.0, 0.0),
         Some(1.5),
     );
-    touch(
-        &mut original,
-        TouchPhase::End,
-        point + vec2(30.0, 0.0),
-        Some(0.8),
-    );
     let doc = original.state_mut().doc_mut().unwrap();
     assert!(doc.view.pending_ink_has_rejected_input());
     let samples = doc.view.pending_ink_samples().to_vec();
@@ -1499,7 +1551,6 @@ fn rejected_touch_input_remains_copyable_after_restart_and_discard() {
     assert!(copied.contains("InvalidSample"));
     assert!(copied.contains("1.5"));
     assert!(copied.contains("0.2"));
-    assert!(copied.contains("0.8"));
     h.get_by_role_and_label(Role::Button, "Discard ink").click();
     h.run_steps(2);
     let doc = h.state_mut().doc_mut().unwrap();

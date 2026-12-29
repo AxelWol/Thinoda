@@ -78,6 +78,7 @@ const PAGES: &[Page] = &[
             crate::equations::PLAIN_ERROR,
             thinoda_core::equations::BLOCK_ERROR,
             thinoda_core::equations::EXPORT_ERROR,
+            "The plus button after the last sheet tab adds a sheet to the open file. Choose a template from the groups or search for one.",
             "Right-click a sheet tab to rename, duplicate, copy, paste, delete or save it separately. Sheet > New Sheet from Topic copies a branch. External relationships stay on the original sheet.",
             "Right-click a topic for Add, Structure, Styles and Board. On narrow screens, Back returns to the previous menu.",
             "Data > Local Image provides width, placement and reset controls. Resize on the map with the lower-right handle; Escape cancels and arrow keys resize a focused handle.",

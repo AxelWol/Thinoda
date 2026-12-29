@@ -198,7 +198,7 @@ impl ThinodaApp {
                                 }
                                 ui.label(t("Built-in profiles are read-only. Duplicate one to customize it."));
                                 ui.label(t("XMind-compatible covers supported commands, not every XMind or system shortcut."));
-                                ui.add(egui::TextEdit::singleline(&mut editor.name)
+                                ui.add(egui::TextEdit::singleline(&mut editor.name).align(egui::Align2::LEFT_CENTER)
                                     .hint_text(t("Profile name"))
                                     .desired_width(ui.available_width()))
                                     .accessible_name(t("Profile name"));
@@ -239,7 +239,7 @@ impl ThinodaApp {
                                     ui.strong(t("Press a shortcut. Escape cancels capture."));
                                 }
                                 ui.separator();
-                                ui.add(egui::TextEdit::singleline(&mut editor.query)
+                                ui.add(egui::TextEdit::singleline(&mut editor.query).align(egui::Align2::LEFT_CENTER)
                                     .hint_text(t("Search commands or shortcuts"))
                                     .desired_width(ui.available_width()))
                                     .accessible_name(t("Search mappings"));

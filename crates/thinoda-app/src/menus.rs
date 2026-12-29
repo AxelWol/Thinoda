@@ -459,6 +459,7 @@ impl ThinodaApp {
             submenu("Edit", edit),
             submenu("Sheet", items([
                 ("New Sheet", Cmd::NewSheet),
+                ("New Sheet from Template…", Cmd::SheetTemplates),
                 ("New Sheet from Topic", Cmd::NewSheetFromTopic),
                 ("Rename Sheet", Cmd::RenameSheet),
                 ("Copy Sheet", Cmd::CopySheet),

@@ -137,6 +137,8 @@ fn new_sheet_follows_the_last_sheet_and_controls_keep_their_place() {
     assert!((0.0..=24.0).contains(&gap), "New Sheet is {gap} pt away");
 
     h.get_by_role_and_label(Role::Button, "New Sheet").click();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Create").click();
     h.run_steps(6);
     let workbook = h.state().doc().unwrap().doc.workbook().clone();
     assert_eq!(workbook.sheets.len(), 2);

@@ -410,6 +410,9 @@ enum GestureBuffer {
     Path(Vec<InkSample>),
 }
 
+/// Fingers that started a pinch or that the system took back leave at most a dot.
+const ACCIDENTAL_TOUCH_EXTENT: f32 = 32.0;
+
 struct Gesture {
     mode: InkMode,
     settings: InkSettings,
@@ -419,6 +422,8 @@ struct Gesture {
     canvas: Rect,
     additive: bool,
     held: bool,
+    /// Why the pointer was lost before its regular release.
+    interrupted: Option<InkCancelReason>,
     rejected: bool,
     recovery_origin: Option<(RecoveredPointer, bool)>,
     recovery_block: Option<InkRecoveryBlock>,
@@ -432,6 +437,15 @@ impl Gesture {
             GestureBuffer::Draw(input) => input.samples(),
             GestureBuffer::Path(samples) => samples,
         }
+    }
+
+    /// The diagonal of the gesture's bounds in screen points.
+    fn screen_extent(&self) -> f32 {
+        let mut bounds = Rect::NOTHING;
+        for sample in self.samples() {
+            bounds.extend_with(Pos2::new(sample.position.x, sample.position.y));
+        }
+        bounds.size().length() * self.transform.zoom
     }
 
     fn push(&mut self, sample: InkSample) -> Result<(), InkControllerError> {
@@ -665,6 +679,7 @@ impl InkController {
             canvas: Rect::from_min_size(Pos2::ZERO, egui::Vec2::ZERO),
             additive: recovered.additive,
             held: false,
+            interrupted: None,
             rejected: recovered.rejected,
             recovery_origin: Some((recovered.pointer, recovered.was_held)),
             recovery_block,
@@ -779,6 +794,7 @@ impl InkController {
             return false;
         };
         gesture.held = false;
+        gesture.interrupted = Some(InkCancelReason::Disabled);
         self.recovery_revision = self.recovery_revision.wrapping_add(1);
         if self.mouse_down {
             self.suppress_mouse = true;
@@ -914,6 +930,70 @@ impl InkController {
         gesture.settings.finish = options;
         self.recovery_revision = self.recovery_revision.wrapping_add(1);
         self.retry(document, scene)
+    }
+
+    /// Resolve a released gesture without asking: a pen or highlighter stroke keeps every
+    /// accepted sample, as one undoable edit, even if its pointer was interrupted. An
+    /// interrupted eraser or lasso and an accidental touch have no effect. Returns `None`
+    /// if nothing was applied, or the reason why a completed gesture could not be.
+    ///
+    /// The gesture is gone afterwards. Held and crash-recovered gestures are left alone.
+    pub fn settle(
+        &mut self,
+        document: &mut Document,
+        scene: &Scene,
+    ) -> Result<Option<InkOutcome>, InkControllerError> {
+        let Some(mut gesture) = self
+            .gesture
+            .take_if(|gesture| !gesture.held && gesture.recovery_origin.is_none())
+        else {
+            return Ok(None);
+        };
+        self.recovery_revision = self.recovery_revision.wrapping_add(1);
+        if !matches!(gesture.buffer, GestureBuffer::Draw(_)) {
+            if gesture.interrupted.is_some() {
+                return Ok(None);
+            }
+            gesture.ensure_retryable(document)?;
+            return finish_gesture(&gesture, document, scene).map(Some);
+        }
+        if matches!(
+            gesture.interrupted,
+            Some(InkCancelReason::Multitouch | InkCancelReason::TouchCanceled)
+        ) && gesture.screen_extent() < ACCIDENTAL_TOUCH_EXTENT
+        {
+            return Ok(None);
+        }
+        // Samples are sheet positions, so later edits do not move the stroke. It only must
+        // not end up on another sheet.
+        if gesture.stamp.document != document.instance_id()
+            || gesture.stamp.sheet != document.active_index()
+        {
+            return Err(InkControllerError::StaleDocument { sample: None });
+        }
+        let mut result = finish_gesture(&gesture, document, scene);
+        if matches!(
+            result,
+            Err(InkControllerError::Ink(InkInputError::InvalidTolerance(_)))
+        ) {
+            gesture.settings.finish = StrokeFinishOptions::default();
+            result = finish_gesture(&gesture, document, scene);
+        }
+        // A very long stroke needs a coarser simplification than the chosen one.
+        for _ in 0..8 {
+            if !matches!(
+                result,
+                Err(InkControllerError::Ink(
+                    InkInputError::TooManyPoints { .. }
+                        | InkInputError::SimplificationTooComplex { .. }
+                ))
+            ) {
+                break;
+            }
+            gesture.settings.finish.tolerance = gesture.settings.finish.tolerance.max(0.25) * 2.0;
+            result = finish_gesture(&gesture, document, scene);
+        }
+        result.map(Some)
     }
 
     /// Process raw egui events. Touch force is optional; synthetic pointer
@@ -1340,6 +1420,7 @@ impl InkController {
 
     fn interrupt_with(&mut self, reason: InkCancelReason, output: &mut InkFrameOutput) {
         if self.interrupt() {
+            self.gesture.as_mut().expect("interrupted").interrupted = Some(reason);
             output.captured = true;
             output.errors.push(InkControllerError::Interrupted(reason));
         }
@@ -1520,6 +1601,7 @@ impl InkController {
             canvas: input.canvas,
             additive: modifiers.shift || modifiers.command || modifiers.ctrl,
             held: true,
+            interrupted: None,
             rejected: false,
             recovery_origin: None,
             recovery_block: None,
@@ -4136,6 +4218,137 @@ mod tests {
         assert!(document.undo());
         assert!(document.sheet().canvas.objects.is_empty());
         assert!(!document.can_undo());
+    }
+
+    #[test]
+    fn settling_keeps_an_interrupted_stroke_as_one_undoable_edit() {
+        let mut document = Document::default();
+        let scene = scene(&document);
+        let mut controller = InkController::default();
+        let p = pos2(100.0, 100.0);
+        frame(
+            &mut controller,
+            &mut document,
+            &scene,
+            Some(InkMode::Pen),
+            InkSettings::default(),
+            xf(),
+            &[
+                button(p, true),
+                Event::PointerMoved(p + vec2(30.0, 0.0)),
+                Event::PointerMoved(p + vec2(30.0, 30.0)),
+            ],
+        );
+        // A held stroke is never settled.
+        assert!(matches!(controller.settle(&mut document, &scene), Ok(None)));
+        assert!(controller.has_pending_gesture());
+        // Another edit during the gesture does not lose the stroke.
+        let root = document.sheet().root;
+        document
+            .edit_sheet("Title", |sheet| sheet.set_title(root, "Changed"))
+            .unwrap();
+        assert!(controller.interrupt());
+        assert!(matches!(
+            controller.settle(&mut document, &scene),
+            Ok(Some(InkOutcome::Drawn(_)))
+        ));
+        assert!(!controller.has_pending_gesture());
+        let CanvasObjectKind::Ink(ink) = &document.sheet().canvas.objects[0].kind else {
+            panic!("expected ink");
+        };
+        assert_eq!(ink.points.len(), 3);
+        assert!(document.undo());
+        assert!(document.sheet().canvas.objects.is_empty());
+    }
+
+    #[test]
+    fn settling_repairs_finish_options_and_long_strokes() {
+        // More samples than a stroke can store, unless it is simplified.
+        let points: Vec<_> = (0..24_000)
+            .map(|i| {
+                let angle = i as f32 * 0.002;
+                pos2(900.0, 900.0) + egui::Vec2::angled(angle) * (100.0 + angle * 10.0)
+            })
+            .collect();
+        for (tolerance, points) in [(-1.0, &points[..3]), (0.0, &points[..])] {
+            let mut document = Document::default();
+            let scene = scene(&document);
+            let mut controller = InkController::default();
+            let failed = mouse_gesture(
+                &mut controller,
+                &mut document,
+                &scene,
+                InkMode::Pen,
+                InkSettings {
+                    finish: StrokeFinishOptions {
+                        tolerance,
+                        smooth: false,
+                    },
+                    ..InkSettings::default()
+                },
+                points,
+            );
+            assert!(
+                matches!(failed.errors.as_slice(), [InkControllerError::Ink(_)]),
+                "{:?}",
+                failed.errors
+            );
+            assert!(matches!(
+                controller.settle(&mut document, &scene),
+                Ok(Some(InkOutcome::Drawn(_)))
+            ));
+            assert_eq!(document.sheet().canvas.objects.len(), 1);
+        }
+    }
+
+    #[test]
+    fn settling_never_applies_an_interrupted_eraser_or_another_sheet() {
+        let mut document = Document::default();
+        document
+            .add_canvas_object(stroke(&[(0.0, 0.0), (100.0, 0.0)]))
+            .unwrap();
+        document
+            .edit_book("Second sheet", |book| {
+                book.sheets.push(thinoda_core::Sheet::new("Other", "Other"));
+                Ok(())
+            })
+            .unwrap();
+        let before = document.workbook().clone();
+        let scene = scene(&document);
+        for mode in [
+            InkMode::ObjectEraser,
+            InkMode::PixelEraser,
+            InkMode::Lasso,
+            InkMode::Pen,
+        ] {
+            let mut controller = InkController::default();
+            frame(
+                &mut controller,
+                &mut document,
+                &scene,
+                Some(mode),
+                InkSettings::default(),
+                xf(),
+                &[
+                    button(pos2(0.0, 0.0), true),
+                    Event::PointerMoved(pos2(100.0, 0.0)),
+                ],
+            );
+            assert!(controller.interrupt());
+            if mode == InkMode::Pen {
+                document.set_active(1);
+                assert!(matches!(
+                    controller.settle(&mut document, &scene),
+                    Err(InkControllerError::StaleDocument { .. })
+                ));
+                assert!(document.sheet().canvas.objects.is_empty());
+                document.set_active(0);
+            } else {
+                assert!(matches!(controller.settle(&mut document, &scene), Ok(None)));
+            }
+            assert!(!controller.has_pending_gesture());
+            assert_eq!(document.workbook().sheets, before.sheets);
+        }
     }
 
     #[test]

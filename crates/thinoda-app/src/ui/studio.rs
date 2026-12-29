@@ -149,7 +149,7 @@ impl ThinodaApp {
                 let space = ui.available_width();
                 if !visible.is_empty() && space > 0.0 {
                     ui.allocate_ui_with_layout(
-                        vec2(space, Bar::Header.height()),
+                        vec2(space, Bar::Header.height_in(ui.ctx())),
                         Layout::left_to_right(Align::Center),
                         |ui| {
                             if visible.len() > 1 && space >= 300.0 {
@@ -237,7 +237,7 @@ impl ThinodaApp {
         let width = ui.available_width();
         let close = self.doc().is_some() && width >= 210.0;
         let close_width = if close {
-            Bar::Header.height() + ui.spacing().item_spacing.x
+            Bar::Header.height_in(ui.ctx()) + ui.spacing().item_spacing.x
         } else {
             0.0
         };

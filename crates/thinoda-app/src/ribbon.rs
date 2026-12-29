@@ -154,6 +154,7 @@ fn command_groups<'a>(
                 Cmd::NextSheet
                 | Cmd::PreviousSheet
                 | Cmd::NewSheet
+                | Cmd::SheetTemplates
                 | Cmd::NewSheetFromTopic
                 | Cmd::RenameSheet
                 | Cmd::DuplicateSheet

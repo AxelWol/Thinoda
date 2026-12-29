@@ -22,7 +22,8 @@
 //! canceled. Enter retries released gestures and Escape cancels them when the
 //! canvas owns keyboard focus; hosts can also call [`MapView::retry_ink`],
 //! [`MapView::retry_ink_with_finish_options`], or [`MapView::cancel_ink`].
-//! Interrupted pointer input is retained rather than implicitly discarded.
+//! Interrupted pointer input is retained rather than implicitly discarded;
+//! [`MapView::settle_ink`] finishes such a stroke without asking the user.
 //! Hosts should treat pending gestures and unacknowledged rejected samples as
 //! unsaved input, and prevent save/export, sheet resets, and close operations
 //! from omitting them. When a canvas is hidden, call [`MapView::suspend_ink`]

@@ -408,9 +408,17 @@ impl OpenDoc {
         self.view.has_pending_ink_gesture() || !self.ink_feedback.is_empty()
     }
 
+    pub(crate) fn pending_ink_message(&self) -> &'static str {
+        if self.view.has_pending_ink_gesture() && !self.view.pending_ink_was_recovered() {
+            t("Finish the current stroke, then try again.")
+        } else {
+            t("Resolve pending ink before continuing. Retry, copy, or discard it.")
+        }
+    }
+
     pub(crate) fn ensure_no_pending_ink(&self) -> Result<(), String> {
         if self.has_unresolved_ink() {
-            Err(t("Resolve pending ink before continuing. Retry, copy, or discard it.").into())
+            Err(self.pending_ink_message().into())
         } else {
             Ok(())
         }

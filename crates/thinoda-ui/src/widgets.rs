@@ -16,6 +16,24 @@ use egui::{
 
 pub use crate::color_picker::color_swatches;
 
+fn touch_device_id() -> egui::Id {
+    egui::Id::unique("thinoda_touch_device")
+}
+
+/// Say that fingers are the main input, for hosts that know more than the operating
+/// system's name. Call before the theme is installed.
+pub fn set_touch_device(ctx: &egui::Context, touch: bool) {
+    ctx.data_mut(|data| data.insert_temp(touch_device_id(), touch));
+}
+
+/// Whether fingers are the main input: phones and tablets. A computer that only also has a
+/// touch screen keeps its layout, so controls never move under a finger.
+pub fn touch_device(ctx: &egui::Context) -> bool {
+    use egui::os::OperatingSystem;
+    matches!(ctx.os(), OperatingSystem::IOS | OperatingSystem::Android)
+        || ctx.data(|data| data.get_temp(touch_device_id()).unwrap_or(false))
+}
+
 /// Reject click activation through canceled/multitouch sequences and their pointer release.
 /// Call each frame, including when the guarded controls are hidden.
 pub fn touch_activation_allowed(ctx: &egui::Context) -> bool {
@@ -463,6 +481,7 @@ pub fn search_field(ui: &mut Ui, text: &mut String, hint: &str) -> Response {
                 }
                 ui.add(
                     egui::TextEdit::singleline(text)
+                        .align(egui::Align2::LEFT_CENTER)
                         .hint_text(hint)
                         .align(Align2::LEFT_CENTER)
                         .frame(egui::Frame::NONE)
@@ -552,11 +571,11 @@ pub fn primary_button(ui: &mut Ui, text: &str) -> Response {
 
 /// Destructive actions should not compete with the safe primary action.
 pub fn danger_button(ui: &mut Ui, text: &str) -> Response {
-    ui.add(action(
-        ui,
-        text.into(),
-        Variant::look(Emphasis::Outline, Tone::Bad),
-    ))
+    ui.add(danger(ui, text))
+}
+
+pub fn danger(ui: &Ui, text: impl Into<egui::RichText>) -> egui::Button<'static> {
+    action(ui, text.into(), Variant::look(Emphasis::Outline, Tone::Bad))
 }
 
 /// The other actions of a dialog, next to [`primary`].

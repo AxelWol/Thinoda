@@ -569,7 +569,9 @@ impl ThinodaApp {
                 |ui| {
                     let label = ui.label(t("Name"));
                     ui.add(
-                        egui::TextEdit::singleline(&mut editor.name).desired_width(f32::INFINITY),
+                        egui::TextEdit::singleline(&mut editor.name)
+                            .align(egui::Align2::LEFT_CENTER)
+                            .desired_width(f32::INFINITY),
                     )
                     .labelled_by(label.id);
                     let owner = Some(egui::Id::unique((

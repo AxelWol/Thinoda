@@ -37,6 +37,18 @@ impl Bar {
         }
     }
 
+    /// [`Self::height`], or a height that fingers hit on phones and tablets.
+    pub fn height_in(self, ctx: &egui::Context) -> f32 {
+        if !crate::widgets::touch_device(ctx) {
+            return self.height();
+        }
+        match self {
+            Self::Header => 44.0,
+            Self::Toolbar => 40.0,
+            Self::Status => 36.0,
+        }
+    }
+
     pub const fn icon(self) -> f32 {
         match self {
             Self::Header | Self::Toolbar => icons::SIZE_TOOLBAR,
@@ -90,8 +102,8 @@ impl Bar {
     /// A short rule between groups of controls, never taller than the controls.
     pub fn divider(self, ui: &mut Ui) {
         let design = Design::of(ui.ctx());
-        let (rect, _) = ui.allocate_exact_size(vec2(9.0, self.height()), Sense::hover());
-        let rect = rect.shrink2(vec2(0.0, self.height() * 0.2));
+        let (rect, _) = ui.allocate_exact_size(vec2(9.0, self.height_in(ui.ctx())), Sense::hover());
+        let rect = rect.shrink2(vec2(0.0, self.height_in(ui.ctx()) * 0.2));
         design.divider(ui, rect.center_top(), rect.center_bottom());
     }
 }
@@ -192,29 +204,30 @@ impl<'a> BarButton<'a> {
         })
     }
 
-    fn width_of(&self, text: Option<&Galley>, bar: Bar) -> f32 {
-        text.map_or(bar.height(), |text| {
-            (self.fixed_width(bar) + text.size().x.ceil()).max(bar.height())
+    fn width_of(&self, ui: &Ui, text: Option<&Galley>, bar: Bar) -> f32 {
+        let height = bar.height_in(ui.ctx());
+        text.map_or(height, |text| {
+            (self.fixed_width(bar) + text.size().x.ceil()).max(height)
         })
         .min(self.max_width)
     }
 
     /// The width [`Self::show`] will use, to plan a row before drawing it.
     pub fn width(&self, ui: &Ui, bar: Bar) -> f32 {
-        self.width_of(self.galley(ui, bar).as_deref(), bar)
+        self.width_of(ui, self.galley(ui, bar).as_deref(), bar)
     }
 
     pub fn show(self, ui: &mut Ui, bar: Bar) -> Response {
         let arrow = self.arrow();
         let text = self.galley(ui, bar);
-        let width = self.width_of(text.as_deref(), bar);
+        let width = self.width_of(ui, text.as_deref(), bar);
         // A rejected touch gesture must not open a menu either.
         let sense = if self.menu && !touch_activation_allowed(ui.ctx()) {
             Sense::hover()
         } else {
             Sense::click()
         };
-        let (rect, response) = ui.allocate_exact_size(vec2(width, bar.height()), sense);
+        let (rect, response) = ui.allocate_exact_size(vec2(width, bar.height_in(ui.ctx())), sense);
         let enabled = ui.is_enabled();
         response.widget_info(|| match self.selected {
             Some(selected) => WidgetInfo::selected(Role::Button, enabled, selected, self.name),

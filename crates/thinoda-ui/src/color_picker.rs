@@ -455,6 +455,7 @@ impl<'a> ColorPicker<'a> {
                 let label = ui.label(self.labels.hex);
                 ui.add(
                     TextEdit::singleline(&mut text)
+                        .align(egui::Align2::LEFT_CENTER)
                         .id(id.with("input"))
                         .char_limit(9)
                         .hint_text("#RRGGBB")

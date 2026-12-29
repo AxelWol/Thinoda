@@ -1209,7 +1209,7 @@ impl ThinodaApp {
         use crate::app::{FormatTab, SidebarFamily};
 
         let has_fim = self.doc().is_some_and(|doc| doc.doc.sheet().fim.is_some());
-        let open = self.settings.show_format_panel && self.sidebar_family == SidebarFamily::Format;
+        let open = self.inspector_visible(ctx) && self.sidebar_family == SidebarFamily::Format;
         let active = self.format_tab;
         let rows = 4.0 + f32::from(u8::from(has_fim));
         // Too-short canvases keep the rail off the context strip; the pane header still closes.
@@ -1255,7 +1255,7 @@ impl ThinodaApp {
             return;
         };
         if open && active == tab {
-            self.settings.show_format_panel = false;
+            self.set_inspector_visible(ctx, false);
         } else {
             let result = self
                 .doc_mut()
@@ -1266,7 +1266,7 @@ impl ThinodaApp {
             }
             self.sidebar_family = SidebarFamily::Format;
             self.format_tab = tab;
-            self.settings.show_format_panel = true;
+            self.set_inspector_visible(ctx, true);
         }
         self.save_settings();
     }
@@ -1281,9 +1281,11 @@ impl ThinodaApp {
         let tool = doc.view.board_tool;
         let show_minimap = doc.view.show_minimap;
         let show_layers = doc.show_layers;
-        let compact_tools = self.studio_enabled()
-            && (crate::ui::compact_inspector_layout(canvas.width())
-                || !doc.doc.sheet().presentation.slides.is_empty());
+        let phone = crate::ui::compact_inspector_layout(ctx.content_rect().width());
+        let compact_tools = phone
+            || self.studio_enabled()
+                && (crate::ui::compact_inspector_layout(canvas.width())
+                    || !doc.doc.sheet().presentation.slides.is_empty());
         let collapsed_id = egui::Id::unique(("board_toolbar_collapsed", &doc.key));
         let mut collapsed = ctx
             .data(|data| data.get_temp::<bool>(collapsed_id))
@@ -3872,7 +3874,11 @@ impl ThinodaApp {
                     let cur = read_role(role);
                     let mut val = cur.clone();
                     let resp = widgets::property_field(ui, t(label), |ui| {
-                        ui.add(egui::TextEdit::singleline(&mut val).char_limit(256))
+                        ui.add(
+                            egui::TextEdit::singleline(&mut val)
+                                .align(egui::Align2::LEFT_CENTER)
+                                .char_limit(256),
+                        )
                     });
                     if resp.changed() && val != cur {
                         part_field_edit = Some((row_id, role, val));
@@ -5297,6 +5303,7 @@ fn shape_grid(
     let search = ui
         .add(
             egui::TextEdit::singleline(&mut query)
+                .align(egui::Align2::LEFT_CENTER)
                 .hint_text(translate("Search shapes"))
                 .desired_width(width),
         )
@@ -5436,7 +5443,11 @@ fn smart_object_properties(ui: &mut Ui, smart: &mut thinoda_core::smart_object::
                 .unwrap_or(default)
                 .to_owned();
             let response = widgets::property_field(ui, t(label), |ui| {
-                ui.add(egui::TextEdit::singleline(&mut value).char_limit(256))
+                ui.add(
+                    egui::TextEdit::singleline(&mut value)
+                        .align(egui::Align2::LEFT_CENTER)
+                        .char_limit(256),
+                )
             });
             if response.changed() {
                 smart
@@ -5527,7 +5538,11 @@ fn smart_object_properties(ui: &mut Ui, smart: &mut thinoda_core::smart_object::
             .unwrap_or(default)
             .to_owned();
         let response = widgets::property_field(ui, t(label), |ui| {
-            ui.add(egui::TextEdit::singleline(&mut value).char_limit(256))
+            ui.add(
+                egui::TextEdit::singleline(&mut value)
+                    .align(egui::Align2::LEFT_CENTER)
+                    .char_limit(256),
+            )
         });
         if response.changed() {
             smart
@@ -6095,7 +6110,11 @@ fn object_data_fields(
         .show(ui, |ui| {
             let mut link = data.link.clone().unwrap_or_default();
             widgets::property_field(ui, t("Link"), |ui| {
-                ui.add(egui::TextEdit::singleline(&mut link).hint_text("https://"))
+                ui.add(
+                    egui::TextEdit::singleline(&mut link)
+                        .align(egui::Align2::LEFT_CENTER)
+                        .hint_text("https://"),
+                )
             });
             data.link = (!link.trim().is_empty()).then_some(link);
             if let Some(link) = &data.link {
@@ -6126,7 +6145,7 @@ fn object_data_fields(
                 .data_mut(|memory| memory.get_temp::<String>(tags_id))
                 .unwrap_or_else(|| data.tags_text());
             let response = widgets::property_field(ui, t("Tags"), |ui| {
-                ui.add(egui::TextEdit::singleline(&mut tags))
+                ui.add(egui::TextEdit::singleline(&mut tags).align(egui::Align2::LEFT_CENTER))
             });
             if response.changed() {
                 data.tags = ObjectData::parse_tags(&tags);
@@ -6151,7 +6170,11 @@ fn object_data_fields(
                     {
                         remove = Some(index);
                     }
-                    ui.add(egui::TextEdit::singleline(value).desired_width(140.0))
+                    ui.add(
+                        egui::TextEdit::singleline(value)
+                            .align(egui::Align2::LEFT_CENTER)
+                            .desired_width(140.0),
+                    )
                 });
             }
             if let Some(index) = remove {
@@ -6174,7 +6197,11 @@ fn object_data_fields(
                 add = ui
                     .add_enabled(addable, egui::Button::new(t("Add property")))
                     .clicked();
-                ui.add(egui::TextEdit::singleline(&mut name).desired_width(110.0))
+                ui.add(
+                    egui::TextEdit::singleline(&mut name)
+                        .align(egui::Align2::LEFT_CENTER)
+                        .desired_width(110.0),
+                )
             });
             if add {
                 data.properties
@@ -7758,7 +7785,11 @@ mod tests {
                     );
                     harness.run_steps(4);
                     if collapsed {
+                        // Narrow windows fold all tools into the toggle.
                         harness.get_by_label("Collapse board toolbar").click();
+                        harness.run_steps(3);
+                        assert!(harness.query_by_label("Shape library").is_none());
+                        harness.get_by_label("Expand board toolbar").click();
                         harness.run_steps(3);
                     }
                     click_scrolled_into_view(&mut harness, "Shape library");
@@ -9853,6 +9884,11 @@ mod tests {
                         ),
                         "toggle outside canvas: dark={dark} scale={scale} collapsed={collapsed}"
                     );
+                    if collapsed {
+                        // Narrow windows fold all tools into the toggle.
+                        assert!(harness.query_by_label("Select tool").is_none());
+                        continue;
+                    }
                     let scroll_point =
                         harness.get_by_label("Select tool").rect().min + vec2(5.0, 5.0);
                     harness.event(egui::Event::PointerMoved(scroll_point));

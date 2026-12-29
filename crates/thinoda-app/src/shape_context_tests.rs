@@ -1868,7 +1868,7 @@ fn compact_inspector_rail_opens_one_tab_and_closes_the_pane() {
 
     h.get_by_role_and_label(Role::Button, "Data panel").click();
     h.run_steps(4);
-    assert!(h.state().settings.show_format_panel);
+    assert!(h.state().doc().unwrap().compact_inspector);
     assert_eq!(h.state().format_tab, crate::app::FormatTab::Data);
     assert!(
         h.query_by_role_and_label(Role::Button, "Close panel")
@@ -1877,20 +1877,20 @@ fn compact_inspector_rail_opens_one_tab_and_closes_the_pane() {
 
     h.get_by_role_and_label(Role::Button, "Style panel").click();
     h.run_steps(4);
-    assert!(h.state().settings.show_format_panel);
+    assert!(h.state().doc().unwrap().compact_inspector);
     assert_eq!(h.state().format_tab, crate::app::FormatTab::Style);
 
     h.get_by_role_and_label(Role::Button, "Style panel").click();
     h.run_steps(4);
-    assert!(!h.state().settings.show_format_panel);
+    assert!(!h.state().doc().unwrap().compact_inspector);
 
     h.get_by_role_and_label(Role::Button, "Stencils panel")
         .click();
     h.run_steps(4);
-    assert!(h.state().settings.show_format_panel);
+    assert!(h.state().doc().unwrap().compact_inspector);
     h.get_by_role_and_label(Role::Button, "Close panel").click();
     h.run_steps(4);
-    assert!(!h.state().settings.show_format_panel);
+    assert!(!h.state().doc().unwrap().compact_inspector);
 }
 
 #[test]
@@ -1918,8 +1918,9 @@ fn compact_inspector_tabs_fit_the_phone_width() {
             .collect();
         assert!(wide.is_empty(), "{rail} overflows the phone: {wide:?}");
         assert!(close.right() <= 390.0, "{rail}: {close:?}");
-        // The pane keeps its fixed width, so the canvas and the rail do not shift.
-        assert!(canvas.right() <= 390.0 - 262.0, "{rail}: {canvas:?}");
+        // The pane opens below the map, which keeps its width.
+        assert!(canvas.width() > 360.0, "{rail}: {canvas:?}");
+        assert!(close.top() >= canvas.bottom(), "{rail}: {close:?}");
         assert!(rail_rect.right() <= canvas.right(), "{rail}: {rail_rect:?}");
     }
 }

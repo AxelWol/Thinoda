@@ -1,4 +1,4 @@
-//! Host-side feedback and explicit recovery for transient ink input.
+//! Settles interrupted ink input and offers explicit recovery of ink after a crash.
 
 use std::fmt::Write as _;
 
@@ -160,6 +160,18 @@ fn contains_unaccepted_sample(error: &InkControllerError) -> bool {
         InkControllerError::StaleDocument { sample }
         | InkControllerError::CameraChanged { sample } => sample.is_some(),
         _ => false,
+    }
+}
+
+/// A short message for a gesture that had no effect.
+fn notice(error: &InkControllerError) -> &'static str {
+    match InkGuidance::for_error(error) {
+        InkGuidance::EditorBlocked => "Finish the active text editor before drawing again.",
+        InkGuidance::Locked => "Locked objects cannot be erased.",
+        InkGuidance::ClipWouldChange => {
+            "This part cannot be erased because it would change the frame clipping."
+        }
+        _ => "The stroke was not recorded. Please draw it again.",
     }
 }
 
@@ -325,6 +337,41 @@ impl OpenDoc {
         }
     }
 
+    /// Resolve live input without interrupting the user: strokes are kept, accidental
+    /// touches are dropped. Returns a notice if something the user drew has no effect.
+    /// Only ink restored after a crash still needs a decision.
+    pub(crate) fn settle_ink(&mut self) -> Option<&'static str> {
+        let pending = self.view.has_pending_ink_gesture();
+        if self.view.pending_ink_was_recovered()
+            || pending && !self.view.has_released_ink_gesture()
+            || !pending && self.ink_feedback.is_empty()
+            || self
+                .ink_feedback
+                .errors
+                .iter()
+                .any(|error| matches!(error, InkFeedbackEntry::Recovered(_)))
+        {
+            return None;
+        }
+        let errors = std::mem::take(&mut self.ink_feedback.errors);
+        self.ink_feedback.clear();
+        self.ink_feedback.revision = self.ink_feedback.revision.wrapping_add(1);
+        if pending {
+            return self.view.settle_ink(&mut self.doc).err().map(|error| {
+                log::warn!("ink gesture dropped: {error}");
+                notice(&error)
+            });
+        }
+        // Without a gesture, only a rejected start is worth a message.
+        errors.iter().rev().find_map(|error| match error {
+            InkFeedbackEntry::Live(error) if contains_unaccepted_sample(error) => {
+                log::warn!("ink input not accepted: {error}");
+                Some(notice(error))
+            }
+            _ => None,
+        })
+    }
+
     pub(crate) fn retry_pending_ink(&mut self) -> Result<(), InkControllerError> {
         let result = if matches!(
             self.view.pending_ink_mode(),
@@ -395,9 +442,24 @@ impl OpenDoc {
 }
 
 impl ThinodaApp {
-    /// Persistent, keyboard-accessible recovery controls for the active document.
+    /// Finish interrupted drawing in every document. Drawing itself never opens a dialog.
+    pub(crate) fn settle_ink(&mut self) {
+        let notices: Vec<_> = self
+            .docs
+            .iter_mut()
+            .filter_map(OpenDoc::settle_ink)
+            .collect();
+        for notice in notices {
+            self.toasts.warning(t(notice));
+        }
+    }
+
+    /// Persistent, keyboard-accessible controls for ink restored after a crash.
     pub(crate) fn ink_recovery_ui(&mut self, ctx: &Context) {
         let Some(doc) = self.doc_mut() else { return };
+        if doc.view.has_pending_ink_gesture() && !doc.view.pending_ink_was_recovered() {
+            return;
+        }
         if !doc.has_unresolved_ink() {
             return;
         }

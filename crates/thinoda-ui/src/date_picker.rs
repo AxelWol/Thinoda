@@ -167,6 +167,7 @@ pub fn date_field(
     let inner = ui.horizontal(|ui| {
         let text_response = ui.add(
             TextEdit::singleline(text)
+                .align(egui::Align2::LEFT_CENTER)
                 .hint_text("YYYY-MM-DD")
                 .desired_width(110.0),
         );

@@ -429,6 +429,8 @@ fn bottom_navigation_stays_reachable_without_overlapping_or_changing_sheet_conte
     h.get_by_role_and_label(Role::Button, t("New Sheet"))
         .click();
     h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, t("Create")).click();
+    h.run_steps(4);
     assert_eq!(h.state().doc().unwrap().doc.workbook().sheets.len(), 21);
     assert_eq!(h.state().doc().unwrap().doc.active_index(), 20);
     let new_title = h.state().doc().unwrap().doc.sheet().title.clone();
@@ -450,6 +452,15 @@ fn bottom_navigation_stays_reachable_without_overlapping_or_changing_sheet_conte
     h.run_steps(8);
     let title = h.state().doc().unwrap().doc.sheet().title.clone();
     assert_visible(&h, &title);
+    // One sheet needs no arrows on a phone; wider windows keep them in place, disabled.
+    for label in ["Scroll sheets left", "Scroll sheets right"] {
+        assert!(
+            h.query_by_role_and_label(Role::Button, t(label)).is_none(),
+            "{label}"
+        );
+    }
+    h.set_size(egui::vec2(1000.0, 700.0));
+    h.run_steps(8);
     for label in ["Scroll sheets left", "Scroll sheets right"] {
         assert!(
             h.get_by_role_and_label(Role::Button, t(label))

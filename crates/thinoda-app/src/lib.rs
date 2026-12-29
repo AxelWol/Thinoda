@@ -76,6 +76,8 @@ mod zones;
 
 pub use app::{Startup, ThinodaApp, start_services};
 
+pub use thinoda_ui::widgets::set_touch_device;
+
 /// Shared egui context setup for the desktop and web entry points.
 pub fn install_context(ctx: &egui::Context) {
     ctx.options_mut(|o| o.zoom_with_keyboard = false);

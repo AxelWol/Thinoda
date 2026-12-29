@@ -41,6 +41,11 @@ pub fn main() {
                 eframe::WebOptions::default(),
                 Box::new(move |cc| {
                     thinoda_app::install_context(&cc.egui_ctx);
+                    // iPads name themselves Macs, so ask for the main pointer as well.
+                    let coarse = web_sys::window()
+                        .and_then(|window| window.match_media("(pointer: coarse)").ok().flatten())
+                        .is_some_and(|query| query.matches());
+                    thinoda_app::set_touch_device(&cc.egui_ctx, coarse);
                     crate::cursor::install(&cc.egui_ctx);
                     Ok(Box::new(crate::browser_input::WebApp::new(
                         ThinodaApp::launch(startup, &[]),
