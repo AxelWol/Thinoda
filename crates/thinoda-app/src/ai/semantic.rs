@@ -496,7 +496,7 @@ impl ThinodaApp {
             });
             if here {
                 let label = ui.label(t("Semantic query"));
-                if ui.add(egui::TextEdit::singleline(&mut self.ai.semantic.query)
+                if ui.add(egui::TextEdit::singleline(&mut self.ai.semantic.query).align(egui::Align2::LEFT_CENTER)
                     .id(egui::Id::unique("semantic_query"))
                     .char_limit(8192)).labelled_by(label.id).changed() {
                     self.ai.semantic.results.clear();

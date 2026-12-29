@@ -1,4 +1,4 @@
-_Last updated: 2026-12-16 13:48:36 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-18 08:02:13 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # Architecture
 
@@ -650,6 +650,15 @@ graph TD
   Task percentages open the existing planning editor; the To-Do checkboxes
   and inspector share one subtree edit. The notes shortcut on a row opens
   Data without changing the center view.
+  Header and status bar controls are `thinoda_ui::BarButton`s sized by `Bar`;
+  `ui::guarded_menu` attaches a menu to one, including the detached iOS variant.
+  `tests/app_bars.rs` checks height and center line across layouts and languages.
+  `thinoda_ui::ColorPicker` is the single color control. It works on unmultiplied
+  RGBA and knows nothing about documents; `color_ui` adds the sheet's theme colors
+  (installed once per frame), translations and the document `Color` type. A menu
+  hosts it as a submenu or unfolds it in place because egui keeps only one root
+  popup. The canvas label toolbar cannot depend on `thinoda-ui`; it shows the same
+  `theme_swatches`/`FORMAT_SWATCHES` and egui's gradient on its value page.
   Document tabs use a single rounded capsule around the name and its own close
   button. New Tab follows the last capsule when the names fit and stays outside
   their scroll viewport when they overflow. The strip uses available header width

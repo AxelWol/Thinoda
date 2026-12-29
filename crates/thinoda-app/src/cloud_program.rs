@@ -2054,7 +2054,7 @@ impl ThinodaApp {
                         ui.label(t("Restricted share link"));
                         // Do not create an automatic hyperlink/open-url action.
                         let mut text = link.0.as_str();
-                        ui.add(egui::TextEdit::singleline(&mut text).desired_width(f32::INFINITY))
+                        ui.add(egui::TextEdit::singleline(&mut text).align(egui::Align2::LEFT_CENTER).desired_width(f32::INFINITY))
                             .accessible_name(t("Restricted share link"));
                         if ui.button(t("Copy link")).clicked() && allowed { ctx.copy_text(link.0.clone()) }
                     }
@@ -2195,6 +2195,7 @@ fn text_field(ui: &mut Ui, key: &'static str, value: &mut String, password: bool
     widgets::property_field(ui, t(key), |ui| {
         ui.add(
             egui::TextEdit::singleline(value)
+                .align(egui::Align2::LEFT_CENTER)
                 .password(password)
                 .desired_width(ui.available_width().min(260.0)),
         )

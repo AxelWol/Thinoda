@@ -168,6 +168,7 @@ fn stage_overview(
                     let response = ui
                         .add(
                             egui::TextEdit::singleline(&mut stage_name)
+                                .align(egui::Align2::LEFT_CENTER)
                                 .desired_width(140.0)
                                 .hint_text(t("Stage name")),
                         )

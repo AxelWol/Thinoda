@@ -1,16 +1,16 @@
 //! Project navigation shared by the desktop, browser and mobile hosts.
 
-use super::{document_tabs, guarded_menu_button};
+use super::{document_tabs, guarded_menu};
 use crate::{
     app::{CenterMode, Cmd, SidebarFamily, ThinodaApp},
     brand,
     i18n::t,
     menus::{MenuEntry, PROJECT_FORMATS, export_entries, item},
 };
-use egui::{Align, Button, Layout, RichText, Ui, vec2};
+use egui::{Align, Layout, RichText, Ui, vec2};
 use thinoda_canvas::Action;
 use thinoda_io::Format;
-use thinoda_ui::{Palette, icons, widgets};
+use thinoda_ui::{Bar, BarButton, icons, widgets};
 
 mod start;
 
@@ -34,16 +34,10 @@ impl ThinodaApp {
         let active = self.active;
         ui.spacing_mut().item_spacing.x = if width >= 900.0 { 12.0 } else { 4.0 };
         ui.horizontal_centered(|ui| {
-            ui.scope(|ui| {
-                ui.spacing_mut().button_padding = vec2(12.0, 10.0);
-                guarded_menu_button(ui, RichText::new(icons::MENU).size(21.0), |ui| {
-                    ui.spacing_mut().button_padding = vec2(8.0, 4.0);
-                    self.main_menu(ui, &mut cmd)
-                })
-                .response
-                .accessible_name(t("Main Menu"))
-                .on_hover_text(t("Main Menu"));
-            });
+            let menu = BarButton::icon(icons::MENU, t("Main Menu"))
+                .menu()
+                .show(ui, Bar::Header);
+            guarded_menu(ui, menu, |ui| self.main_menu(ui, &mut cmd));
             if show_doc {
                 if width >= 330.0 {
                     self.studio_tool(ui, &mut cmd, Cmd::Home, "Home", false, false);
@@ -62,24 +56,12 @@ impl ThinodaApp {
             // document switching; their commands always remain in Main Menu.
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if show_doc {
-                    let export = if width >= 480.0 {
-                        format!("{}  {}", t("Export"), icons::CHEVRON_DOWN)
-                    } else {
-                        icons::EXPORT.to_owned()
-                    };
-                    ui.scope(|ui| {
-                        let palette = Palette::of_ui(ui);
-                        ui.visuals_mut().widgets.inactive.weak_bg_fill = palette.accent_soft;
-                        ui.spacing_mut().button_padding = vec2(11.0, 9.0);
-                        guarded_menu_button(
-                            ui,
-                            RichText::new(export).size(if width >= 480.0 { 14.0 } else { 20.0 }),
-                            |ui| self.studio_exchange(ui, &mut cmd),
-                        )
-                        .response
-                        .accessible_name(t("Export"))
-                        .on_hover_text(t("Export"));
-                    });
+                    let mut export = BarButton::icon(icons::EXPORT, t("Export")).menu();
+                    if width >= 480.0 {
+                        export = export.label(t("Export"));
+                    }
+                    let export = export.show(ui, Bar::Header);
+                    guarded_menu(ui, export, |ui| self.studio_exchange(ui, &mut cmd));
                     self.studio_tool(ui, &mut cmd, Cmd::Save, "Save", false, width >= 930.0);
                     if ui.available_width() > 118.0 {
                         self.studio_tool(
@@ -94,7 +76,7 @@ impl ThinodaApp {
                     }
                     if ui.available_width() > 265.0 {
                         self.studio_tool(ui, &mut cmd, Cmd::Find, "Find…", self.search.open, false);
-                        ui.separator();
+                        Bar::Header.divider(ui);
                     }
                     if ui.available_width() > 280.0 {
                         let labels = ui.available_width() >= 630.0;
@@ -128,7 +110,7 @@ impl ThinodaApp {
                             false,
                             labels,
                         );
-                        ui.separator();
+                        Bar::Header.divider(ui);
                     }
                     if ui.available_width() > 300.0 {
                         self.studio_tool(
@@ -167,12 +149,13 @@ impl ThinodaApp {
                 let space = ui.available_width();
                 if !visible.is_empty() && space > 0.0 {
                     ui.allocate_ui_with_layout(
-                        vec2(space, 44.0),
+                        vec2(space, Bar::Header.height_in(ui.ctx())),
                         Layout::left_to_right(Align::Center),
                         |ui| {
                             if visible.len() > 1 && space >= 300.0 {
                                 let (selected, new, close) = document_tabs(
                                     ui,
+                                    Bar::Header,
                                     space,
                                     &self.docs,
                                     &visible,
@@ -217,14 +200,6 @@ impl ThinodaApp {
         } else {
             crate::command_icons::command_glyph(&command).symbol
         };
-        let button = if with_label {
-            Button::new((
-                RichText::new(icon).size(18.0),
-                RichText::new(t(label)).size(14.0),
-            ))
-        } else {
-            Button::new(RichText::new(icon).size(20.0))
-        };
         let enabled = match command {
             Cmd::Canvas(Action::Undo) => {
                 self.command_available(&command)
@@ -240,18 +215,16 @@ impl ThinodaApp {
             || t(label).to_owned(),
             |hint| format!("{}  {hint}", t(label)),
         );
-        if ui
-            .add_enabled(
-                enabled,
-                button
-                    .min_size(vec2(44.0, 44.0))
-                    .frame_when_inactive(selected)
-                    .selected(selected),
-            )
-            .accessible_name(t(label))
-            .on_hover_text(hint)
-            .clicked()
-        {
+        let mut button = BarButton::icon(icon, t(label))
+            .hint(&hint)
+            .selected(selected);
+        if with_label {
+            button = button.label(t(label));
+        }
+        let response = ui
+            .add_enabled_ui(enabled, |ui| button.show(ui, Bar::Header))
+            .inner;
+        if response.clicked() {
             *pending = Some(command);
         }
     }
@@ -263,19 +236,19 @@ impl ThinodaApp {
         );
         let width = ui.available_width();
         let close = self.doc().is_some() && width >= 210.0;
-        let label = if width < 68.0 {
-            RichText::new(icons::CHEVRON_DOWN).size(18.0)
+        let close_width = if close {
+            Bar::Header.height_in(ui.ctx()) + ui.spacing().item_spacing.x
         } else {
-            RichText::new(format!("{}  {title}", icons::CHEVRON_DOWN)).strong()
+            0.0
         };
-        let text = egui::WidgetText::from(label).into_galley(
-            ui,
-            Some(egui::TextWrapMode::Truncate),
-            (width - if close { 72.0 } else { 20.0 }).max(18.0),
-            egui::TextStyle::Button,
-        );
+        let button = if width < 100.0 {
+            BarButton::icon(icons::OPEN, t("Files"))
+        } else {
+            BarButton::text(&title, t("Files")).max_width(width - close_width)
+        };
         let mut switch = None;
-        guarded_menu_button(ui, text, |ui| {
+        let files = button.hint(&title).menu().show(ui, Bar::Header);
+        guarded_menu(ui, files, |ui| {
             ui.set_max_width((ui.ctx().content_rect().width() - 40.0).clamp(120.0, 360.0));
             ui.spacing_mut().interact_size.y = 38.0;
             for &index in visible {
@@ -293,10 +266,7 @@ impl ThinodaApp {
             if self.doc().is_some() {
                 self.render_menu_entry(ui, &item("Close Tab", Cmd::CloseTab(self.active)), pending);
             }
-        })
-        .response
-        .accessible_name(t("Files"))
-        .on_hover_text(title);
+        });
         if let Some(index) = switch {
             self.active = index;
         }

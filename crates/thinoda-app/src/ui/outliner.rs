@@ -89,14 +89,8 @@ impl ThinodaApp {
             let icon_w = (slots / ACTIONS.len() as f32)
                 .floor()
                 .clamp(28.0, if compact { 34.0 } else { 40.0 });
-            let widths = ACTIONS.map(|(label, _)| {
-                let text = ui.painter().layout_no_wrap(
-                    t(label).into(),
-                    egui::FontId::proportional(12.0),
-                    palette.text,
-                );
-                text.size().x.ceil() + if compact { 44.0 } else { 52.0 }
-            });
+            let widths =
+                ACTIONS.map(|(label, _)| thinoda_ui::ribbon::labeled_width(ui, t(label), compact));
             let labels = [ACTIONS.len(), 3]
                 .into_iter()
                 .find(|&count| {

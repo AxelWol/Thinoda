@@ -577,24 +577,6 @@ fn expanded_shape_color_mixers_fit_roomy_viewports_without_scrolling() {
 
 #[test]
 fn expanded_shape_color_mixer_fits_in_every_supported_language() {
-    const CHILD: &str = "THINODA_TEST_COLOR_MIXER_LOCALES";
-    if std::env::var_os(CHILD).is_none() {
-        // The application's active locale is process-wide.
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .arg("expanded_shape_color_mixer_fits_in_every_supported_language")
-            .arg("--test-threads=1")
-            .env(CHILD, "1")
-            .output()
-            .expect("run locale test in a separate process");
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(
-            output.status.success() && stdout.contains("1 passed"),
-            "isolated locale test failed:\n{stdout}\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        return;
-    }
-
     struct RestoreLanguage(i18n::Lang);
     impl Drop for RestoreLanguage {
         fn drop(&mut self) {
@@ -1868,7 +1850,7 @@ fn compact_inspector_rail_opens_one_tab_and_closes_the_pane() {
 
     h.get_by_role_and_label(Role::Button, "Data panel").click();
     h.run_steps(4);
-    assert!(h.state().settings.show_format_panel);
+    assert!(h.state().doc().unwrap().compact_inspector);
     assert_eq!(h.state().format_tab, crate::app::FormatTab::Data);
     assert!(
         h.query_by_role_and_label(Role::Button, "Close panel")
@@ -1877,20 +1859,20 @@ fn compact_inspector_rail_opens_one_tab_and_closes_the_pane() {
 
     h.get_by_role_and_label(Role::Button, "Style panel").click();
     h.run_steps(4);
-    assert!(h.state().settings.show_format_panel);
+    assert!(h.state().doc().unwrap().compact_inspector);
     assert_eq!(h.state().format_tab, crate::app::FormatTab::Style);
 
     h.get_by_role_and_label(Role::Button, "Style panel").click();
     h.run_steps(4);
-    assert!(!h.state().settings.show_format_panel);
+    assert!(!h.state().doc().unwrap().compact_inspector);
 
     h.get_by_role_and_label(Role::Button, "Stencils panel")
         .click();
     h.run_steps(4);
-    assert!(h.state().settings.show_format_panel);
+    assert!(h.state().doc().unwrap().compact_inspector);
     h.get_by_role_and_label(Role::Button, "Close panel").click();
     h.run_steps(4);
-    assert!(!h.state().settings.show_format_panel);
+    assert!(!h.state().doc().unwrap().compact_inspector);
 }
 
 #[test]
@@ -1918,8 +1900,9 @@ fn compact_inspector_tabs_fit_the_phone_width() {
             .collect();
         assert!(wide.is_empty(), "{rail} overflows the phone: {wide:?}");
         assert!(close.right() <= 390.0, "{rail}: {close:?}");
-        // The pane keeps its fixed width, so the canvas and the rail do not shift.
-        assert!(canvas.right() <= 390.0 - 262.0, "{rail}: {canvas:?}");
+        // The pane opens below the map, which keeps its width.
+        assert!(canvas.width() > 360.0, "{rail}: {canvas:?}");
+        assert!(close.top() >= canvas.bottom(), "{rail}: {close:?}");
         assert!(rail_rect.right() <= canvas.right(), "{rail}: {rail_rect:?}");
     }
 }

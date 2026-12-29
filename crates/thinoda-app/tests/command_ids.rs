@@ -122,7 +122,7 @@ fn stable_namespace_is_pinned_independently_of_palette_order() {
         insert.relationship insert.summary insert.task insert.todo insert.zone
         navigation.down navigation.left navigation.right navigation.up
         selection.all selection.descendants selection.invert selection.none selection.root selection.siblings
-        sheet.copy sheet.delete sheet.duplicate sheet.from-topic sheet.new sheet.next sheet.paste sheet.previous sheet.rename sheet.save-as
+        sheet.copy sheet.delete sheet.duplicate sheet.from-template sheet.from-topic sheet.new sheet.next sheet.paste sheet.previous sheet.rename sheet.save-as
         style.copy style.edit-theme style.paste style.reset style.save-quick-style style.topic
         tools.map-shot tools.work-calendar tools.zones
         topic.collapse-all topic.delete topic.delete-only topic.duplicate topic.edit topic.expand-all topic.indent

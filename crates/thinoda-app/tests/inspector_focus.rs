@@ -56,6 +56,14 @@ fn inspector_reveals_keyboard_focus_without_changing_document() {
                 h.run_steps(4);
                 h.set_size(size);
                 h.run_steps(4);
+                if h.query_by_role_and_label(Role::TextInput, t("Hyperlink"))
+                    .is_none()
+                {
+                    // On phones the panel starts closed.
+                    let ctx = h.ctx.clone();
+                    h.state_mut().exec(&ctx, Cmd::ToggleFormatPanel);
+                    h.run_steps(4);
+                }
                 h.get_by_role_and_label(Role::TextInput, t("Hyperlink"))
                     .focus();
                 h.run_steps(8);
@@ -129,10 +137,10 @@ fn inspector_reveals_keyboard_focus_without_changing_document() {
                 h.get_by_role_and_label(Role::Button, t(last.name)).focus();
                 h.run_steps(8);
                 assert_visible(&h, Role::Button, t(last.name));
-                h.get_by_role_and_label(Role::Button, t("Default symbol color"))
+                h.get_by_role_and_label(Role::ColorWell, t("Symbol color"))
                     .focus();
                 h.run_steps(8);
-                assert_visible(&h, Role::Button, t("Default symbol color"));
+                assert_visible(&h, Role::ColorWell, t("Symbol color"));
                 assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
                 assert_eq!(h.state().doc().unwrap().doc.state_id(), revision);
                 h.state_mut().sidebar_family = SidebarFamily::Format;

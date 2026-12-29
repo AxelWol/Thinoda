@@ -10,6 +10,7 @@ use crate::{
 };
 
 const PANEL_WIDTH: f32 = 300.0;
+const COLLAPSED_TOOLS_HEIGHT: f32 = 60.0;
 const PANEL_TOP_INSET: f32 = crate::board_ui::CONTEXT_STRIP_HEIGHT + 16.0;
 const KEYBOARD_MOVE_STEP: f32 = 10.0;
 
@@ -69,10 +70,15 @@ impl ThinodaApp {
                     )
             })
             .unwrap_or_else(|| {
-                pos2(
-                    canvas.right() - width - 28.0,
-                    canvas.top() + PANEL_TOP_INSET,
-                )
+                let left = canvas.right() - width - 28.0;
+                // On phones the panel is as wide as the canvas: leave the button that
+                // opens the board tools above it.
+                let below_tools = if left < canvas.left() + 72.0 {
+                    COLLAPSED_TOOLS_HEIGHT
+                } else {
+                    0.0
+                };
+                pos2(left, canvas.top() + PANEL_TOP_INSET + below_tools)
             });
         let mut action = None;
         let mut title_drag = None;
@@ -379,6 +385,7 @@ fn layer_row(
         let response = ui
             .add(
                 TextEdit::singleline(&mut draft)
+                    .align(egui::Align2::LEFT_CENTER)
                     .id(edit_id)
                     .desired_width(name_width)
                     .char_limit(thinoda_core::board_layers::MAX_BOARD_LAYER_NAME_CHARS)

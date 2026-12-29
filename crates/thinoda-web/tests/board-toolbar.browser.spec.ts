@@ -135,7 +135,7 @@ test("the selected-shape toolbar changes and restores label text color", async (
         await page.keyboard.press("Escape");
         await frames(page);
     };
-    await chooseTextColor({ x: 501, y: 444 });
+    await chooseTextColor({ x: 503, y: 447 });
     expect((await shape("shape-color-blue.thinoda")).style.text_color).toBe("#2E7CF6");
 
     await page.keyboard.press("Control+z");
@@ -145,7 +145,7 @@ test("the selected-shape toolbar changes and restores label text color", async (
     await frames(page);
     expect((await shape("shape-color-redo.thinoda")).style.text_color).toBe("#2E7CF6");
 
-    await chooseTextColor({ x: 600, y: 394 });
+    await chooseTextColor({ x: 600, y: 345 });
     expect((await shape("shape-color-reset.thinoda")).style.text_color).toBeUndefined();
 });
 

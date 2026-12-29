@@ -160,6 +160,9 @@ pub enum Cmd {
     TopicStyle,
     Palette,
     NewSheet,
+    /// Choose a template for a sheet to add to the open document.
+    SheetTemplates,
+    NewSheetFromTemplate(&'static str),
     DuplicateSheet,
     DeleteSheet,
     RenameSheet,
@@ -336,6 +339,7 @@ pub struct Dialogs {
     pub conflict: Option<String>,
     pub(crate) conflict_save_target: Option<(String, PathBuf)>,
     pub rename_sheet: Option<RenameSheetDraft>,
+    pub(crate) sheet_template: Option<crate::template_gallery::SheetTemplates>,
     pub(crate) delete_sheet: Option<DeleteSheetRequest>,
     pub recovery: Vec<OrphanSession>,
     pub(crate) confirm_recovery_discard: bool,
@@ -467,6 +471,11 @@ impl ThinodaApp {
         #[cfg(target_arch = "wasm32")]
         let recovery_is_memory_only =
             services.paths.is_some() && !thinoda_platform::vfs::global_uses_local_storage();
+        let accent = settings
+            .accent_color
+            .map_or(thinoda_ui::tokens::DEFAULT_ACCENT, |[r, g, b]| {
+                egui::Color32::from_rgb(r, g, b)
+            });
         let mut app = Self {
             docs: Vec::new(),
             document_windows: HashMap::new(),
@@ -515,7 +524,7 @@ impl ThinodaApp {
             palette: CommandPalette::default(),
             search: SearchState::default(),
             dialogs: Dialogs::default(),
-            accent: thinoda_ui::tokens::DEFAULT_ACCENT,
+            accent,
             applied: None,
             pending_close: None,
             approved_close: None,
@@ -847,6 +856,67 @@ impl ThinodaApp {
         self.active = self.docs.len() - 1;
         self.assign_document_window(&key, self.current_viewport);
         self.mode = CenterMode::Map;
+    }
+
+    /// Whether a template exists and is enabled; otherwise says why not.
+    fn template_available(&mut self, id: &str) -> bool {
+        let Some(template) = templates::TEMPLATES
+            .iter()
+            .find(|template| template.id == id)
+        else {
+            self.toasts.error(t("Unknown template"));
+            return false;
+        };
+        if template.category == templates::TemplateCategory::Software
+            && !self.settings.enable_software_board_features
+        {
+            self.toasts
+                .warning(t("Software board features are disabled in Settings."));
+            return false;
+        }
+        true
+    }
+
+    /// Append a sheet made from a template to the open document and show it.
+    fn add_template_sheet(&mut self, id: &'static str) {
+        let Some(d) = self.doc_mut() else { return };
+        d.view.commit_edit(&mut d.doc);
+        let sheets = &d.doc.workbook().sheets;
+        let (mut sheet, title) = if id == "mind-map" {
+            // The default map keeps its editable English topics, like a new document.
+            let sheet = templates::instantiate(id).sheets.remove(0);
+            (sheet, format!("{} {}", t("Sheet"), sheets.len() + 1))
+        } else {
+            let name = templates::TEMPLATES
+                .iter()
+                .find(|template| template.id == id)
+                .map_or(id, |template| t(template.name));
+            let title = (1..)
+                .map(|n| match n {
+                    1 => name.to_owned(),
+                    n => format!("{name} {n}"),
+                })
+                .find(|title| sheets.iter().all(|sheet| sheet.title != *title))
+                .expect("an unused sheet title");
+            let sheet = templates::instantiate_localized(id, &|s| t(s).to_owned())
+                .sheets
+                .remove(0);
+            (sheet, title)
+        };
+        sheet.title = title;
+        match d.doc.add_sheet(sheet) {
+            Ok(i) => {
+                d.doc.set_active(i);
+                d.view.reset();
+                // The outliner lists topics only.
+                if d.doc.sheet().uses_board_semantics() {
+                    self.mode = CenterMode::Map;
+                }
+            }
+            Err(error) => {
+                self.toasts.error(format!("{}: {error}", t("New Sheet")));
+            }
+        }
     }
 
     /// Opens a path synchronously. UI event producers should dispatch `Cmd::OpenPath`
@@ -1201,18 +1271,7 @@ impl ThinodaApp {
             }
             Cmd::NewPresentation => self.new_presentation(),
             Cmd::NewFromTemplate(id) => {
-                let Some(template) = templates::TEMPLATES
-                    .iter()
-                    .find(|template| template.id == id)
-                else {
-                    self.toasts.error(t("Unknown template"));
-                    return;
-                };
-                if template.category == templates::TemplateCategory::Software
-                    && !self.settings.enable_software_board_features
-                {
-                    self.toasts
-                        .warning(t("Software board features are disabled in Settings."));
+                if !self.template_available(id) {
                     return;
                 }
                 self.new_doc(templates::instantiate_localized(id, &|s| t(s).to_owned()));
@@ -1502,22 +1561,22 @@ impl ThinodaApp {
                     self.toasts.warning(t("Not possible here"));
                 }
             }
-            Cmd::NewSheet => {
-                if let Some(d) = self.doc_mut() {
-                    d.view.commit_edit(&mut d.doc);
-                    let n = d.doc.workbook().sheets.len() + 1;
-                    let mut wb = templates::instantiate("mind-map");
-                    let mut sheet = wb.sheets.remove(0);
-                    sheet.title = format!("{} {n}", t("Sheet"));
-                    match d.doc.add_sheet(sheet) {
-                        Ok(i) => {
-                            d.doc.set_active(i);
-                            d.view.reset();
-                        }
-                        Err(error) => {
-                            self.toasts.error(format!("{}: {error}", t("New Sheet")));
-                        }
-                    }
+            Cmd::NewSheet => self.add_template_sheet("mind-map"),
+            Cmd::SheetTemplates => {
+                if self.command_available(&Cmd::SheetTemplates)
+                    && let Some(key) = self.doc().map(|doc| doc.key.clone())
+                {
+                    self.dialogs.sheet_template =
+                        Some(crate::template_gallery::SheetTemplates::for_document(key));
+                } else {
+                    self.toasts.warning(t("Not possible here"));
+                }
+            }
+            Cmd::NewSheetFromTemplate(id) => {
+                if self.template_available(id) && self.doc().is_some() {
+                    self.add_template_sheet(id);
+                    self.settings.add_recent_template(id);
+                    self.save_settings();
                 }
             }
             Cmd::DuplicateSheet => {
@@ -2377,6 +2436,8 @@ impl ThinodaApp {
                 .doc()
                 .is_some_and(|d| d.doc.workbook().sheets.len() > 1),
             Cmd::NewSheet
+            | Cmd::SheetTemplates
+            | Cmd::NewSheetFromTemplate(_)
             | Cmd::RenameSheet
             | Cmd::DuplicateSheet
             | Cmd::CopySheet
@@ -3291,10 +3352,9 @@ impl ThinodaApp {
         if interrupt {
             doc.interrupt_ink(thinoda_canvas::ink_controller::InkCancelReason::Disabled);
         }
+        let message = doc.pending_ink_message();
         self.active = index;
-        self.toasts.warning(t(
-            "Resolve pending ink before continuing. Retry, copy, or discard it.",
-        ));
+        self.toasts.warning(message);
     }
 
     pub(crate) fn focus_pending_ink(&mut self, ctx: &Context, index: usize) {
@@ -4623,6 +4683,7 @@ impl ThinodaApp {
                 "View",
             ),
             (Cmd::NewSheet, "New Sheet", "", "Sheet"),
+            (Cmd::SheetTemplates, "New Sheet from Template…", "", "Sheet"),
             (Cmd::DuplicateSheet, "Duplicate Sheet", "", "Sheet"),
             (Cmd::RenameSheet, "Rename Sheet", "", "Sheet"),
             (Cmd::DeleteSheet, "Delete Sheet", "", "Sheet"),

@@ -221,6 +221,7 @@ fn label_fields(ui: &mut egui::Ui, editor: &mut LabelEditor, suggestions: &BTree
     let input = ui
         .add(
             egui::TextEdit::singleline(&mut editor.input)
+                .align(egui::Align2::LEFT_CENTER)
                 .id(input_id)
                 .lock_focus(editor.ime_composing)
                 .hint_text(t("comma separated"))

@@ -5755,7 +5755,7 @@ dependencies = [
 
 [[package]]
 name = "thinoda-ai"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "js-sys",
  "libc",
@@ -5775,7 +5775,7 @@ dependencies = [
 
 [[package]]
 name = "thinoda-app"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -5817,7 +5817,7 @@ dependencies = [
 
 [[package]]
 name = "thinoda-canvas"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "chrono",
  "earcutr",
@@ -5832,7 +5832,7 @@ dependencies = [
 
 [[package]]
 name = "thinoda-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.23.1",
  "image",
@@ -5847,7 +5847,7 @@ dependencies = [
 
 [[package]]
 name = "thinoda-io"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -5881,7 +5881,7 @@ dependencies = [
 
 [[package]]
 name = "thinoda-ios"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -5901,7 +5901,7 @@ dependencies = [
 
 [[package]]
 name = "thinoda-platform"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.23.1",
  "cc",
@@ -5931,7 +5931,7 @@ dependencies = [
 
 [[package]]
 name = "thinoda-ui"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "craft-i18n",
  "craft-theme",
@@ -5944,7 +5944,7 @@ dependencies = [
 
 [[package]]
 name = "thinoda-web"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "eframe 0.37.0 (git+https://github.com/storytold/egui.git?rev=42e34e2acf5232928bc5f3fe092733d41b09cfe3)",
  "egui",
@@ -7547,7 +7547,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "image",

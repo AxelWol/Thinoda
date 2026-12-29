@@ -611,6 +611,7 @@ impl ThinodaApp {
                         let edit = ui
                             .add(
                                 egui::TextEdit::singleline(&mut draft.name)
+                                    .align(egui::Align2::LEFT_CENTER)
                                     .desired_width(f32::INFINITY),
                             )
                             .labelled_by(label.id);

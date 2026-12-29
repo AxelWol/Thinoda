@@ -170,6 +170,9 @@ pub(crate) fn command_glyph(command: &Cmd) -> CommandIcon {
         Cmd::ResetStyle => (I::RESET_STYLE, None, T::Format),
         Cmd::SaveQuickStyle => (I::QUICK_STYLE, Some(I::ADD), T::Format),
         Cmd::NewSheet => (I::SHEET, Some(I::ADD), T::Create),
+        Cmd::SheetTemplates | Cmd::NewSheetFromTemplate(_) => {
+            (I::SHEET, Some(I::TEMPLATE), T::Create)
+        }
         Cmd::NextSheet => (I::SHEET, Some(I::ARROW_RIGHT), T::View),
         Cmd::PreviousSheet => (I::SHEET, Some(I::ARROW_LEFT), T::View),
         Cmd::RenameSheet => (I::SHEET, Some(I::EDIT), T::Edit),

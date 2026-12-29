@@ -3346,13 +3346,15 @@ fn keyboard_can_navigate_typography_pages_without_committing_the_draft() {
     assert_eq!(rich.unwrap().runs[0].style.font_size, Some(13.0));
     h.key_press(Key::F6);
     h.run_steps(2);
+    let first = thinoda_core::theme::Theme::for_settings(&h.state().doc.sheet().theme).palette[0];
     for _ in 0..14 {
         h.key_press(Key::Tab);
         h.run_steps(1);
     }
     assert!(
-        h.get_by_role_and_label(Role::ColorWell, "Text Color #2E7CF6")
-            .is_focused()
+        h.get_by_role_and_label(Role::ColorWell, &format!("Text Color {}", first.to_hex()))
+            .is_focused(),
+        "The theme colors come first"
     );
     h.key_press(Key::Enter);
     h.run_steps(2);
@@ -3363,10 +3365,7 @@ fn keyboard_can_navigate_typography_pages_without_committing_the_draft() {
         .validated_board_rich_label_draft(&h.state().doc)
         .unwrap()
         .unwrap();
-    assert_eq!(
-        rich.unwrap().runs[0].style.color,
-        Some(thinoda_core::Color::rgb(0x2E, 0x7C, 0xF6))
-    );
+    assert_eq!(rich.unwrap().runs[0].style.color, Some(first));
     assert!(h.state().errors.is_empty(), "{:?}", h.state().errors);
 }
 

@@ -1136,6 +1136,7 @@ impl ThinodaApp {
                 widgets::property_field(ui, t("Model"), |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut ai.cli_models[index])
+                            .align(egui::Align2::LEFT_CENTER)
                             .hint_text(t("CLI default")),
                     )
                 });
@@ -1252,6 +1253,7 @@ impl ThinodaApp {
                             } else {
                                 &mut ai.model
                             })
+                            .align(egui::Align2::LEFT_CENTER)
                             .hint_text(t("automatic")),
                         )
                     });
@@ -1263,6 +1265,7 @@ impl ThinodaApp {
                         } else {
                             &mut ai.embedding_model
                         })
+                        .align(egui::Align2::LEFT_CENTER)
                         .hint_text(t("Required for semantic tools")),
                     )
                 });
@@ -1271,6 +1274,7 @@ impl ThinodaApp {
                     ui.horizontal_wrapped(|ui| {
                         ui.add(
                             egui::TextEdit::singleline(&mut api_key_draft)
+                                .align(egui::Align2::LEFT_CENTER)
                                 .password(true)
                                 .hint_text(thinoda_ai::API_KEY_ENV),
                         )

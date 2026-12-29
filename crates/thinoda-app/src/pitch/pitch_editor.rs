@@ -221,8 +221,12 @@ impl PitchEditor {
             return;
         };
         let label = ui.strong(t("Slide title"));
-        ui.add(egui::TextEdit::singleline(&mut slide.title).desired_width(f32::INFINITY))
-            .labelled_by(label.id);
+        ui.add(
+            egui::TextEdit::singleline(&mut slide.title)
+                .align(egui::Align2::LEFT_CENTER)
+                .desired_width(f32::INFINITY),
+        )
+        .labelled_by(label.id);
         thinoda_ui::widgets::caption(ui, t("Click a topic to hide its subtree."));
         let width = ui.available_width();
         // Leave the source, scope and framing controls visible beside the filmstrip.

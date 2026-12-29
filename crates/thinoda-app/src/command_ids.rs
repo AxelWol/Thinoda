@@ -71,6 +71,7 @@ impl Cmd {
             Self::TopicStyle => "style.topic",
             Self::Palette => "edit.command-palette",
             Self::NewSheet => "sheet.new",
+            Self::SheetTemplates => "sheet.from-template",
             Self::DuplicateSheet => "sheet.duplicate",
             Self::DeleteSheet => "sheet.delete",
             Self::RenameSheet => "sheet.rename",
@@ -277,6 +278,7 @@ impl Cmd {
                 | Action::Paste(Some(_)) => return None,
             },
             Self::NewFromTemplate(_)
+            | Self::NewSheetFromTemplate(_)
             | Self::OpenPath(_)
             | Self::SelectTag(_)
             | Self::ApplyQuickStyle(_)

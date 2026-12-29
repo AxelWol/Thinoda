@@ -151,6 +151,7 @@ impl CommandPalette {
                 let edit = ui
                     .add(
                         egui::TextEdit::singleline(&mut self.query)
+                            .align(egui::Align2::LEFT_CENTER)
                             .id(Id::unique("thinoda_command_palette_input"))
                             .hint_text(placeholder)
                             .desired_width(f32::INFINITY)

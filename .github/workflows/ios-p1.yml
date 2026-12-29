@@ -21,7 +21,8 @@ jobs:
   ios-check:
     name: iOS and simulator compile
     runs-on: xcode-27
-    timeout-minutes: ${{ (inputs.simulator_smoke || contains(github.event.head_commit.message, '[ios-p1-smoke]')) && 60 || 45 }}
+    # A build without cache can exceed 45 minutes, and a cancelled job never saves the cache.
+    timeout-minutes: ${{ (inputs.simulator_smoke || contains(github.event.head_commit.message, '[ios-p1-smoke]')) && 120 || 90 }}
     env:
       IPHONEOS_DEPLOYMENT_TARGET: "26.0"
     steps:

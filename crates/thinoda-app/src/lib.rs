@@ -17,6 +17,7 @@ mod board_ui;
 pub mod brand;
 mod cloud_changes;
 mod cloud_program;
+mod color_ui;
 mod command_icons;
 mod command_ids;
 mod context_menus;
@@ -74,6 +75,8 @@ mod visual_export;
 mod zones;
 
 pub use app::{Startup, ThinodaApp, start_services};
+
+pub use thinoda_ui::widgets::set_touch_device;
 
 /// Shared egui context setup for the desktop and web entry points.
 pub fn install_context(ctx: &egui::Context) {

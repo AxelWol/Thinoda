@@ -68,30 +68,10 @@ pub fn github_badge(ui: &mut egui::Ui, side: f32) -> egui::Response {
     let label = t(GITHUB_BADGE_LABEL);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
     if ui.is_rect_visible(rect) {
-        let palette = thinoda_ui::Palette::of(&ctx);
-        let active = response.hovered() || response.has_focus();
-        let grow = ctx.animate_bool_with_time(response.id, active, 0.12);
-        if active {
-            ui.painter()
-                .rect_filled(rect, rect.height() / 2.0, palette.surface_alt);
-        }
-        if response.has_focus() {
-            ui.painter().rect_stroke(
-                rect,
-                rect.height() / 2.0,
-                egui::Stroke::new(1.5, palette.accent),
-                egui::StrokeKind::Inside,
-            );
-        }
-        let mark = side * (0.62 + 0.08 * grow);
-        let px = (side * 0.7 * ui.pixels_per_point())
-            .ceil()
-            .clamp(8.0, 256.0) as u32;
-        let tint = if active {
-            palette.text
-        } else {
-            palette.text_muted
-        };
+        // The same hover, press and focus states as the other status bar buttons.
+        let tint = thinoda_ui::widgets::tool_face(ui, rect, &response, false);
+        let mark = thinoda_ui::Bar::Status.icon();
+        let px = (mark * ui.pixels_per_point()).ceil().clamp(8.0, 256.0) as u32;
         if let Some(tex) = github_mark(&ctx, px) {
             let image_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(mark, mark));
             ui.painter().image(

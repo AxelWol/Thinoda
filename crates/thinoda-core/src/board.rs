@@ -1209,7 +1209,7 @@ impl ShapeKind {
                 })
                 .collect(),
             ShapeKind::Callout => {
-                let mut v = vec![
+                let v = vec![
                     p(0.0, 0.0),
                     p(1.0, 0.0),
                     p(1.0, 0.75),
@@ -1218,8 +1218,7 @@ impl ShapeKind {
                     p(0.25, 0.75),
                     p(0.0, 0.75),
                 ];
-                v.dedup();
-                v
+                distinct_corners(v)
             }
             ShapeKind::Cylinder => {
                 let ry = 0.12;
@@ -1240,8 +1239,7 @@ impl ShapeKind {
                 let mut v = vec![p(0.0, 0.0), p(0.5, 0.0)];
                 v.extend(ellipse_arc(0.5, 0.5, 0.5, 0.5, -90.0, 90.0, 24));
                 v.push(p(0.0, 1.0));
-                v.dedup();
-                v
+                distinct_corners(v)
             }
             ShapeKind::OffPageConnector => {
                 vec![
@@ -1314,8 +1312,18 @@ fn rounded_rect(rx: f32, ry: f32) -> Vec<Vec2> {
     v.extend(ellipse_arc(1.0 - rx, 1.0 - ry, rx, ry, 0.0, 90.0, 8));
     v.extend(ellipse_arc(rx, 1.0 - ry, rx, ry, 90.0, 180.0, 8));
     v.extend(ellipse_arc(rx, ry, rx, ry, 180.0, 270.0, 8));
-    v.dedup();
-    v
+    distinct_corners(v)
+}
+
+/// Drops corners that arcs share up to rounding, also between the last and the first one.
+/// The tiny edges between them point anywhere once a shape moves and break its outline.
+fn distinct_corners(mut points: Vec<Vec2>) -> Vec<Vec2> {
+    let same = |a: Vec2, b: Vec2| (a.x - b.x).abs() < 1e-5 && (a.y - b.y).abs() < 1e-5;
+    points.dedup_by(|later, earlier| same(*later, *earlier));
+    while points.len() > 1 && same(points[0], points[points.len() - 1]) {
+        points.pop();
+    }
+    points
 }
 
 /// Points of an elliptical arc from `start` to `end` degrees (inclusive unless a full turn).

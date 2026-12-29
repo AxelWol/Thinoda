@@ -14,6 +14,44 @@ use egui::{
     StrokeKind, TextStyle, Ui, Vec2, WidgetInfo, emath::GuiRounding as _, pos2, vec2,
 };
 
+pub use crate::color_picker::color_swatches;
+
+fn touch_device_id() -> egui::Id {
+    egui::Id::unique("thinoda_touch_device")
+}
+
+/// Say that fingers are the main input, for hosts that know more than the operating
+/// system's name. Call before the theme is installed.
+pub fn set_touch_device(ctx: &egui::Context, touch: bool) {
+    ctx.data_mut(|data| data.insert_temp(touch_device_id(), touch));
+}
+
+/// Whether fingers are the main input: phones and tablets. A computer that only also has a
+/// touch screen keeps its layout, so controls never move under a finger.
+pub fn touch_device(ctx: &egui::Context) -> bool {
+    use egui::os::OperatingSystem;
+    matches!(ctx.os(), OperatingSystem::IOS | OperatingSystem::Android)
+        || ctx.data(|data| data.get_temp(touch_device_id()).unwrap_or(false))
+}
+
+fn detached_menus_id() -> egui::Id {
+    egui::Id::unique("thinoda_detached_menus")
+}
+
+/// Whether menus must not be anchored to their button in the accessibility tree.
+///
+/// egui parents a menu popup under its anchor button, and accesskit_ios exposes actionable
+/// nodes as leaves, so VoiceOver would never reach anchored menu items.
+pub fn detached_menus(ctx: &egui::Context) -> bool {
+    cfg!(target_os = "ios") || ctx.data(|data| data.get_temp(detached_menus_id())) == Some(true)
+}
+
+/// Use the menus of iOS on other systems, for tests.
+#[doc(hidden)]
+pub fn force_detached_menus(ctx: &egui::Context) {
+    ctx.data_mut(|data| data.insert_temp(detached_menus_id(), true));
+}
+
 /// Reject click activation through canceled/multitouch sequences and their pointer release.
 /// Call each frame, including when the guarded controls are hidden.
 pub fn touch_activation_allowed(ctx: &egui::Context) -> bool {
@@ -387,6 +425,19 @@ pub fn page_section<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R)
     ui.vertical(add).inner
 }
 
+/// Keeps the contents of the scroll areas in `ui` beside their scroll bar.
+///
+/// The space is only taken while a bar is shown.
+pub fn reserve_scroll_bar_space(ui: &mut Ui) {
+    let scroll = &mut ui.spacing_mut().scroll;
+    if scroll.floating {
+        // Floating bars otherwise cover the controls and intercept clicks on them.
+        scroll.floating_allocated_width = scroll
+            .floating_allocated_width
+            .max(scroll.bar_width + scroll.bar_outer_margin);
+    }
+}
+
 /// A local heading and a trailing rule, without another enclosing panel.
 pub fn section_heading(ui: &mut Ui, title: &str) {
     let design = Design::of(ui.ctx());
@@ -419,74 +470,6 @@ pub fn panel_header(ui: &mut Ui, title: &str, close: &str) -> bool {
             && touch_activation_allowed(ui.ctx())
     })
     .inner
-}
-
-/// A row of color swatches, including the current color if it is not a preset.
-/// Returns the clicked color.
-pub fn color_swatches(
-    ui: &mut Ui,
-    colors: &[Color32],
-    selected: Option<Color32>,
-) -> Option<Color32> {
-    let design = Design::of(ui.ctx());
-    let p = design.palette;
-    let mut picked = None;
-    ui.vertical(|ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-            let custom = selected.filter(|c| !colors.contains(c));
-            for c in custom.into_iter().chain(colors.iter().copied()) {
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                let resp = ui.interact(
-                    rect,
-                    ui.unique_id().with(("color-swatch", c)),
-                    Sense::click(),
-                );
-                let is_sel = selected == Some(c);
-                let label = format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b());
-                resp.widget_info(|| {
-                    WidgetInfo::selected(Role::ColorWell, ui.is_enabled(), is_sel, &label)
-                });
-                let radius = UiTokens::corner(design.tokens.shape.radius.sm);
-                let stroke = if is_sel {
-                    Stroke::new(design.tokens.stroke.thick, p.selection_edge())
-                } else if resp.hovered() {
-                    Stroke::new(design.tokens.stroke.thin, p.text_muted)
-                } else {
-                    Stroke::new(design.tokens.stroke.thin, p.border)
-                };
-                ui.painter().rect_filled(rect.shrink(2.0), radius, c);
-                ui.painter()
-                    .rect_stroke(rect.shrink(1.0), radius, stroke, StrokeKind::Inside);
-                if resp.has_focus() && ui.is_enabled() {
-                    design.focus_ring(ui, rect, radius);
-                }
-                if is_sel {
-                    let contrast = ink_on(c);
-                    ui.painter().line_segment(
-                        [rect.min + vec2(5.0, 10.0), rect.min + vec2(9.0, 14.0)],
-                        Stroke::new(2.0, contrast),
-                    );
-                    ui.painter().line_segment(
-                        [rect.min + vec2(9.0, 14.0), rect.min + vec2(15.0, 6.0)],
-                        Stroke::new(2.0, contrast),
-                    );
-                }
-                if touch_activation_allowed(ui.ctx()) && resp.on_hover_text(label).clicked() {
-                    picked = Some(c);
-                }
-            }
-        });
-        if let Some(c) = selected {
-            let hex = if c.a() == 255 {
-                format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b())
-            } else {
-                format!("#{:02X}{:02X}{:02X}{:02X}", c.r(), c.g(), c.b(), c.a())
-            };
-            ui.label(egui::RichText::new(hex).small().color(p.text_muted));
-        }
-    });
-    picked
 }
 
 /// A small pill/chip for labels and tags.
@@ -529,6 +512,7 @@ pub fn search_field(ui: &mut Ui, text: &mut String, hint: &str) -> Response {
                 }
                 ui.add(
                     egui::TextEdit::singleline(text)
+                        .align(egui::Align2::LEFT_CENTER)
                         .hint_text(hint)
                         .align(Align2::LEFT_CENTER)
                         .frame(egui::Frame::NONE)
@@ -618,16 +602,20 @@ pub fn primary_button(ui: &mut Ui, text: &str) -> Response {
 
 /// Destructive actions should not compete with the safe primary action.
 pub fn danger_button(ui: &mut Ui, text: &str) -> Response {
-    ui.add(action(
-        ui,
-        text.into(),
-        Variant::look(Emphasis::Outline, Tone::Bad),
-    ))
+    ui.add(danger(ui, text))
 }
 
-/// Secondary button.
+pub fn danger(ui: &Ui, text: impl Into<egui::RichText>) -> egui::Button<'static> {
+    action(ui, text.into(), Variant::look(Emphasis::Outline, Tone::Bad))
+}
+
+/// The other actions of a dialog, next to [`primary`].
+pub fn secondary(ui: &Ui, text: impl Into<egui::RichText>) -> egui::Button<'static> {
+    action(ui, text.into(), Variant::SECONDARY)
+}
+
 pub fn secondary_button(ui: &mut Ui, text: &str) -> Response {
-    ui.add(action(ui, text.into(), Variant::SECONDARY))
+    ui.add(secondary(ui, text))
 }
 
 /// Reserve actual translated button widths before drawing a scrollable form.
@@ -1005,7 +993,6 @@ mod tests {
                 .toggled(),
             Some(egui::accesskit::Toggled::True)
         );
-        h.get_by_role_and_label(Role::Label, "#FFA366");
         *h.state_mut() = Some(Color32::from_rgb(0x12, 0x34, 0x56));
         h.run_steps(3);
         assert!(

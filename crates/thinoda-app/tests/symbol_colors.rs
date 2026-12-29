@@ -68,21 +68,32 @@ fn insertion_instance_contrast_context_removal_and_export_cancellation() {
     for language in languages {
         for theme in [ThemeMode::Light, ThemeMode::Dark] {
             let mut h = harness(language, theme);
-            h.get_by_role_and_label(Role::TextInput, t("Symbol color"))
-                .focus();
-            h.run_steps(2);
-            h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-            h.run_steps(1);
-            h.get_by_role_and_label(Role::TextInput, t("Symbol color"))
-                .type_text("#invalid");
-            h.run_steps(3);
+            h.get_by_role_and_label(Role::ColorWell, t("Symbol color"))
+                .click();
+            h.run_steps(5);
+            let enter = |h: &mut Harness<'_, ThinodaApp>, text: &str| {
+                h.get_by_role_and_label(Role::TextInput, t("Hex code"))
+                    .focus();
+                h.run_steps(2);
+                h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+                h.run_steps(1);
+                h.get_by_role_and_label(Role::TextInput, t("Hex code"))
+                    .type_text(text);
+                h.run_steps(2);
+                h.key_press(egui::Key::Enter);
+                h.run_steps(3);
+            };
+            enter(&mut h, "#invalid");
             h.get_by_label(t("Invalid color"));
             assert_eq!(h.state().symbol_color, Some(Color::WHITE));
-            h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-            h.run_steps(1);
-            h.get_by_role_and_label(Role::TextInput, t("Symbol color"))
-                .type_text("#FFFFFF");
-            h.run_steps(3);
+            enter(&mut h, "#123456");
+            assert!(h.query_by_label(t("Invalid color")).is_none());
+            assert_eq!(h.state().symbol_color, Some(Color::rgb(0x12, 0x34, 0x56)));
+            enter(&mut h, "#FFFFFF");
+            assert_eq!(h.state().symbol_color, Some(Color::WHITE));
+            h.key_press(egui::Key::Escape);
+            h.run_steps(4);
+            assert!(!egui::Popup::is_any_open(&h.ctx));
             h.get_by_role_and_label(Role::Button, t("Improve contrast"))
                 .focus();
             h.key_press(egui::Key::Enter);
@@ -308,6 +319,9 @@ fn nested_picker_in_short_context_menu() {
                 h.get_by_role_and_label(Role::Button, t("Symbol color"))
                     .click();
                 h.run_steps(6);
+                // The free choice is unfolded, but can lie below the presets.
+                h.get_by_role_and_label(Role::Button, "📋").scroll_to_me();
+                h.run_steps(30);
                 let picker = h.get_by_role_and_label(Role::Button, "📋").rect();
                 assert!(h.ctx.content_rect().contains_rect(picker), "{picker:?}");
                 let layer = h.ctx.layer_id_at(picker.center()).unwrap();
@@ -337,6 +351,10 @@ fn nested_picker_in_short_context_menu() {
                     .unwrap()
                     .focus();
                 h.key_press(egui::Key::ArrowDown);
+                h.run_steps(4);
+                assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
+                // Channel steps commit together, as one undo step.
+                h.key_press(egui::Key::Enter);
                 h.run_steps(4);
                 assert_ne!(h.state().doc().unwrap().doc.workbook(), &before);
                 assert_eq!(h.state().doc().unwrap().view.selection, selection);

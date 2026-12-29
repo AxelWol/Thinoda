@@ -80,7 +80,10 @@ to the object's visible bounds and avoiding the editor where space permits.
 Its Text section is flat like the other producers: decorations and lists, then
 font family and size, then text colour swatches with a custom-colour entry.
 Family, exact size and custom colour open inline value pages inside the same
-menu so the label edit is not ended by a popup. On compact canvases the swatch
+menu so the label edit is not ended by a popup. The swatches start with the
+theme colours of the sheet. The custom-colour page has a hex field and, from
+360 × 420 points, a gradient that fills it; **Apply** commits either.
+On compact canvases the swatch
 row collapses into a single **Text Color** entry that opens the swatches.
 Placement penalises any position covering the selection centre. When a very
 short window leaves no other position the node menu may still cover the
