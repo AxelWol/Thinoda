@@ -2303,7 +2303,7 @@ mod tests {
                 Some(prepared.rich.clone())
             )
             .unwrap_err()
-            .contains("not a working day")
+            .contains("2024-03-02")
         );
         assert_eq!(target.doc.workbook(), &before);
         assert!(target.view.clipboard.is_none());

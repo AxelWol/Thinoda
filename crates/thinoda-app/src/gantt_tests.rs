@@ -686,16 +686,16 @@ fn dragging_a_bar_to_a_nonworking_day_shows_a_readable_notice() {
         .expect("five-day task bar");
     let day = vec2(18.0, 0.0);
     // Monday 2026-10-26 to Friday 2026-10-30; each drag ends on Saturday 2026-10-31.
-    for (grip, days, expected) in [
+    for (grip, days, key) in [
         (
             bar.left_center() + vec2(12.0, 0.0),
             5.0,
-            "This task can't start on 2026-10-31 because it is not a working day.",
+            thinoda_core::schedule::START_NOT_WORKING_DAY_ERROR,
         ),
         (
             bar.right_center() - vec2(2.0, 0.0),
             1.0,
-            "This task can't finish on 2026-10-31 because it is not a working day.",
+            thinoda_core::schedule::FINISH_NOT_WORKING_DAY_ERROR,
         ),
     ] {
         let target = grip + day * days;
@@ -712,7 +712,14 @@ fn dragging_a_bar_to_a_nonworking_day_shows_a_readable_notice() {
         h.run_steps(1);
         h.event(button(target, false));
         h.run_steps(3);
-        assert_eq!(h.state().toasts.texts().last(), Some(expected));
+        // Other tests switch the process-wide language, so accept any translation.
+        let notice = h.state().toasts.texts().last().unwrap_or_default();
+        assert!(
+            crate::i18n::Lang::ALL.iter().any(|&language| {
+                crate::i18n::t_in(language, key).replace("{date}", "2026-10-31") == notice
+            }),
+            "{notice}"
+        );
         assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
     }
 }
