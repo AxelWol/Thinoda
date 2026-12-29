@@ -2732,6 +2732,8 @@ impl ThinodaApp {
         let previous_viewport = self.current_viewport;
         self.current_viewport = viewport;
         self.activate_document_window(viewport);
+        // Before any handler below can close a dialog.
+        let canvas_was_blocked = self.canvas_blocked();
         if self.mode == CenterMode::Map
             && !self.task_table_visible()
             && self
@@ -3096,7 +3098,6 @@ impl ThinodaApp {
             false
         };
 
-        let canvas_was_blocked = self.canvas_blocked();
         let center = egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {

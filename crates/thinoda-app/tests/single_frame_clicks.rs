@@ -5,14 +5,18 @@ use egui::{
     Event, Key, Modifiers, PointerButton, Pos2, TouchDeviceId, TouchId, TouchPhase, pos2, vec2,
 };
 use egui_kittest::Harness;
-use thinoda_app::app::{Services, ThinodaApp};
-use thinoda_platform::settings::Settings;
+use thinoda_app::app::{Cmd, Services, ThinodaApp};
+use thinoda_platform::settings::{Language, Settings};
 
 /// Empty canvas right of the tool strip and above the new map's topics.
 const SPOT: Pos2 = pos2(650.0, 150.0);
 
 fn harness() -> Harness<'static, ThinodaApp> {
-    let mut app = ThinodaApp::new(Settings::default(), Services::default(), &[]);
+    let settings = Settings {
+        language: Language::English,
+        ..Settings::default()
+    };
+    let mut app = ThinodaApp::new(settings, Services::default(), &[]);
     app.new_doc(thinoda_core::Workbook::default());
     let mut h = Harness::builder()
         .with_size(vec2(1280.0, 800.0))
@@ -138,6 +142,29 @@ fn single_frame_click_and_tap_after_a_dialog_reach_the_canvas() {
             frame(&mut h, [key(Key::Escape, Modifiers::NONE)]);
             let case = format!("{input}, {idle_frames} frames after the dialog closed");
             assert!(!h.state().dialogs.guide.open, "{case}");
+            h.run_steps(idle_frames);
+            frame(&mut h, events.clone());
+            h.run_steps(3);
+            assert_eq!(shape_count(&h), 1, "{case}");
+        }
+    }
+}
+
+/// Escape closes this dialog at the start of the frame, before the canvas is drawn.
+#[test]
+fn single_frame_click_and_tap_after_canceling_rename_sheet_reach_the_canvas() {
+    for (input, events) in [("mouse", mouse_click()), ("touch", touch_tap())] {
+        for idle_frames in 0..4 {
+            let mut h = harness();
+            choose_shape_tool(&mut h);
+            h.run_steps(4);
+            let ctx = h.ctx.clone();
+            h.state_mut().exec(&ctx, Cmd::RenameSheet);
+            h.run_steps(4);
+            assert!(h.state().dialogs.rename_sheet.is_some());
+            frame(&mut h, [key(Key::Escape, Modifiers::NONE)]);
+            let case = format!("{input}, {idle_frames} frames after the dialog closed");
+            assert!(h.state().dialogs.rename_sheet.is_none(), "{case}");
             h.run_steps(idle_frames);
             frame(&mut h, events.clone());
             h.run_steps(3);
