@@ -38,6 +38,8 @@ pub(crate) const ARMED_SHAPE_HINT: &str = "Click empty space to add · Esc to fi
 /// Narrower canvases skip the hint so it never covers the minimap or toolbars.
 pub(crate) const ARMED_SHAPE_HINT_MIN_WIDTH: f32 = 520.0;
 pub(crate) const CONTEXT_STRIP_HEIGHT: f32 = 48.0;
+/// The panel buttons of the classic phone layout with their margins.
+pub(crate) const INSPECTOR_RAIL_WIDTH: f32 = 34.0 + 16.0 + 2.0 * 8.0;
 const BOARD_TOOLBAR_TOP_INSET: f32 = CONTEXT_STRIP_HEIGHT + 16.0;
 const MIN_BOARD_TOOLBAR_HEIGHT: f32 = 70.0;
 

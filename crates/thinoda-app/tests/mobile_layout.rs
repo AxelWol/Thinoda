@@ -171,3 +171,22 @@ fn phones_open_the_format_panel_below_the_map_in_both_layouts() {
         assert_eq!(canvas(&h), closed);
     }
 }
+
+#[test]
+fn the_outline_stays_clear_of_the_panel_buttons_on_phones() {
+    let _guard = LOCALE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = editor(PHONES[1], false, Language::English);
+    let ctx = h.ctx.clone();
+    h.state_mut().exec(&ctx, Cmd::ToggleOutliner);
+    h.run_steps(6);
+    let panels = h.get_by_role_and_label(Role::Button, "Style panel").rect();
+    let rows = h
+        .query_all_by_label_contains("Main Topic")
+        .map(|node| node.rect())
+        .filter(|rect| rect.width() > 60.0)
+        .collect::<Vec<_>>();
+    assert!(!rows.is_empty());
+    for row in rows {
+        assert!(row.right() <= panels.left(), "{row:?} below {panels:?}");
+    }
+}

@@ -1119,7 +1119,12 @@ pub(crate) fn selection_menu_layout(
     if compact_open {
         return compact();
     }
+    // On a phone held sideways the whole toolbar may only fit on top of the selection.
+    let hides_selection = |rect: &egui::Rect| {
+        rect.intersect(anchor).area() > 0.25 * anchor.area().max(1.0) && rect.intersects(anchor)
+    };
     selection_menu_placement(canvas, anchor, size, avoid, controls)
+        .filter(|rect| sizing_pass || !hides_selection(rect))
         .map(|rect| (rect, false))
         .or_else(|| sizing_pass.then(|| (format_menu::place(canvas, anchor, size, avoid), false)))
         .or_else(compact)
@@ -2636,6 +2641,16 @@ impl ThinodaApp {
         }
     }
 
+    /// Whether the classic layout shows the buttons that open the panels on phones.
+    fn compact_rail_visible(&self, ctx: &Context) -> bool {
+        compact_inspector_layout(ctx.content_rect().width())
+            && !self.studio_enabled()
+            && !self.zen
+            && !self.ai.chat.open
+            && !self.any_modal_open()
+            && !self.dialogs.settings
+    }
+
     pub(crate) fn set_inspector_visible(&mut self, ctx: &Context, visible: bool) {
         if compact_inspector_layout(ctx.content_rect().width()) {
             if let Some(doc) = self.doc_mut() {
@@ -3050,7 +3065,17 @@ impl ThinodaApp {
                 if !show_doc {
                     self.home(ui);
                 } else if self.mode == CenterMode::Outliner {
-                    self.outliner(ui, false);
+                    // Keep the rows out from under the buttons that open the panels.
+                    let mut area = ui.available_rect_before_wrap();
+                    if self.compact_rail_visible(ui.ctx()) {
+                        let surface = Palette::of(ui.ctx()).surface;
+                        ui.painter().rect_filled(area, 0, surface);
+                        area.max.x =
+                            (area.max.x - crate::board_ui::INSPECTOR_RAIL_WIDTH).max(area.min.x);
+                    }
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                        self.outliner(ui, false);
+                    });
                 } else if self.task_table_visible() {
                     self.tree_table_ui(ui);
                 } else {
@@ -3116,16 +3141,7 @@ impl ThinodaApp {
             Self::close_ink_option_popups(&ctx, self.current_viewport);
             (None, None, None)
         };
-        if show_doc
-            && compact_inspector_layout(ctx.content_rect().width())
-            && !self.studio_enabled()
-            // The outline needs the full width; the main menu opens the panel there.
-            && self.mode == CenterMode::Map
-            && !self.zen
-            && !self.ai.chat.open
-            && !self.any_modal_open()
-            && !self.dialogs.settings
-        {
+        if show_doc && self.compact_rail_visible(&ctx) {
             self.compact_inspector_rail(&ctx, center.response.rect);
         }
 
