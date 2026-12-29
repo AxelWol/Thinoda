@@ -6,10 +6,10 @@ use crate::{
     menus::MenuEntry,
 };
 use egui::{Key, Modifiers, Ui};
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+use thinoda_ui::BarButton;
 use thinoda_ui::icons;
 use thinoda_ui::ribbon::{CommandIcon, Detail, IconTone, command_button, menu_button};
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-use thinoda_ui::{Bar, BarButton};
 use thinoda_ui::{tokens::Palette, widgets};
 
 #[derive(Default)]
@@ -216,6 +216,7 @@ impl ThinodaApp {
             .unwrap_or_else(|| self.native_menu_snapshot(ui.ctx()));
         let preferences = self.settings.quick_access;
         let response = ui.horizontal_centered(|ui| {
+            let bar = crate::ui::ribbon_header_bar(ui.ctx());
             let narrow = ui.ctx().content_rect().width() < 640.0;
             let very_narrow = ui.ctx().content_rect().width() < 400.0
                 && (cfg!(target_os = "macos") || self.mode == crate::app::CenterMode::Outliner);
@@ -250,7 +251,7 @@ impl ThinodaApp {
                     .add_enabled_ui(snapshot.command_enabled(&command), |ui| {
                         BarButton::icon(command_glyph(&command).symbol, label)
                             .hint(&tooltip)
-                            .show(ui, Bar::Header)
+                            .show(ui, bar)
                     })
                     .inner;
                 if response.clicked() && widgets::touch_activation_allowed(ui.ctx()) {
@@ -261,7 +262,7 @@ impl ThinodaApp {
             let mut preferences = preferences;
             let response = BarButton::icon(icons::CHEVRON_DOWN, t("Quick Access Toolbar"))
                 .menu()
-                .show(ui, Bar::Header);
+                .show(ui, bar);
             let popup = egui::Popup::menu(&response);
             popup.show(|ui| {
                 ui.label(t("Quick Access Toolbar"));

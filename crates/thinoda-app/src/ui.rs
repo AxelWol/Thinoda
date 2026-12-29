@@ -1627,6 +1627,16 @@ fn sheet_scroll_row(
     });
 }
 
+/// The ribbon's header is taller; its quick access commands use the same size. Small or
+/// strongly zoomed windows need the dense size to keep every control inside.
+pub(crate) fn ribbon_header_bar(ctx: &Context) -> Bar {
+    if ctx.content_rect().width() < 400.0 {
+        Bar::Toolbar
+    } else {
+        Bar::Header
+    }
+}
+
 fn document_tabs(
     ui: &mut Ui,
     bar: Bar,
@@ -3414,9 +3424,8 @@ impl ThinodaApp {
     fn top_bar(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let mut cmd: Option<Cmd> = None;
-        // The ribbon's header is taller; its quick access commands use the same size.
         let bar = if self.ribbon_active() {
-            Bar::Header
+            ribbon_header_bar(&ctx)
         } else {
             Bar::Toolbar
         };
