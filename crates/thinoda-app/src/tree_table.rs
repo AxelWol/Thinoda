@@ -466,7 +466,7 @@ impl ThinodaApp {
         let schedule = match sheet.compute_schedule() {
             Ok(value) => value,
             Err(error) => {
-                ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+                ui.colored_label(ui.visuals().error_fg_color, crate::i18n::model_error(error));
                 BTreeMap::new()
             }
         };
