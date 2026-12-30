@@ -28,6 +28,7 @@ use thinoda_ui::{
 
 use crate::{
     app::{CenterMode, Cmd, ThinodaApp},
+    color_ui,
     command_icons::board_tool_glyph,
     i18n::{self, t},
 };
@@ -37,7 +38,11 @@ pub(crate) const ARMED_SHAPE_HINT: &str = "Click empty space to add · Esc to fi
 /// Narrower canvases skip the hint so it never covers the minimap or toolbars.
 pub(crate) const ARMED_SHAPE_HINT_MIN_WIDTH: f32 = 520.0;
 pub(crate) const CONTEXT_STRIP_HEIGHT: f32 = 48.0;
+/// The panel buttons of the classic phone layout with their margins.
+pub(crate) const INSPECTOR_RAIL_WIDTH: f32 = 34.0 + 16.0 + 2.0 * 8.0;
 const BOARD_TOOLBAR_TOP_INSET: f32 = CONTEXT_STRIP_HEIGHT + 16.0;
+/// Fits into the margin of the card around the tools.
+const TOOLBAR_SCROLL_BAR_SPACE: i8 = 6;
 const MIN_BOARD_TOOLBAR_HEIGHT: f32 = 70.0;
 
 pub(crate) fn board_toolbar_fits_below_context(canvas: Rect) -> bool {
@@ -627,14 +632,6 @@ const SHAPE_OUTLINE_WIDTH: WidthControl = WidthControl {
 };
 
 #[derive(Clone, Copy)]
-struct ColorDraft {
-    owner: egui::Id,
-    value: egui::ecolor::Hsva,
-    frame: u64,
-    canceled: bool,
-}
-
-#[derive(Clone, Copy)]
 struct WidthDraft {
     owner: egui::Id,
     value: f32,
@@ -1216,7 +1213,7 @@ impl ThinodaApp {
         use crate::app::{FormatTab, SidebarFamily};
 
         let has_fim = self.doc().is_some_and(|doc| doc.doc.sheet().fim.is_some());
-        let open = self.settings.show_format_panel && self.sidebar_family == SidebarFamily::Format;
+        let open = self.inspector_visible(ctx) && self.sidebar_family == SidebarFamily::Format;
         let active = self.format_tab;
         let rows = 4.0 + f32::from(u8::from(has_fim));
         // Too-short canvases keep the rail off the context strip; the pane header still closes.
@@ -1262,7 +1259,7 @@ impl ThinodaApp {
             return;
         };
         if open && active == tab {
-            self.settings.show_format_panel = false;
+            self.set_inspector_visible(ctx, false);
         } else {
             let result = self
                 .doc_mut()
@@ -1273,7 +1270,7 @@ impl ThinodaApp {
             }
             self.sidebar_family = SidebarFamily::Format;
             self.format_tab = tab;
-            self.settings.show_format_panel = true;
+            self.set_inspector_visible(ctx, true);
         }
         self.save_settings();
     }
@@ -1288,9 +1285,11 @@ impl ThinodaApp {
         let tool = doc.view.board_tool;
         let show_minimap = doc.view.show_minimap;
         let show_layers = doc.show_layers;
-        let compact_tools = self.studio_enabled()
-            && (crate::ui::compact_inspector_layout(canvas.width())
-                || !doc.doc.sheet().presentation.slides.is_empty());
+        let phone = crate::ui::compact_inspector_layout(ctx.content_rect().width());
+        let compact_tools = phone
+            || self.studio_enabled()
+                && (crate::ui::compact_inspector_layout(canvas.width())
+                    || !doc.doc.sheet().presentation.slides.is_empty());
         let collapsed_id = egui::Id::unique(("board_toolbar_collapsed", &doc.key));
         let mut collapsed = ctx
             .data(|data| data.get_temp::<bool>(collapsed_id))
@@ -1355,9 +1354,17 @@ impl ThinodaApp {
                         (inner_height - (ui.cursor().min.y - inner_top)).max(0.0);
                     let scroll = egui::ScrollArea::vertical()
                         .id_salt("board_toolbar_scroll")
+                        .content_margin(egui::Margin {
+                            right: TOOLBAR_SCROLL_BAR_SPACE,
+                            ..Default::default()
+                        })
                         .min_scrolled_height(0.0)
                         .max_height(available_height);
-                    scroll.show(ui, |ui| {
+                    // The bar runs in the margin of the card, beside the buttons.
+                    let mut area = ui.available_rect_before_wrap();
+                    area.max.x += f32::from(TOOLBAR_SCROLL_BAR_SPACE);
+                    let mut scroll_ui = ui.new_child(egui::UiBuilder::new().max_rect(area));
+                    scroll.show(&mut scroll_ui, |ui| {
                         for (value, label) in [
                             (BoardTool::Select, "Select tool"),
                             (BoardTool::Hand, "Hand tool"),
@@ -1518,6 +1525,9 @@ impl ThinodaApp {
                         }
                         crate::ui::reveal_changed_focus(ui);
                     });
+                    let mut used = scroll_ui.min_rect();
+                    used.max.x -= f32::from(TOOLBAR_SCROLL_BAR_SPACE);
+                    ui.allocate_rect(used, egui::Sense::hover());
                 });
             });
         if compact_tools
@@ -1903,7 +1913,7 @@ impl ThinodaApp {
                                                             (canvas.width() - 24.0)
                                                                 .clamp(1.0, 164.0),
                                                         );
-                                                        reserve_popup_scrollbar_space(ui);
+                                                        widgets::reserve_scroll_bar_space(ui);
                                                         let max_height = (canvas.height() - 32.0)
                                                             .clamp(1.0, 180.0);
                                                         egui::ScrollArea::vertical()
@@ -1913,51 +1923,24 @@ impl ThinodaApp {
                                                             )
                                                             .max_height(max_height)
                                                             .show(ui, |ui| {
-                                                                ui.checkbox(
-                                                                    &mut auto_color,
-                                                                    t("Auto"),
-                                                                );
-                                                                let selected = (!auto_color)
-                                                                    .then(|| {
-                                                                        Color32::from_rgb(
-                                                                            ink_settings.color.r,
-                                                                            ink_settings.color.g,
-                                                                            ink_settings.color.b,
-                                                                        )
-                                                                    });
-                                                                if let Some(color) =
-                                                                    widgets::color_swatches(
-                                                                        ui,
-                                                                        &crate::ui::SWATCHES,
-                                                                        selected,
-                                                                    )
-                                                                {
-                                                                    let [r, g, b, _] = color
-                                                                        .to_srgba_unmultiplied();
-                                                                    ink_settings.color =
-                                                                        Color::rgba(
-                                                                            r,
-                                                                            g,
-                                                                            b,
-                                                                            ink_settings.color.a,
-                                                                        );
-                                                                    auto_color = false;
-                                                                }
-                                                                if !auto_color {
-                                                                    let mut color = crate::ui::from_color(
-                                                                        ink_settings.color,
-                                                                    );
-                                                                    if ui
-                                                                        .color_edit_button_srgba(
-                                                                            &mut color,
-                                                                        )
-                                                                        .accessible_name(t("Ink color"))
-                                                                        .changed()
-                                                                    {
-                                                                        let [r, g, b, a] = color
-                                                                            .to_srgba_unmultiplied();
-                                                                        ink_settings.color =
-                                                                            Color::rgba(r, g, b, a);
+                                                                let picked = color_ui::picker(
+                                                                    ui,
+                                                                    "ink",
+                                                                    t("Ink color"),
+                                                                    (!auto_color)
+                                                                        .then_some(ink_settings.color),
+                                                                )
+                                                                .start(if auto_color {
+                                                                    default_ink_color
+                                                                } else {
+                                                                    ink_settings.color
+                                                                })
+                                                                .auto("Auto", auto_color)
+                                                                .panel(ui);
+                                                                if let Some(color) = picked {
+                                                                    auto_color = color.is_none();
+                                                                    if let Some(color) = color {
+                                                                        ink_settings.color = color;
                                                                     }
                                                                 }
                                                             });
@@ -2004,7 +1987,7 @@ impl ThinodaApp {
                                                             (canvas.width() - 24.0)
                                                                 .clamp(1.0, 206.0),
                                                         );
-                                                        reserve_popup_scrollbar_space(ui);
+                                                        widgets::reserve_scroll_bar_space(ui);
                                                         let max_height = (canvas.height() - 32.0)
                                                             .clamp(1.0, 180.0);
                                                         egui::ScrollArea::vertical()
@@ -3906,7 +3889,11 @@ impl ThinodaApp {
                     let cur = read_role(role);
                     let mut val = cur.clone();
                     let resp = widgets::property_field(ui, t(label), |ui| {
-                        ui.add(egui::TextEdit::singleline(&mut val).char_limit(256))
+                        ui.add(
+                            egui::TextEdit::singleline(&mut val)
+                                .align(egui::Align2::LEFT_CENTER)
+                                .char_limit(256),
+                        )
                     });
                     if resp.changed() && val != cur {
                         part_field_edit = Some((row_id, role, val));
@@ -4061,6 +4048,7 @@ impl ThinodaApp {
             id,
         );
         let gesture_active = doc.view.has_active_canvas_gesture();
+        let color_owner = color_ui::sheet_owner(&doc.doc, id);
         let mut edited = original.clone();
         let mut clear_waypoints = false;
         let mut open_link = None;
@@ -4247,8 +4235,8 @@ impl ThinodaApp {
                             });
                         }
                     }
-                    optional_color(ui, "Fill", &mut edited.style.fill, Color::WHITE);
-                    optional_color(ui, "Stroke", &mut edited.style.stroke, Color::BLACK);
+                    optional_color(ui, color_owner, "Fill", &mut edited.style.fill, Color::WHITE);
+                    optional_color(ui, color_owner, "Stroke", &mut edited.style.stroke, Color::BLACK);
                     width_field(ui, &mut edited.style.stroke_width);
                 }
                 CanvasObjectKind::Connector(connector) => {
@@ -4278,7 +4266,7 @@ impl ThinodaApp {
                         widgets::caption(ui, t("This route uses only the first waypoint as its routing hint; later waypoints are kept but ignored."));
                     }
                     line_jump_fields(ui, id, connector.route, &mut connector.line_jumps);
-                    edge_shape_fields(ui, id, connector.line_jumps.is_some(), &mut connector.edge_shape);
+                    edge_shape_fields(ui, id, color_owner, connector.line_jumps.is_some(), &mut connector.edge_shape);
                     clear_waypoints = ui
                         .push_id(("clear-connector-waypoints", inspector_owner), |ui| {
                             ui.add_enabled(
@@ -4341,13 +4329,13 @@ impl ThinodaApp {
                         &mut connector.end_marker_unfilled,
                     );
                     });
-                    optional_color(ui, "Stroke", &mut connector.color, Color::BLACK);
+                    optional_color(ui, color_owner, "Stroke", &mut connector.color, Color::BLACK);
                     if connector.sankey.is_none() {width_field(ui, &mut connector.width);}
                     (label_error, edit_extra_label, removed_extra_label) =
                         connector_label_fields(ui, id, connector);
                 }
                 CanvasObjectKind::Ink(ink) => {
-                    color_field(ui, "Stroke", &mut ink.color);
+                    color_ui::color_field(ui, "ink", t("Stroke"), color_owner, &mut ink.color);
                     width_field(ui, &mut ink.width);
                 }
             }
@@ -4615,13 +4603,14 @@ impl ThinodaApp {
                     .iter()
                     .any(|member| sheet.is_board_member_locked(*member))
             });
+        let color_owner = color_ui::sheet_owner(&doc.doc, id);
         let mut edited = card;
         widgets::section(ui, t("Card"), true, |ui| {
             if locked {
                 widgets::caption(ui, t("Locked"));
             }
             ui.add_enabled_ui(!locked, |ui| {
-                if fill { optional_color(ui, "Fill", &mut edited.color, Color::WHITE); }
+                if fill { optional_color(ui, color_owner, "Fill", &mut edited.color, Color::WHITE); }
                 for (label, value) in [
                     ("Width", &mut edited.size.x),
                     ("Height", &mut edited.size.y),
@@ -4755,7 +4744,7 @@ fn connector_context_controls(
         row_height,
         |ui| {
             ui.set_width((canvas.width() - 24.0).clamp(1.0, 170.0));
-            reserve_popup_scrollbar_space(ui);
+            widgets::reserve_scroll_bar_space(ui);
             let max_height = (canvas.height() - 32.0).clamp(1.0, 180.0);
             egui::ScrollArea::vertical()
                 .id_salt("connector_route_choices")
@@ -5000,34 +4989,13 @@ fn color_popup(
         row_height,
         |ui| {
             ui.set_width((canvas.width() - 24.0).clamp(1.0, 275.0));
-            reserve_popup_scrollbar_space(ui);
+            widgets::reserve_scroll_bar_space(ui);
             crate::ui::scroll_menu(ui, |ui| {
-                let none = ui
-                    .selectable_label(current.is_none(), t(control.none))
-                    .accessible_name(format!("{} · {}", t(control.label), t(control.none)));
-                if none.clicked() && widgets::touch_activation_allowed(ui.ctx()) {
-                    change = Some(None);
-                }
-                let selected = current.map(|color| Color32::from_rgb(color.r, color.g, color.b));
-                if let Some(color) = widgets::color_swatches(ui, &crate::ui::SWATCHES, selected) {
-                    let [r, g, b, _] = color.to_srgba_unmultiplied();
-                    let alpha = current.map_or(255, |color| color.a);
-                    let color = Some(Color::rgba(r, g, b, alpha));
-                    if color != current {
-                        change = Some(color);
-                    }
-                }
-                let custom = ui.collapsing(t("Custom color"), |ui| {
-                    ui.spacing_mut().slider_width = ui.available_width().min(260.0);
-                    if let Some(color) = custom_color_picker(ui, control.key, target, picker_start)
-                        && Some(color) != current
-                    {
-                        change = Some(Some(color));
-                    }
-                });
-                if custom.header_response.clicked() && custom.body_response.is_some() {
-                    custom.header_response.scroll_to_me(Some(egui::Align::Min));
-                }
+                change = color_ui::picker(ui, control.key, t(control.label), current)
+                    .owner(target)
+                    .start(picker_start)
+                    .auto(control.none, current.is_none())
+                    .panel(ui);
             });
         },
     );
@@ -5075,7 +5043,7 @@ fn width_popup(
         row_height,
         |ui| {
             ui.set_width((canvas.width() - 24.0).clamp(1.0, 206.0));
-            reserve_popup_scrollbar_space(ui);
+            widgets::reserve_scroll_bar_space(ui);
             let max_height = (canvas.height() - 32.0).clamp(1.0, 180.0);
             egui::ScrollArea::vertical()
                 .id_salt((control.key, "width_choices"))
@@ -5301,90 +5269,6 @@ fn connector_route_tile(ui: &mut Ui, route: ConnectorRoute, current: ConnectorRo
     activated
 }
 
-pub(crate) fn custom_color_picker(
-    ui: &mut Ui,
-    key: &'static str,
-    target: &(impl std::hash::Hash + std::fmt::Debug),
-    start: Color,
-) -> Option<Color> {
-    let id = ui.make_persistent_id((key, "color_draft"));
-    let owner = egui::Id::unique((key, "color", target));
-    let frame = ui.ctx().cumulative_frame_nr();
-    let pending = ui.data(|data| data.get_temp::<ColorDraft>(id));
-    let allowed = widgets::touch_activation_allowed(ui.ctx());
-    let enter = ui.input(|input| input.key_pressed(egui::Key::Enter));
-    let canceled = !ui.is_enabled()
-        || !allowed
-        || ui.input(|input| input.key_pressed(egui::Key::Escape))
-        || pending.is_some_and(|draft| {
-            draft.canceled || draft.owner != owner || frame > draft.frame.saturating_add(1)
-        });
-    let mut value = pending.filter(|_| !canceled).map_or_else(
-        || {
-            let color = start;
-            let mut value = egui::ecolor::Hsva::from_srgb([color.r, color.g, color.b]);
-            value.a = f32::from(color.a) / 255.0;
-            value
-        },
-        |draft| draft.value,
-    );
-    let changed = egui::color_picker::color_picker_hsva_2d(
-        ui,
-        &mut value,
-        egui::color_picker::Alpha::OnlyBlend,
-    );
-    let pointer_down = ui.input(|input| input.pointer.primary_down());
-    let editing = ui.ctx().text_edit_focused()
-        && ui
-            .memory(|memory| memory.focused())
-            .and_then(|focused| ui.ctx().read_response(focused))
-            .is_some_and(|response| crate::ui::response_is_within(ui, &response));
-    if canceled {
-        ui.data_mut(|data| {
-            if pointer_down {
-                data.insert_temp(
-                    id,
-                    ColorDraft {
-                        owner,
-                        value,
-                        frame,
-                        canceled: true,
-                    },
-                );
-            } else {
-                data.remove::<ColorDraft>(id);
-            }
-        });
-        return None;
-    }
-    if !changed && pending.is_none() {
-        return None;
-    }
-    let [r, g, b, a] = value.to_srgba_unmultiplied();
-    let color = Color::rgba(r, g, b, a);
-    // A gamma round trip during collapse is not an edit. Once a channel has
-    // actually changed, returning it to the inherited value is an explicit choice.
-    if pending.is_none() && color == start {
-        return None;
-    }
-    if pointer_down || editing && !enter {
-        ui.data_mut(|data| {
-            data.insert_temp(
-                id,
-                ColorDraft {
-                    owner,
-                    value,
-                    frame,
-                    canceled: false,
-                },
-            );
-        });
-        return None;
-    }
-    ui.data_mut(|data| data.remove::<ColorDraft>(id));
-    Some(color)
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ShapePick {
     /// Click, tap, Enter or Space.
@@ -5421,7 +5305,7 @@ fn shape_grid(
     const GAP: f32 = 4.0;
     const COLUMNS: f32 = 6.0;
 
-    reserve_popup_scrollbar_space(ui);
+    widgets::reserve_scroll_bar_space(ui);
     let available = canvas.size().min(ui.ctx().content_rect().size());
     let frame = egui::Frame::popup(ui.style()).total_margin().sum();
     let width = (available.x - frame.x - 8.0)
@@ -5435,6 +5319,7 @@ fn shape_grid(
     let search = ui
         .add(
             egui::TextEdit::singleline(&mut query)
+                .align(egui::Align2::LEFT_CENTER)
                 .hint_text(translate("Search shapes"))
                 .desired_width(width),
         )
@@ -5574,7 +5459,11 @@ fn smart_object_properties(ui: &mut Ui, smart: &mut thinoda_core::smart_object::
                 .unwrap_or(default)
                 .to_owned();
             let response = widgets::property_field(ui, t(label), |ui| {
-                ui.add(egui::TextEdit::singleline(&mut value).char_limit(256))
+                ui.add(
+                    egui::TextEdit::singleline(&mut value)
+                        .align(egui::Align2::LEFT_CENTER)
+                        .char_limit(256),
+                )
             });
             if response.changed() {
                 smart
@@ -5665,7 +5554,11 @@ fn smart_object_properties(ui: &mut Ui, smart: &mut thinoda_core::smart_object::
             .unwrap_or(default)
             .to_owned();
         let response = widgets::property_field(ui, t(label), |ui| {
-            ui.add(egui::TextEdit::singleline(&mut value).char_limit(256))
+            ui.add(
+                egui::TextEdit::singleline(&mut value)
+                    .align(egui::Align2::LEFT_CENTER)
+                    .char_limit(256),
+            )
         });
         if response.changed() {
             smart
@@ -5926,16 +5819,6 @@ fn shape_tile(
     )
 }
 
-fn reserve_popup_scrollbar_space(ui: &mut Ui) {
-    let scroll = &mut ui.spacing_mut().scroll;
-    if scroll.floating {
-        // Floating bars otherwise intercept clicks on controls under their full hit area.
-        scroll.floating_allocated_width = scroll
-            .floating_allocated_width
-            .max(scroll.bar_width + scroll.bar_outer_margin);
-    }
-}
-
 fn width_presets(ui: &mut Ui, current: &mut f32, field: &'static str) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
@@ -6158,6 +6041,7 @@ fn edge_shape_width_field(ui: &mut Ui, label: &'static str, value: &mut Option<f
 fn edge_shape_fields(
     ui: &mut Ui,
     id: CanvasObjectId,
+    color_owner: egui::Id,
     line_jumps: bool,
     shape: &mut Option<EdgeShape>,
 ) {
@@ -6197,7 +6081,13 @@ fn edge_shape_fields(
         );
     }
     if shape.kind.has_fill() {
-        optional_color(ui, "Line shape fill", &mut shape.fill, Color::WHITE);
+        optional_color(
+            ui,
+            color_owner,
+            "Line shape fill",
+            &mut shape.fill,
+            Color::WHITE,
+        );
     }
     if line_jumps && !shape.kind.supports_line_jumps() {
         widgets::caption(
@@ -6227,7 +6117,11 @@ fn object_data_fields(
         .show(ui, |ui| {
             let mut link = data.link.clone().unwrap_or_default();
             widgets::property_field(ui, t("Link"), |ui| {
-                ui.add(egui::TextEdit::singleline(&mut link).hint_text("https://"))
+                ui.add(
+                    egui::TextEdit::singleline(&mut link)
+                        .align(egui::Align2::LEFT_CENTER)
+                        .hint_text("https://"),
+                )
             });
             data.link = (!link.trim().is_empty()).then_some(link);
             if let Some(link) = &data.link {
@@ -6258,7 +6152,7 @@ fn object_data_fields(
                 .data_mut(|memory| memory.get_temp::<String>(tags_id))
                 .unwrap_or_else(|| data.tags_text());
             let response = widgets::property_field(ui, t("Tags"), |ui| {
-                ui.add(egui::TextEdit::singleline(&mut tags))
+                ui.add(egui::TextEdit::singleline(&mut tags).align(egui::Align2::LEFT_CENTER))
             });
             if response.changed() {
                 data.tags = ObjectData::parse_tags(&tags);
@@ -6283,7 +6177,11 @@ fn object_data_fields(
                     {
                         remove = Some(index);
                     }
-                    ui.add(egui::TextEdit::singleline(value).desired_width(140.0))
+                    ui.add(
+                        egui::TextEdit::singleline(value)
+                            .align(egui::Align2::LEFT_CENTER)
+                            .desired_width(140.0),
+                    )
                 });
             }
             if let Some(index) = remove {
@@ -6306,7 +6204,11 @@ fn object_data_fields(
                 add = ui
                     .add_enabled(addable, egui::Button::new(t("Add property")))
                     .clicked();
-                ui.add(egui::TextEdit::singleline(&mut name).desired_width(110.0))
+                ui.add(
+                    egui::TextEdit::singleline(&mut name)
+                        .align(egui::Align2::LEFT_CENTER)
+                        .desired_width(110.0),
+                )
             });
             if add {
                 data.properties
@@ -6544,27 +6446,14 @@ fn width_field(ui: &mut Ui, width: &mut f32) {
     });
 }
 
-fn color_field(ui: &mut Ui, label: &'static str, color: &mut Color) {
-    let mut value = Color32::from_rgba_unmultiplied(color.r, color.g, color.b, color.a);
-    if widgets::property_field(ui, t(label), |ui| ui.color_edit_button_srgba(&mut value)).changed()
-    {
-        let [r, g, b, a] = value.to_srgba_unmultiplied();
-        *color = Color::rgba(r, g, b, a);
-    }
-}
-
-fn optional_color(ui: &mut Ui, label: &'static str, color: &mut Option<Color>, fallback: Color) {
-    let mut custom = color.is_some();
-    widgets::property_field(ui, t(label), |ui| {
-        ui.checkbox(&mut custom, t("Custom color"))
-    });
-    if custom {
-        let mut value = color.unwrap_or(fallback);
-        color_field(ui, label, &mut value);
-        *color = Some(value);
-    } else {
-        *color = None;
-    }
+fn optional_color(
+    ui: &mut Ui,
+    owner: egui::Id,
+    label: &'static str,
+    color: &mut Option<Color>,
+    fallback: Color,
+) {
+    color_ui::optional_color_field(ui, "board", t(label), owner, color, fallback, "Auto");
 }
 
 #[cfg(test)]
@@ -7903,7 +7792,11 @@ mod tests {
                     );
                     harness.run_steps(4);
                     if collapsed {
+                        // Narrow windows fold all tools into the toggle.
                         harness.get_by_label("Collapse board toolbar").click();
+                        harness.run_steps(3);
+                        assert!(harness.query_by_label("Shape library").is_none());
+                        harness.get_by_label("Expand board toolbar").click();
                         harness.run_steps(3);
                     }
                     click_scrolled_into_view(&mut harness, "Shape library");
@@ -8601,7 +8494,10 @@ mod tests {
 
         harness.get_by_label("Ink color").click();
         harness.run_steps(2);
-        harness.get_by_label("Auto").click();
+        // Choosing a color ends the automatic mode.
+        harness
+            .get_by_role_and_label(egui::Role::ColorWell, "#2E7CF6")
+            .click();
         harness.run_steps(2);
         let custom = Color::rgb(10, 200, 70);
         let view = &mut harness.state_mut().doc_mut().unwrap().view;
@@ -8690,7 +8586,7 @@ mod tests {
             );
             harness.get_by_label("Ink color").click();
             harness.run_steps(2);
-            harness.get_by_label("Auto").click();
+            harness.get_by_label("Ink color · Auto").click();
             harness.run_steps(2);
             assert!(harness.query_all_by_label("Ink color").count() >= 2);
             harness.key_press(egui::Key::Escape);
@@ -8806,7 +8702,7 @@ mod tests {
                 .toggled(),
             Some(egui::accesskit::Toggled::True)
         );
-        harness.get_by_label("Auto").click();
+        harness.get_by_label("Ink color · Auto").click();
         harness.run_steps(3);
         let doc = harness.state().doc().unwrap();
         let sheet = doc.doc.sheet();
@@ -9886,7 +9782,7 @@ mod tests {
         assert!(harness.ctx.content_rect().contains_rect(color), "{color:?}");
         harness.get_by_label("Ink color").click();
         harness.run_steps(2);
-        assert!(harness.query_by_label("Auto").is_some());
+        assert!(harness.query_by_label("Ink color · Auto").is_some());
     }
 
     #[cfg(feature = "gpu-tests")]
@@ -9995,6 +9891,11 @@ mod tests {
                         ),
                         "toggle outside canvas: dark={dark} scale={scale} collapsed={collapsed}"
                     );
+                    if collapsed {
+                        // Narrow windows fold all tools into the toggle.
+                        assert!(harness.query_by_label("Select tool").is_none());
+                        continue;
+                    }
                     let scroll_point =
                         harness.get_by_label("Select tool").rect().min + vec2(5.0, 5.0);
                     harness.event(egui::Event::PointerMoved(scroll_point));
@@ -11668,7 +11569,11 @@ mod tests {
             );
         harness.run_steps(3);
         harness
-            .get_by_role_and_label(egui::Role::CheckBox, "Fill")
+            .get_by_role_and_label(egui::Role::ColorWell, "Fill")
+            .click();
+        harness.run_steps(3);
+        harness
+            .get_by_role_and_label(egui::Role::ColorWell, "#FFFFFF")
             .click();
         harness.run_steps(3);
         assert_eq!(

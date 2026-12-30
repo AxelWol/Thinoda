@@ -1,7 +1,7 @@
 //! The inspector's Shape style section: dash, gradient, fill pattern, shadow,
 //! glass and flip for one or more selected shapes.
 
-use egui::{Color32, Ui};
+use egui::Ui;
 use thinoda_core::{
     CanvasObject, CanvasObjectKind, Color, ObjectStyle,
     board::BoardMember,
@@ -9,7 +9,7 @@ use thinoda_core::{
 };
 use thinoda_ui::widgets;
 
-use crate::{app::ThinodaApp, i18n::t};
+use crate::{app::ThinodaApp, color_ui, i18n::t};
 
 /// Dash presets offered in the inspector, as draw.io `dashPattern` values.
 const DASH_PRESETS: [&[f32]; 5] = [
@@ -46,7 +46,11 @@ impl ShapeStyleChange {
     }
 }
 
-fn shape_style_controls(ui: &mut Ui, style: &ObjectStyle) -> Option<ShapeStyleChange> {
+fn shape_style_controls(
+    ui: &mut Ui,
+    owner: egui::Id,
+    style: &ObjectStyle,
+) -> Option<ShapeStyleChange> {
     let mut change = None;
     ui.strong(t("Shape style"));
     let mut dashed = style.dash.is_some();
@@ -106,18 +110,15 @@ fn shape_style_controls(ui: &mut Ui, style: &ObjectStyle) -> Option<ShapeStyleCh
                 })
                 .response
         });
-        ui.label(t("Gradient color"));
-        let color = gradient.color;
-        let selected = Some(Color32::from_rgb(color.r, color.g, color.b));
-        if let Some(picked) = widgets::color_swatches(ui, &crate::ui::SWATCHES, selected) {
-            let [r, g, b, _] = picked.to_srgba_unmultiplied();
-            let color = Color::rgba(r, g, b, color.a);
-            if color != gradient.color {
-                change = Some(ShapeStyleChange::Gradient(Some(ShapeGradient {
-                    color,
-                    ..gradient
-                })));
-            }
+        if let Some(Some(color)) =
+            color_ui::picker(ui, "gradient", t("Gradient color"), Some(gradient.color))
+                .owner(owner)
+                .row(ui)
+        {
+            change = Some(ShapeStyleChange::Gradient(Some(ShapeGradient {
+                color,
+                ..gradient
+            })));
         }
     }
     widgets::property_field(ui, t("Fill pattern"), |ui| {
@@ -183,10 +184,11 @@ impl ThinodaApp {
                     .any(|member| sheet.is_board_member_locked(*member))
             });
         let enabled = !locked && !view.has_active_canvas_gesture();
+        let owner = color_ui::sheet_owner(&doc.doc, &ids);
         let change = ui
             .push_id(("board_shape_style", ids[0]), |ui| {
                 ui.separator();
-                ui.add_enabled_ui(enabled, |ui| shape_style_controls(ui, &style))
+                ui.add_enabled_ui(enabled, |ui| shape_style_controls(ui, owner, &style))
                     .inner
             })
             .inner;

@@ -764,6 +764,7 @@ fn show_grid_header(ui: &mut Ui, state: &mut DataDialog) {
                     let name_response = ui.add_sized(
                         [DATA_COLUMN_WIDTH, 0.0],
                         egui::TextEdit::singleline(&mut name)
+                            .align(egui::Align2::LEFT_CENTER)
                             .desired_width(0.0)
                             .interactive(!state.locked),
                     );
@@ -888,7 +889,7 @@ fn show_grid_rows(ui: &mut Ui, state: &mut DataDialog, max_height: f32) {
                             let response = if editing {
                                 ui.add_sized(
                                     [DATA_COLUMN_WIDTH, row_height],
-                                    egui::TextEdit::singleline(&mut value).desired_width(0.0),
+                                    egui::TextEdit::singleline(&mut value).align(egui::Align2::LEFT_CENTER).desired_width(0.0),
                                 )
                             } else {
                                 ui.add_sized(

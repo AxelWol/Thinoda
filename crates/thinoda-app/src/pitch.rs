@@ -333,7 +333,12 @@ impl ThinodaApp {
                 ).clicked() && touch;
                 cancel = widgets::secondary_button(ui, t("Cancel")).clicked() && touch;
                 ui.add_enabled_ui(self.pitch.output.is_none() && !editor.sheet.presentation.slides.is_empty(), |ui| {
-                    crate::ui::guarded_menu_button(ui, t("Export a copy"), |ui| {
+                    let mut button = widgets::secondary(ui, t("Export a copy"));
+                    if !touch {
+                        button = button.sense(egui::Sense::hover());
+                    }
+                    let button = ui.add(button);
+                    crate::ui::guarded_menu(ui, button, |ui| {
                         for (label, images) in [("Export PDF", false), ("Export Slide Images", true)] {
                             if ui.button(t(label)).clicked() && touch {
                                 export = Some(images);

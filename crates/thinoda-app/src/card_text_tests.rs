@@ -5269,8 +5269,8 @@ fn blank_canvas_tools_submenu_remains_scrollable_in_a_short_viewport() {
     h.run_steps(3);
     assert_eq!(
         h.query_all_by_role_and_label(Role::Button, "Pen").count(),
-        2,
-        "the Tools submenu and toolbox both expose Pen"
+        1,
+        "only the Tools submenu shows Pen while the toolbox is folded"
     );
     h.query_all_by_role_and_label(Role::Button, "Pen")
         .next()

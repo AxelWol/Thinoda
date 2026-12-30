@@ -144,13 +144,18 @@ Use `TextStyle` for shared controls. The workbook owns document typography.
 
 Measure in egui logical points. Use the spacing steps in `thinoda-ui`’s
 `tokens.rs`. Default item gaps are 8 × 6 and button padding is 8 × 4 (x × y).
+Text and controls stay at least 4 points away from vertical dividers, scroll bars
+and the edges of their surface; a page beside a divider starts 16 points after it.
+Dialogs and side panels reserve the space of a visible scroll bar with
+`widgets::reserve_scroll_bar_space`. The `content_spacing` test measures this in
+every dialog and panel.
 
 | Region | Wide | When space runs out |
 | --- | --- | --- |
 | Projects | Center up to 1080 with at least 40 on each side. | Below 620 available points, use 14-point margins. |
 | Starters | Three equal columns. Keep Open File… by the heading. | Below 620 **content** points, stack three 88-point rows. Move link import below the strip, not Open. |
 | Lists | Recent gets 55% beside Import and Export. | Below 700 content points, put format guidance after the files. |
-| Studio inspector | Right panel, initially 280, adjustable from 240 to 420. | Below 600 **viewport** points, the optional bottom panel takes 56% of the height between header and status bar. Keep its close control and wrap the tabs. |
+| Inspector | Right panel, initially 280, adjustable from 240 to 420. | Below 600 **viewport** points, the optional bottom panel takes 56% of the height between header and status bar. Keep its close control and wrap the tabs. |
 
 ## Elevation & Depth
 
@@ -175,6 +180,38 @@ and stacked slides distinguish the three actions without relying on color.
 - **Hover / Focus:** lighten the starter inset and change + to →. Focus adds
   a two-point stroke in the starter’s color.
 
+### Bars: header and status bar
+
+Every control of a bar is a `thinoda_ui::BarButton`. An icon, a label and a menu
+arrow are contents of the same button, never a different kind of button. All
+controls are quiet at rest, tinted on hover and accented while selected or
+while their menu is open.
+
+| Bar | Height | Icon | Text | Used by |
+| --- | --- | --- | --- | --- |
+| `Bar::Header` | 44 | 20 | 14 | Studio header; ribbon header with Quick Access |
+| `Bar::Toolbar` | 28 | 20 | 13 | Classic header, Gantt toolbar |
+| `Bar::Status` | 24 | 16 | 13 | Status bar |
+
+On devices operated by finger (`thinoda_ui::widgets::touch_device`: iOS, Android
+and browsers whose main pointer is coarse) `Bar::height_in` returns 40 for
+`Bar::Toolbar` and 36 for `Bar::Status`; buttons, lists and fields are 36 high.
+Lay out rows with `height_in`, not with `height`. The size is fixed at the start,
+so controls never move under a finger.
+
+- Text that is not a control uses `Bar::label`, or `Bar::label_within` to
+  shorten it with an ellipsis. Separate groups with `Bar::divider`, not with
+  frames.
+- Use `.menu_bar()` for the entries of the wide classic menu bar. They behave
+  like menus but have no arrow.
+- Icons are centered on the text line by the font itself. Do not add offsets.
+- Mark buttons that open a menu with `.menu()`. A labeled button then shows an
+  arrow; an icon-only button does not.
+- Name a control for assistive technology even if it shows a value. The zoom
+  button shows “100%” and is called Zoom.
+- **New Sheet** opens the template dialog. Keep it directly after the last sheet tab. The controls behind it
+  do not move when sheets are added or renamed.
+
 ### Editor header
 
 - **Navigation** uses 44 × 44 minimum tool targets in a 56-point header.
@@ -182,6 +219,29 @@ and stacked slides distinguish the three actions without relying on color.
   menu when space is tight. Optional commands remain in Main Menu.
 - **Export** distinguishes the converted source, the `.thinoda` working copy
   and the export scope: current sheet, all sheets or slides.
+
+### Color control
+
+`thinoda_ui::ColorPicker` is the only control for choosing a color. In the app,
+create it with `color_ui::picker` or one of the field helpers, which add the
+theme of the sheet and the translations. It always offers three things:
+
+1. **Theme colors**, taken from the theme of the sheet.
+2. **Standard colors**, the same twelve everywhere.
+3. **Custom color**, a hex field and the gradient with channel fields.
+
+Choose the presentation by the room available, not by the property:
+
+- `row`: the name and a color button on one line, swatches below it across the
+  whole width, for the properties people change most.
+- `well`: only the color button, for dense forms.
+- `panel`: the contents of the popup, for a menu that is already open.
+
+A color that no palette contains gets a swatch of its own. Offer “Auto” or “Use
+theme default” inside the panel with `.auto()`. A gradient drag or a series of
+channel steps is one undo step; Escape and a canceled touch discard it. The
+accent color of the app has no theme colors because it does not belong to a
+sheet. A menu that hosts the control closes only on clicks outside.
 
 ### Dialogs and panels
 
@@ -219,9 +279,15 @@ records which controls stay direct and why.
 ### Do
 
 - **Do** check translated labels, scaling and keyboard focus in both themes.
+- **Do** pass dialog actions to `add_enabled(…, widgets::secondary(…))`.
+  `add_enabled_ui` squeezes the last button of a full row instead of wrapping it.
+- **Do** check new dialogs with `tests/mobile_layout.rs`: phones upright and
+  sideways, tablets, both layouts.
 - **Do** keep the Outliner reachable and honor cancelled touches.
 
 ### Don't
 
+- **Don't** place a framed button, a small button or a text glyph next to `BarButton`s.
+- **Don't** offer swatches without a way to choose any other color.
 - **Don't** squeeze the narrow canvas beside a permanent inspector.
 - **Don't** promise editable exchange just because a file opens or a picture exports.

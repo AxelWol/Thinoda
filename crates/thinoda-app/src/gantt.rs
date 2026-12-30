@@ -3,7 +3,7 @@
 use egui::{Align, Context, Layout, RichText, Ui, vec2};
 use std::{path::PathBuf, sync::mpsc};
 use thinoda_core::{ComputedTask, LocalDate, Sheet, Task, TopicId, WorkCalendar};
-use thinoda_ui::{Palette, icons, widgets};
+use thinoda_ui::{Bar, BarButton, Palette, icons, widgets};
 
 use crate::{
     app::{Cmd, ThinodaApp},
@@ -64,7 +64,10 @@ impl GanttState {
             sheet.root,
         ));
         let palette = Palette::of_ui(ui);
-        ui.painter().rect_filled(ui.max_rect(), 0, palette.surface);
+        if !embedded {
+            // A dialog already has this background and may be smaller than `max_rect`.
+            ui.painter().rect_filled(ui.max_rect(), 0, palette.surface);
+        }
         ui.spacing_mut().item_spacing.y = 0.0;
         let count = sheet.scheduling.tasks.len();
         let schedule = (1..=1000)
@@ -221,19 +224,13 @@ impl GanttState {
                     }
                     let days = start.days_until(finish) + 1;
                     if width < 270.0 {
-                        let glyph =
-                            if thinoda_ui::fonts::ensure_icon_symbol(ui.ctx(), icons::ZOOM_IN) {
-                                icons::ZOOM_IN
-                            } else {
-                                "+"
-                            };
-                        crate::ui::guarded_menu_button(ui, glyph, |ui| {
+                        let zoom = BarButton::icon(icons::ZOOM_IN, t("Timeline zoom"))
+                            .menu()
+                            .show(ui, Bar::Toolbar);
+                        crate::ui::guarded_menu(ui, zoom, |ui| {
                             ui.label(t("Timeline zoom"));
                             ui.horizontal(|ui| self.zoom_controls(ui, width, days, 108.0));
-                        })
-                        .response
-                        .accessible_name(t("Timeline zoom"))
-                        .on_hover_text(t("Timeline zoom"));
+                        });
                     } else {
                         self.zoom_controls(ui, width, days, (width - 248.0).clamp(36.0, 108.0));
                     }
@@ -241,19 +238,12 @@ impl GanttState {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(if compact { 2.0 } else { 10.0 });
                     ui.add_enabled_ui(has_tasks && self.output.is_none(), |ui| {
-                        let export = if width < 560.0
-                            && thinoda_ui::fonts::ensure_icon_symbol(ui.ctx(), icons::EXPORT)
-                        {
-                            RichText::new(icons::EXPORT).size(18.0)
-                        } else if thinoda_ui::fonts::ensure_icon_symbol(
-                            ui.ctx(),
-                            icons::CHEVRON_DOWN,
-                        ) {
-                            RichText::new(format!("{}  {}", t("Export"), icons::CHEVRON_DOWN))
-                        } else {
-                            RichText::new(t("Export"))
-                        };
-                        crate::ui::guarded_menu_button(ui, export, |ui| {
+                        let mut export = BarButton::icon(icons::EXPORT, t("Export")).menu();
+                        if width >= 560.0 {
+                            export = export.label(t("Export"));
+                        }
+                        let export = export.show(ui, Bar::Toolbar);
+                        crate::ui::guarded_menu(ui, export, |ui| {
                             ui.spacing_mut().item_spacing.y = 4.0;
                             for extension in ["svg", "png", "pdf", "csv"] {
                                 if ui.button(extension.to_uppercase()).clicked() && touch {
@@ -261,10 +251,7 @@ impl GanttState {
                                     ui.close();
                                 }
                             }
-                        })
-                        .response
-                        .accessible_name(t("Export"))
-                        .on_hover_text(t("Export"));
+                        });
                     });
                     if ui
                         .add_enabled_ui(has_tasks, |ui| show_tool(ui, icons::PRINT, t("Print")))

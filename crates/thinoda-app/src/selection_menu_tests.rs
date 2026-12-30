@@ -975,3 +975,30 @@ fn sticky_and_text_card_menus_stay_beside_the_card_on_a_narrow_canvas() {
         }
     }
 }
+
+#[test]
+fn menu_shrinks_to_a_button_instead_of_hiding_the_selected_topic() {
+    let canvas = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(530.0, 180.0));
+    let topic = egui::Rect::from_min_size(egui::pos2(180.0, 85.0), vec2(180.0, 40.0));
+    let menu = vec2(320.0, 130.0);
+    let place = |canvas| {
+        crate::ui::selection_menu_layout(canvas, topic, menu, &[], &[], false, false).unwrap()
+    };
+    let (rect, compact) = place(canvas);
+    assert!(compact, "a phone held sideways has no room above or below");
+    assert!(rect.intersect(topic).area() < 0.25 * topic.area() || !rect.intersects(topic));
+
+    let (rect, compact) = place(egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        vec2(530.0, 500.0),
+    ));
+    assert!(!compact);
+    assert!(!rect.intersects(topic));
+
+    // Large shapes have room for the whole menu on top of them.
+    let shape = canvas.shrink(4.0);
+    let (_, compact) =
+        crate::ui::selection_menu_layout(canvas, shape, vec2(200.0, 60.0), &[], &[], false, false)
+            .unwrap();
+    assert!(!compact);
+}

@@ -207,6 +207,17 @@ pub fn command_button(
     )
 }
 
+/// The width a labeled command needs to show its whole caption.
+pub fn labeled_width(ui: &Ui, label: &str, compact: bool) -> f32 {
+    let design = Design::of(ui.ctx());
+    let text = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        FontId::proportional(design.tokens.typography.label.size),
+        design.palette.text,
+    );
+    text.size().x.ceil() + if compact { 44.0 } else { 52.0 }
+}
+
 /// A command button constrained to a specific available size.
 pub fn command_button_with_size(
     ui: &mut Ui,

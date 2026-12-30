@@ -356,7 +356,7 @@ fn changed_node_draft_and_board_edits_remain_usable_together() {
 }
 
 #[test]
-fn changed_node_draft_waits_for_pending_ink_and_rebases_after_retry() {
+fn changed_node_draft_waits_for_pending_ink_and_rebases_after_the_stroke() {
     let mut app = app();
     let field = app.docs[0].doc.sheet().topics[&app.docs[0].doc.sheet().root].children[0];
     app.docs[0].view.select_only(field);
@@ -366,7 +366,6 @@ fn changed_node_draft_waits_for_pending_ink_and_rebases_after_retry() {
     let ctx = h.ctx.clone();
     h.state_mut().exec(&ctx, Cmd::BoardTool(BoardTool::Pen));
     h.run_steps(2);
-    h.state_mut().docs[0].view.ink_settings.finish.tolerance = -1.0;
     let before = h.state().docs[0].doc.state_id();
     let (start, end) = uncovered_board_points(&h);
     h.hover_at(start);
@@ -382,15 +381,8 @@ fn changed_node_draft_waits_for_pending_ink_and_rebases_after_retry() {
     h.run_steps(1);
     h.event(egui::Event::PointerMoved(end));
     h.run_steps(1);
-    h.event(egui::Event::PointerButton {
-        pos: end,
-        button: egui::PointerButton::Primary,
-        pressed: false,
-        modifiers: egui::Modifiers::NONE,
-    });
-    h.run_steps(3);
     let samples = h.state().docs[0].view.pending_ink_samples().to_vec();
-    assert!(h.state().docs[0].view.has_released_ink_gesture());
+    assert!(h.state().docs[0].view.has_pending_ink_gesture());
     assert!(samples.len() >= 2);
     assert_eq!(h.state().docs[0].doc.state_id(), before);
     assert!(
@@ -408,9 +400,12 @@ fn changed_node_draft_waits_for_pending_ink_and_rebases_after_retry() {
         Some("Postal code draft")
     );
 
-    h.state_mut().docs[0].view.ink_settings.finish.tolerance = 0.5;
-    h.run_steps(2);
-    h.get_by_role_and_label(Role::Button, "Retry ink").click();
+    h.event(egui::Event::PointerButton {
+        pos: end,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
     h.run_steps(4);
     assert!(!h.state().docs[0].view.has_pending_ink_gesture());
     assert!(
@@ -1725,6 +1720,12 @@ fn fim_sidebar_and_tree_render_with_realistic_source() {
             })
             .build_ui_state(|ui, app: &mut ThinodaApp| app.draw(ui), app);
         h.run_steps(5);
+        if width < 600.0 {
+            // On phones the panel starts closed.
+            let ctx = h.ctx.clone();
+            h.state_mut().exec(&ctx, Cmd::ToggleFormatPanel);
+            h.run_steps(5);
+        }
         let header = h.get_by_role_and_label(Role::Label, "FIM · XDF3").rect();
         assert!(
             header.min.x >= 0.0 && header.max.x <= width,
@@ -1741,7 +1742,7 @@ fn fim_sidebar_and_tree_render_with_realistic_source() {
         if !outline {
             let canvas = h.state().docs[0].view.canvas_rect();
             assert!(
-                canvas.right() <= header.left(),
+                canvas.right() <= header.left() || canvas.bottom() <= header.top(),
                 "{name}: canvas {canvas:?} overlaps FIM {header:?}"
             );
         }

@@ -49,6 +49,14 @@ fn localized_subtree_controls_work_in_all_themes_and_views_with_one_undo() {
                 h.state_mut().mode = mode;
                 h.set_size(vec2(360.0, 640.0));
                 h.run_steps(5);
+                if h.query_by_role_and_label(Role::Button, t("Complete subtree To-Dos"))
+                    .is_none()
+                {
+                    // On phones the panel starts closed.
+                    let ctx = h.ctx.clone();
+                    h.state_mut().exec(&ctx, Cmd::ToggleFormatPanel);
+                    h.run_steps(5);
+                }
                 h.get_by_role_and_label(Role::Button, t("Complete subtree To-Dos"))
                     .focus();
                 h.run_steps(8);

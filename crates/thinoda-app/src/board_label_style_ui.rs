@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use egui::{Color32, Ui};
+use egui::Ui;
 use thinoda_core::{
     CanvasObject, CanvasObjectKind, Color, TextAlign,
     board::BoardMember,
@@ -13,7 +13,7 @@ use thinoda_core::{
 };
 use thinoda_ui::widgets;
 
-use crate::{app::ThinodaApp, i18n::t};
+use crate::{app::ThinodaApp, color_ui, i18n::t};
 
 const DEFAULT_BACKGROUND: Color = Color::rgb(255, 255, 255);
 const DEFAULT_BORDER: Color = Color::rgb(51, 51, 51);
@@ -192,24 +192,28 @@ fn choice<T: Copy + PartialEq>(
 fn color_option(
     ui: &mut Ui,
     label: &'static str,
+    owner: LabelControlOwner,
     current: Option<Color>,
     fallback: Color,
 ) -> Option<Option<Color>> {
     let mut change = None;
     let mut on = current.is_some();
-    if ui.checkbox(&mut on, t(label)).changed() {
-        change = Some(on.then_some(fallback));
-    }
-    if let Some(color) = current {
-        let selected = Some(Color32::from_rgb(color.r, color.g, color.b));
-        if let Some(picked) = widgets::color_swatches(ui, &crate::ui::SWATCHES, selected) {
-            let [r, g, b, _] = picked.to_srgba_unmultiplied();
-            let picked = Color::rgb(r, g, b);
-            if picked != color {
+    ui.horizontal(|ui| {
+        if ui.checkbox(&mut on, t(label)).changed() {
+            change = Some(on.then_some(fallback));
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(color) = current
+                && let (_, Some(Some(picked))) =
+                    color_ui::picker(ui, "label", t(label), Some(color))
+                        .owner((owner.identity, owner.revision))
+                        .opaque()
+                        .well(ui)
+            {
                 change = Some(Some(picked));
             }
-        }
-    }
+        });
+    });
     change
 }
 
@@ -384,12 +388,17 @@ fn label_advanced_controls(
     if ui.checkbox(&mut vertical, t("Vertical text")).changed() {
         change = Some(LabelStyleChange::Vertical(vertical));
     }
-    if let Some(color) = color_option(ui, "Label background", style.background, DEFAULT_BACKGROUND)
-    {
+    if let Some(color) = color_option(
+        ui,
+        "Label background",
+        owner,
+        style.background,
+        DEFAULT_BACKGROUND,
+    ) {
         change = Some(LabelStyleChange::Background(color));
     }
     ui.push_id("label_border", |ui| {
-        if let Some(color) = color_option(ui, "Label border", style.border, DEFAULT_BORDER) {
+        if let Some(color) = color_option(ui, "Label border", owner, style.border, DEFAULT_BORDER) {
             change = Some(LabelStyleChange::Border(color));
         }
     });

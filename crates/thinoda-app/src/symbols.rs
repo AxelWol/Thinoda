@@ -7,73 +7,28 @@ use thinoda_ui::widgets::touch_activation_allowed;
 
 use crate::{
     app::{Cmd, ThinodaApp},
+    color_ui,
     i18n::t,
 };
 
 pub(crate) const EXPORT_WARNING: &str = "Editable exports lose symbol colors, except Thinoda and unchanged XMind files reopened in Thinoda. XMind itself shows standard icons; third-party edits can discard custom colors.";
 
-fn color_control(ui: &mut Ui, color: &mut Option<Color>, fallback: Color, submenu: bool) -> bool {
-    let before = *color;
-    let touch_allowed = touch_activation_allowed(ui.ctx());
-    ui.horizontal_wrapped(|ui| {
-        let label = ui.label(t("Symbol color"));
-        let mut value = thinoda_canvas::color32(color.unwrap_or(fallback));
-        let changed = if submenu {
-            // The standard color button replaces the context menu's root popup state.
-            let mut changed = false;
-            let mut button = egui::containers::menu::SubMenuButton::new(t("Symbol color"));
-            button.sub_menu = button.sub_menu.config(
-                egui::containers::menu::MenuConfig::new()
-                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
-            );
-            button.ui(ui, |ui| {
-                ui.spacing_mut().slider_width = 275.0;
-                crate::ui::scroll_menu(ui, |ui| {
-                    changed = egui::color_picker::color_picker_color32(
-                        ui,
-                        &mut value,
-                        egui::color_picker::Alpha::BlendOrAdditive,
-                    );
-                });
-            });
-            changed
-        } else {
-            ui.color_edit_button_srgba(&mut value)
-                .labelled_by(label.id)
-                .changed()
-        };
-        if touch_allowed && changed {
-            let [r, g, b, a] = value.to_srgba_unmultiplied();
-            *color = Some(Color::rgba(r, g, b, a));
-        }
-        let id = ui.scope_id().with("symbol_hex");
-        let current = color.unwrap_or(fallback);
-        let mut state = ui
-            .data_mut(|d| d.get_temp::<(Color, String)>(id))
-            .unwrap_or((current, current.to_hex()));
-        if state.0 != current {
-            state = (current, current.to_hex());
-        }
-        let response = ui
-            .add(egui::TextEdit::singleline(&mut state.1).desired_width(90.0))
-            .labelled_by(label.id);
-        if touch_allowed
-            && response.changed()
-            && let Some(c) = Color::from_hex(&state.1)
-        {
-            *color = Some(c);
-            state.0 = c;
-        }
-        if Color::from_hex(&state.1).is_none() {
-            ui.label(t("Invalid color"));
-        }
-        ui.data_mut(|d| d.insert_temp(id, state));
-        if ui.button(t("Default symbol color")).clicked() && touch_allowed {
-            *color = None;
-            ui.data_mut(|d| d.remove::<(Color, String)>(id));
-        }
-    });
-    before != *color
+/// Inside a context menu the well becomes a submenu that keeps the menu open.
+fn color_control(
+    ui: &mut Ui,
+    owner: impl std::hash::Hash + std::fmt::Debug,
+    color: &mut Option<Color>,
+    fallback: Color,
+) -> bool {
+    color_ui::optional_color_field(
+        ui,
+        "symbol",
+        t("Symbol color"),
+        owner,
+        color,
+        fallback,
+        "Default symbol color",
+    )
 }
 
 fn contrast(ui: &mut Ui, id: &str, color: Color, background: Color) -> Option<Color> {
@@ -93,9 +48,9 @@ impl ThinodaApp {
     pub(crate) fn symbol_insertion_color(&mut self, ui: &mut Ui) {
         color_control(
             ui,
+            "insertion",
             &mut self.symbol_color,
             markers::default_color("symbol-plus"),
-            false,
         );
         ui.small(t("Graphical symbols: 3:1; month and week text: 4.5:1."));
         ui.small(t(EXPORT_WARNING));
@@ -182,13 +137,7 @@ impl ThinodaApp {
         response.clicked() && touch_activation_allowed(ui.ctx())
     }
 
-    pub(crate) fn symbol_instance(
-        &self,
-        ui: &mut Ui,
-        id: TopicId,
-        index: usize,
-        submenu: bool,
-    ) -> Option<Cmd> {
+    pub(crate) fn symbol_instance(&self, ui: &mut Ui, id: TopicId, index: usize) -> Option<Cmd> {
         let d = self.doc()?;
         let topic = d.doc.sheet().topic(id)?;
         let marker = topic.markers.get(index)?;
@@ -214,7 +163,12 @@ impl ThinodaApp {
                         .strong(),
                 );
             });
-            if color_control(ui, &mut color, fallback, submenu) {
+            if color_control(
+                ui,
+                color_ui::sheet_owner(&d.doc, (id, index)),
+                &mut color,
+                fallback,
+            ) {
                 command = Some(Cmd::Canvas(Action::SetMarkerColor(id, index, color)));
             }
             if let Some(improved) = contrast(ui, marker, color.unwrap_or(fallback), bg) {
@@ -245,7 +199,7 @@ impl ThinodaApp {
             ui.label(&topic.title);
             for index in 0..topic.markers.len() {
                 ui.group(|ui| {
-                    if let Some(cmd) = self.symbol_instance(ui, *id, index, false) {
+                    if let Some(cmd) = self.symbol_instance(ui, *id, index) {
                         *command = Some(cmd);
                     }
                 });

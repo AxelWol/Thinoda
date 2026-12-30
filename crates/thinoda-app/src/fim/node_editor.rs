@@ -761,7 +761,7 @@ impl ThinodaApp {
                 let enabled = current && !busy && editor.advanced.is_none();
                 if editor.typed && editor.record().is_some() && wizard {
                     ui.separator();
-                    delete = ui.add_enabled_ui(enabled, |ui| widgets::danger_button(ui, t("Delete FIM node…"))).inner.clicked();
+                    delete = ui.add_enabled(enabled, widgets::danger(ui, t("Delete FIM node…"))).clicked();
                 }
                 let page = ui.make_persistent_id("active-fim-page");
                 let index = pages.iter().position(|page| *page == editor.page).expect("wizard page");
@@ -776,7 +776,7 @@ impl ThinodaApp {
                 (index, enabled)
             }, |ui, (index, enabled)| {
                 apply = ui.add_enabled(enabled, widgets::primary(ui, t("Apply"))).clicked();
-                cancel = ui.add_enabled_ui(!busy, |ui| widgets::secondary_button(ui, t("Cancel"))).inner.clicked();
+                cancel = ui.add_enabled(!busy, widgets::secondary(ui, t("Cancel"))).clicked();
                 if wizard {
                     if ui.add_enabled(index + 1 < pages.len(), egui::Button::new(t("Next"))).clicked() && touch {
                         jump = Some(index + 1);
@@ -862,7 +862,7 @@ impl ThinodaApp {
                     ui.label(t("Delete this occurrence and its contained nodes? Shared parent usages are affected. Dangling references and invalid schemas block deletion."));
                 }, |ui, ()| {
                     keep = widgets::secondary_button(ui, t("Cancel")).clicked();
-                    confirm = ui.add_enabled_ui(current && !busy, |ui| widgets::danger_button(ui, t("Delete FIM node"))).inner.clicked();
+                    confirm = ui.add_enabled(current && !busy, widgets::danger(ui, t("Delete FIM node"))).clicked();
                 });
             if touch && (keep || result.close_requested) {
                 editor.delete_requested = false;
@@ -1190,7 +1190,7 @@ fn text(ui: &mut Ui, label: &str, value: &mut String, multiline: bool) {
     let edit = if multiline {
         egui::TextEdit::multiline(value).desired_rows(3)
     } else {
-        egui::TextEdit::singleline(value)
+        egui::TextEdit::singleline(value).align(egui::Align2::LEFT_CENTER)
     };
     ui.add(edit.desired_width(ui.available_width()))
         .accessible_name(label);
@@ -1202,7 +1202,7 @@ fn optional_text(ui: &mut Ui, label: &str, value: &mut Option<String>, multiline
     let edit = if multiline {
         egui::TextEdit::multiline(&mut content).desired_rows(3)
     } else {
-        egui::TextEdit::singleline(&mut content)
+        egui::TextEdit::singleline(&mut content).align(egui::Align2::LEFT_CENTER)
     };
     if ui
         .add(edit.desired_width(ui.available_width()))
@@ -1478,8 +1478,12 @@ fn record_picker(
                 .map_or(t("None"), |r| r.name.as_str()),
         )
         .show_ui(ui, |ui| {
-            ui.add(egui::TextEdit::singleline(filter).hint_text(t("Search")))
-                .accessible_name(label);
+            ui.add(
+                egui::TextEdit::singleline(filter)
+                    .align(egui::Align2::LEFT_CENTER)
+                    .hint_text(t("Search")),
+            )
+            .accessible_name(label);
             ui.selectable_value(selected, None, t("None"));
             let query = filter.trim().to_lowercase();
             let visible: Vec<_> = choices
@@ -1736,8 +1740,12 @@ fn associations_page(ui: &mut Ui, editor: &mut NodeEditor) {
         FimKind::Field | FimKind::Group | FimKind::Choice | FimKind::Schema
     ) {
         ui.strong(t("Associated rules"));
-        ui.add(egui::TextEdit::singleline(&mut editor.rule_filter).hint_text(t("Search")))
-            .accessible_name(t("Associated rules"));
+        ui.add(
+            egui::TextEdit::singleline(&mut editor.rule_filter)
+                .align(egui::Align2::LEFT_CENTER)
+                .hint_text(t("Search")),
+        )
+        .accessible_name(t("Associated rules"));
         let query = editor.rule_filter.trim().to_lowercase();
         let used_rules: std::collections::HashSet<_> = d.rules.iter().copied().collect();
         let visible: Vec<_> = editor
@@ -2037,7 +2045,7 @@ fn advanced_dialog(ctx: &Context, editor: &mut NodeEditor) {
                             if common && let Some(value) = precision_attribute(&mut editor.draft, &attribute.name) {
                                 attribute.value = value.clone().unwrap_or_default();
                             }
-                            if ui.add(egui::TextEdit::singleline(&mut attribute.value).desired_width(ui.available_width())).accessible_name(format!("{} @{}", field.path, attribute.name)).changed() {
+                            if ui.add(egui::TextEdit::singleline(&mut attribute.value).align(egui::Align2::LEFT_CENTER).desired_width(ui.available_width())).accessible_name(format!("{} @{}", field.path, attribute.name)).changed() {
                                 if let Some(value) = common.then(|| precision_attribute(&mut editor.draft, &attribute.name)).flatten() {
                                     *value = (!attribute.value.is_empty()).then(|| attribute.value.clone());
                                 } else {

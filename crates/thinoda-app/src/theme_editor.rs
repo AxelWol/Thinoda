@@ -10,8 +10,9 @@ use thinoda_ui::{DialogButton, confirm_dialog_with_labels as confirm_dialog, wid
 
 use crate::{
     app::{Cmd, ThinodaApp},
+    color_ui,
     i18n::t,
-    ui::{font_selector, from_color, to_color},
+    ui::font_selector,
 };
 
 const ROLES: [(Level, &str); 5] = [
@@ -341,6 +342,7 @@ impl ThinodaApp {
                         let label = ui.strong(t("Theme name"));
                         ui.add(
                             egui::TextEdit::singleline(&mut draft.theme.name)
+                                .align(egui::Align2::LEFT_CENTER)
                                 .desired_width(f32::INFINITY),
                         )
                         .labelled_by(label.id);
@@ -378,11 +380,14 @@ impl ThinodaApp {
                                 for (index, color) in draft.theme.palette.iter_mut().enumerate() {
                                     ui.vertical(|ui| {
                                         ui.set_width(cell_width.min(170.0));
-                                        edit_color(
-                                            ui,
-                                            &format!("{} {}", t("Palette color"), index + 1),
-                                            color,
-                                        );
+                                        let label = format!("{} {}", t("Palette color"), index + 1);
+                                        ui.label(&label);
+                                        if let (_, Some(Some(picked))) =
+                                            color_ui::picker(ui, "palette", &label, Some(*color))
+                                                .well(ui)
+                                        {
+                                            *color = picked;
+                                        }
                                     });
                                     if (index + 1) % columns == 0 {
                                         ui.end_row();
@@ -533,35 +538,20 @@ impl ThinodaApp {
 }
 
 fn edit_color(ui: &mut Ui, label: &str, color: &mut Color) {
-    ui.horizontal(|ui| {
-        let label = ui.label(label);
-        let mut value = from_color(*color);
-        if ui
-            .color_edit_button_srgba(&mut value)
-            .labelled_by(label.id)
-            .changed()
-        {
-            *color = to_color(value);
-        }
-    });
+    color_ui::color_field(ui, "theme", label, (), color);
 }
 
 fn role_color(ui: &mut Ui, label: &'static str, color: &mut Option<Color>, fallback: Color) {
     ui.horizontal(|ui| {
         let mut custom = color.is_some();
-        let toggle = ui.checkbox(&mut custom, t(label));
-        if toggle.changed() {
+        if ui.checkbox(&mut custom, t(label)).changed() {
             *color = custom.then_some(fallback);
         }
-        if let Some(color) = color {
-            let mut value = from_color(*color);
-            if ui
-                .color_edit_button_srgba(&mut value)
-                .labelled_by(toggle.id)
-                .changed()
-            {
-                *color = to_color(value);
-            }
+        if let Some(value) = color
+            && let (_, Some(Some(picked))) =
+                color_ui::picker(ui, "theme-role", t(label), Some(*value)).well(ui)
+        {
+            *value = picked;
         }
     });
 }

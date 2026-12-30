@@ -85,8 +85,13 @@ fn zone_editor_exposes_separate_frame_and_background_color_controls() {
     h.state_mut().exec(&ctx, Cmd::CreateZone);
     h.run_steps(3);
 
-    assert!(h.query_by_label("Frame color").is_some());
-    assert!(h.query_by_label("Background color").is_some());
+    for label in ["Frame color", "Background color"] {
+        assert!(
+            h.query_by_role_and_label(egui::Role::ColorWell, label)
+                .is_some(),
+            "{label}"
+        );
+    }
 }
 
 #[test]

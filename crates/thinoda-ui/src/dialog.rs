@@ -490,6 +490,7 @@ impl<'a> Dialog<'a> {
                 return None;
             }
             ui.add_space(10.0);
+            widgets::reserve_scroll_bar_space(ui);
             if !self.scroll && actions.is_empty() {
                 let body = add(ui);
                 return Some(footer(ui, body));

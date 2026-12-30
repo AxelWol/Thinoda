@@ -993,6 +993,24 @@ impl MapView {
         self.ink_controller.cancel()
     }
 
+    /// Keep or drop a released gesture without asking. See
+    /// [`crate::ink_controller::InkController::settle`].
+    pub fn settle_ink(
+        &mut self,
+        doc: &mut Document,
+    ) -> Result<Option<InkOutcome>, InkControllerError> {
+        if !self.has_released_ink_gesture() || self.pending_ink_was_recovered() {
+            return Ok(None);
+        }
+        let layout = self.layout_for(doc);
+        let scene = build_scene(doc.sheet(), &layout);
+        let outcome = self.ink_controller.settle(doc, &scene)?;
+        if let Some(outcome) = &outcome {
+            ink_view::apply_outcome(self, doc.sheet(), outcome);
+        }
+        Ok(outcome)
+    }
+
     /// Retry a released ink, eraser, or lasso gesture against the current scene.
     pub fn retry_ink(&mut self, doc: &mut Document) -> Result<InkOutcome, InkControllerError> {
         let layout = self.layout_for(doc);

@@ -76,7 +76,25 @@ impl Lang {
     }
 }
 
+#[cfg(not(test))]
 static CURRENT: AtomicU8 = AtomicU8::new(0);
+
+// Unit tests run in parallel threads of one process, so each thread has its own
+// language. Worker threads start in English.
+#[cfg(test)]
+thread_local! {
+    static CURRENT: AtomicU8 = const { AtomicU8::new(0) };
+}
+
+#[cfg(not(test))]
+fn with_current<R>(access: impl FnOnce(&AtomicU8) -> R) -> R {
+    access(&CURRENT)
+}
+
+#[cfg(test)]
+fn with_current<R>(access: impl FnOnce(&AtomicU8) -> R) -> R {
+    CURRENT.with(access)
+}
 
 /// Resolves the configured language (Auto = system or browser locale).
 pub fn resolve(lang: Language) -> Lang {
@@ -129,7 +147,7 @@ pub fn resolve_locale(locale: &str) -> Lang {
 }
 
 pub fn set_lang(lang: Lang) {
-    CURRENT.store(lang as u8, Ordering::Relaxed);
+    with_current(|current| current.store(lang as u8, Ordering::Relaxed));
     #[cfg(target_arch = "wasm32")]
     {
         let root = web_sys::window()
@@ -147,7 +165,7 @@ pub fn set_lang(lang: Lang) {
 }
 
 pub fn lang() -> Lang {
-    match CURRENT.load(Ordering::Relaxed) {
+    match with_current(|current| current.load(Ordering::Relaxed)) {
         1 => Lang::De,
         2 => Lang::Es,
         3 => Lang::Fr,
@@ -661,6 +679,22 @@ const DE: &[(&str, &str)] = &[
     (
         "Finish the active text editor before drawing again.",
         "Beenden Sie die aktive Textbearbeitung, bevor Sie erneut zeichnen.",
+    ),
+    (
+        "Finish the current stroke, then try again.",
+        "Beenden Sie den aktuellen Strich und versuchen Sie es dann erneut.",
+    ),
+    (
+        "The stroke was not recorded. Please draw it again.",
+        "Der Strich wurde nicht erfasst. Bitte zeichnen Sie ihn erneut.",
+    ),
+    (
+        "Locked objects cannot be erased.",
+        "Gesperrte Objekte können nicht radiert werden.",
+    ),
+    (
+        "This part cannot be erased because it would change the frame clipping.",
+        "Dieser Teil kann nicht radiert werden, weil sich dadurch der Rahmenzuschnitt ändern würde.",
     ),
     // Offline board guide.
     (
@@ -1651,6 +1685,13 @@ const DE: &[(&str, &str)] = &[
     ("Card", "Karte"),
     ("Rotation", "Drehung"),
     ("Custom color", "Benutzerdefinierte Farbe"),
+    ("Theme colors", "Designfarben"),
+    ("Standard colors", "Standardfarben"),
+    ("Hex code", "Hex-Code"),
+    (
+        "Color controls offer the theme colors of the sheet, the standard colors and Custom color. Type a hex code or drag in the gradient to choose any color. The color button shows the current color and opens the same choices for every property.",
+        "Farbfelder bieten die Designfarben des Blatts, die Standardfarben und „Benutzerdefinierte Farbe“. Mit einem Hex-Code oder durch Ziehen im Farbverlauf lässt sich jede Farbe wählen. Die Farbschaltfläche zeigt die aktuelle Farbe und öffnet bei jeder Eigenschaft dieselbe Auswahl.",
+    ),
     (
         "Replaces topic titles and board labels, descriptions and property values; not notes, topic labels or tags.",
         "Ersetzt Thementitel sowie Board-Beschriftungen, Beschreibungen und Eigenschaftswerte; nicht Notizen, Themenlabels oder Tags.",
@@ -2861,6 +2902,10 @@ const DE: &[(&str, &str)] = &[
         "Labels ordnen Themen ohne Titeländerung. Notizen und Hyperlinks sind in der Seitenleiste verfügbar. Strg+F sucht; Strg+H öffnet das Ersetzen, wahlweise über alle Blätter.",
     ),
     (
+        "The plus button after the last sheet tab adds a sheet to the open file. Choose a template from the groups or search for one.",
+        "Das Plus hinter dem letzten Blattregister fügt der geöffneten Datei ein Blatt hinzu. Wähle eine Vorlage aus den Gruppen oder suche danach.",
+    ),
+    (
         "Right-click a sheet tab to rename, duplicate, copy, paste, delete or save it separately. Sheet > New Sheet from Topic copies a branch. External relationships stay on the original sheet.",
         "Per Rechtsklick auf ein Blattregister kannst du das Blatt umbenennen, duplizieren, kopieren, einfügen, löschen oder separat speichern. Blatt > Neues Blatt aus Thema kopiert einen Zweig. Externe Beziehungen bleiben im Ursprungsblatt.",
     ),
@@ -3114,6 +3159,7 @@ const DE: &[(&str, &str)] = &[
         "Ausrichten erfordert freie Themen; verteilt werden Mittelpunkte, nicht Kanten.",
     ),
     ("New Sheet from Topic", "Neues Blatt aus Thema"),
+    ("New Sheet from Template…", "Neues Blatt aus Vorlage…"),
     (
         "External relationships remain only in the original sheet",
         "Externe Beziehungen verbleiben nur im ursprünglichen Blatt",
@@ -4111,7 +4157,6 @@ const DE: &[(&str, &str)] = &[
     ("First control Y", "Erster Kurvengriff Y"),
     ("Second control X", "Zweiter Kurvengriff X"),
     ("Second control Y", "Zweiter Kurvengriff Y"),
-    ("Automatic line color", "Automatische Linienfarbe"),
     ("Reset curve", "Kurve zurücksetzen"),
     ("Invalid curve coordinate", "Ungültige Kurvenkoordinate"),
     (
@@ -5857,6 +5902,23 @@ mod tests {
     ];
 
     #[test]
+    fn a_test_does_not_change_the_language_of_a_parallel_test() {
+        let previous = lang();
+        set_lang(Lang::Fr);
+        let other = std::thread::spawn(|| {
+            let initial = lang();
+            set_lang(Lang::De);
+            (initial, lang())
+        })
+        .join()
+        .unwrap();
+        let current = lang();
+        set_lang(previous);
+        assert_eq!(other, (Lang::En, Lang::De));
+        assert_eq!(current, Lang::Fr);
+    }
+
+    #[test]
     fn sankey_endpoint_load_errors_are_localized_in_every_language() {
         for language in Lang::ALL {
             for message in [
@@ -6893,6 +6955,10 @@ mod tests {
             "This operation would change frame clipping. Copy the samples or discard the gesture.",
             "Adjust ink simplification and retry, or copy the samples and discard the gesture.",
             "Finish the active text editor before drawing again.",
+            "Finish the current stroke, then try again.",
+            "The stroke was not recorded. Please draw it again.",
+            "Locked objects cannot be erased.",
+            "This part cannot be erased because it would change the frame clipping.",
         ];
         for key in keys {
             for language in Lang::ALL {

@@ -553,6 +553,7 @@ impl ThinodaApp {
                                                 .add_sized(
                                                     [width, 28.0],
                                                     egui::TextEdit::singleline(&mut draft.value)
+                                                        .align(egui::Align2::LEFT_CENTER)
                                                         .id(draft.editor_id)
                                                         .lock_focus(true),
                                                 )

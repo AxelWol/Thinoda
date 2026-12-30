@@ -31,7 +31,7 @@ egui.workspace = true
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 js-sys.workspace = true
-web-sys = { workspace = true, features = ["Window", "Document", "Element", "Node", "HtmlCanvasElement", "HtmlElement", "Event", "EventTarget", "PointerEvent", "MouseEvent", "Touch", "TouchList", "TouchEvent", "DomRect", "BeforeUnloadEvent", "CssStyleDeclaration", "PageTransitionEvent"] }
+web-sys = { workspace = true, features = ["Window", "Document", "Element", "Node", "HtmlCanvasElement", "HtmlElement", "Event", "EventTarget", "PointerEvent", "MouseEvent", "Touch", "TouchList", "TouchEvent", "DomRect", "BeforeUnloadEvent", "CssStyleDeclaration", "PageTransitionEvent", "MediaQueryList"] }
 
 [dev-dependencies]
 egui.workspace = true

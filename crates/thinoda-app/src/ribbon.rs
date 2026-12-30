@@ -6,6 +6,8 @@ use crate::{
     menus::MenuEntry,
 };
 use egui::{Key, Modifiers, Ui};
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+use thinoda_ui::BarButton;
 use thinoda_ui::icons;
 use thinoda_ui::ribbon::{CommandIcon, Detail, IconTone, command_button, menu_button};
 use thinoda_ui::{tokens::Palette, widgets};
@@ -152,6 +154,7 @@ fn command_groups<'a>(
                 Cmd::NextSheet
                 | Cmd::PreviousSheet
                 | Cmd::NewSheet
+                | Cmd::SheetTemplates
                 | Cmd::NewSheetFromTopic
                 | Cmd::RenameSheet
                 | Cmd::DuplicateSheet
@@ -213,6 +216,7 @@ impl ThinodaApp {
             .unwrap_or_else(|| self.native_menu_snapshot(ui.ctx()));
         let preferences = self.settings.quick_access;
         let response = ui.horizontal_centered(|ui| {
+            let bar = crate::ui::ribbon_header_bar(ui.ctx());
             let narrow = ui.ctx().content_rect().width() < 640.0;
             let very_narrow = ui.ctx().content_rect().width() < 400.0
                 && (cfg!(target_os = "macos") || self.mode == crate::app::CenterMode::Outliner);
@@ -243,40 +247,23 @@ impl ThinodaApp {
                 let hint = Self::shortcut_hint_for_mode(ui.ctx(), &command, self.mode);
                 let tooltip =
                     hint.map_or_else(|| label.to_owned(), |hint| format!("{label} ({hint})"));
-                let (_, activated) = ui
+                let response = ui
                     .add_enabled_ui(snapshot.command_enabled(&command), |ui| {
-                        command_button(
-                            ui,
-                            command_glyph(&command),
-                            label,
-                            Detail::Icon,
-                            false,
-                            Some(&tooltip),
-                        )
+                        BarButton::icon(command_glyph(&command).symbol, label)
+                            .hint(&tooltip)
+                            .show(ui, bar)
                     })
                     .inner;
-                if activated {
+                if response.clicked() && widgets::touch_activation_allowed(ui.ctx()) {
                     self.ribbon.pending = Some((snapshot.clone(), command));
                     ui.ctx().request_repaint();
                 }
             }
             let mut preferences = preferences;
-            let (response, activated) = command_button(
-                ui,
-                icons::CHEVRON_DOWN,
-                t("Quick Access Toolbar"),
-                Detail::Icon,
-                false,
-                None,
-            );
-            let popup = egui::Popup::menu(&response).open_memory(None);
-            if activated {
-                if popup.is_open() {
-                    egui::Popup::close_id(ui.ctx(), popup.get_id());
-                } else {
-                    egui::Popup::open_id(ui.ctx(), popup.get_id());
-                }
-            }
+            let response = BarButton::icon(icons::CHEVRON_DOWN, t("Quick Access Toolbar"))
+                .menu()
+                .show(ui, bar);
+            let popup = egui::Popup::menu(&response);
             popup.show(|ui| {
                 ui.label(t("Quick Access Toolbar"));
                 ui.checkbox(&mut preferences.save, t("Save"));

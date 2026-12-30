@@ -59,7 +59,11 @@ fn assert_control(h: &Harness<'_, ThinodaApp>, label: &'static str) {
             );
         }
     }
-    assert!(found, "view label must be painted inside its control");
+    // Phones show the icon alone when the zoom level needs the room.
+    assert!(
+        found || h.ctx.content_rect().width() < 600.0,
+        "view label must be painted inside its control"
+    );
 }
 
 fn view_label(mode: &'static str) -> String {

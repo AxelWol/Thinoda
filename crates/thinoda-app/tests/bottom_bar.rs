@@ -69,6 +69,11 @@ fn assert_visible(h: &Harness<'_, ThinodaApp>, label: &str) -> egui::Rect {
 }
 
 fn assert_paint(h: &Harness<'_, ThinodaApp>, text: &str, target: egui::Rect) {
+    assert!(painted(h, text, target), "{text}: no paint in {target:?}");
+}
+
+/// Whether `text` is painted inside `target`. Clipped paint is always an error.
+fn painted(h: &Harness<'_, ThinodaApp>, text: &str, target: egui::Rect) -> bool {
     fn texts<'a>(shape: &'a egui::Shape, result: &mut Vec<&'a egui::epaint::TextShape>) {
         match shape {
             egui::Shape::Text(text) => result.push(text),
@@ -98,7 +103,7 @@ fn assert_paint(h: &Harness<'_, ThinodaApp>, text: &str, target: egui::Rect) {
             );
         }
     }
-    assert!(found, "{text}: no paint in {target:?}");
+    found
 }
 
 fn assert_sheet_paint_is_clipped(h: &Harness<'_, ThinodaApp>, left: f32, right: f32) {
@@ -424,6 +429,8 @@ fn bottom_navigation_stays_reachable_without_overlapping_or_changing_sheet_conte
     h.get_by_role_and_label(Role::Button, t("New Sheet"))
         .click();
     h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, t("Create")).click();
+    h.run_steps(4);
     assert_eq!(h.state().doc().unwrap().doc.workbook().sheets.len(), 21);
     assert_eq!(h.state().doc().unwrap().doc.active_index(), 20);
     let new_title = h.state().doc().unwrap().doc.sheet().title.clone();
@@ -445,6 +452,15 @@ fn bottom_navigation_stays_reachable_without_overlapping_or_changing_sheet_conte
     h.run_steps(8);
     let title = h.state().doc().unwrap().doc.sheet().title.clone();
     assert_visible(&h, &title);
+    // One sheet needs no arrows on a phone; wider windows keep them in place, disabled.
+    for label in ["Scroll sheets left", "Scroll sheets right"] {
+        assert!(
+            h.query_by_role_and_label(Role::Button, t(label)).is_none(),
+            "{label}"
+        );
+    }
+    h.set_size(egui::vec2(1000.0, 700.0));
+    h.run_steps(8);
     for label in ["Scroll sheets left", "Scroll sheets right"] {
         assert!(
             h.get_by_role_and_label(Role::Button, t(label))
@@ -484,8 +500,19 @@ fn bottom_navigation_stays_reachable_without_overlapping_or_changing_sheet_conte
                     h.run_steps(8);
                     let statistics = assert_visible(&h, t("Statistics"));
                     assert!(statistics.left() >= add.right());
-                    let count = h.state().doc().unwrap().doc.sheet().topics.len();
-                    assert_paint(&h, &format!("{}: {count}", t("Topics")), statistics);
+                    let sheet = h.state().doc().unwrap().doc.sheet();
+                    let count = sheet.topics.len();
+                    let words = thinoda_core::search::word_count(sheet);
+                    let topics = format!("{}: {count}", t("Topics"));
+                    let counts = format!("{topics} · {}: {words}", t("Words"));
+                    // Narrow windows show the topics only; the menu always lists both.
+                    let text = if painted(&h, &counts, statistics) {
+                        &counts
+                    } else {
+                        assert!(size.x < 900.0, "{counts} should fit in {size:?}");
+                        &topics
+                    };
+                    assert_paint(&h, text, statistics);
                     let first = h.state().doc().unwrap().doc.workbook().sheets[0]
                         .title
                         .clone();

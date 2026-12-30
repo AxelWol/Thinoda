@@ -22,7 +22,8 @@
 //! canceled. Enter retries released gestures and Escape cancels them when the
 //! canvas owns keyboard focus; hosts can also call [`MapView::retry_ink`],
 //! [`MapView::retry_ink_with_finish_options`], or [`MapView::cancel_ink`].
-//! Interrupted pointer input is retained rather than implicitly discarded.
+//! Interrupted pointer input is retained rather than implicitly discarded;
+//! [`MapView::settle_ink`] finishes such a stroke without asking the user.
 //! Hosts should treat pending gestures and unacknowledged rejected samples as
 //! unsaved input, and prevent save/export, sheet resets, and close operations
 //! from omitting them. When a canvas is hidden, call [`MapView::suspend_ink`]
@@ -84,3 +85,19 @@ pub const FORMAT_SWATCHES: [egui::Color32; 12] = [
     egui::Color32::from_rgb(0xEE, 0xEE, 0xEE),
     egui::Color32::WHITE,
 ];
+
+/// Enough for the built-in themes, and a bound for large custom palettes.
+const MAX_THEME_SWATCHES: usize = 12;
+
+/// The opaque colors of the document theme, offered before the [`FORMAT_SWATCHES`].
+pub fn theme_swatches(settings: &thinoda_core::theme::ThemeSettings) -> Vec<egui::Color32> {
+    let theme = thinoda_core::theme::Theme::for_settings(settings);
+    let mut colors = Vec::new();
+    for color in theme.palette.into_iter().chain([theme.central_fill]) {
+        let color = color32(color);
+        if color.is_opaque() && !colors.contains(&color) && colors.len() < MAX_THEME_SWATCHES {
+            colors.push(color);
+        }
+    }
+    colors
+}

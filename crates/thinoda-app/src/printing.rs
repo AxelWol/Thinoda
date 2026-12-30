@@ -526,8 +526,8 @@ impl ThinodaApp {
                     editor.ready() && !busy
             }, |ui, ready| {
                 print = ui.add_enabled(ready, widgets::primary(ui, t("Continue to print…"))).clicked() && activation_allowed;
-                save = ui.add_enabled_ui(ready, |ui| widgets::secondary_button(ui, t("Save print PDF…"))).inner.clicked() && activation_allowed;
-                close = ui.add_enabled_ui(!busy, |ui| widgets::secondary_button(ui, t("Close"))).inner.clicked() && activation_allowed;
+                save = ui.add_enabled(ready, widgets::secondary(ui, t("Save print PDF…"))).clicked() && activation_allowed;
+                close = ui.add_enabled(!busy, widgets::secondary(ui, t("Close"))).clicked() && activation_allowed;
                 if busy {
                     ui.spinner();
                     ui.label(t("Preparing print document…"));

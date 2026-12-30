@@ -29,8 +29,13 @@ impl ThemeMode {
     }
 }
 
+/// Height of buttons, lists and fields on phones and tablets.
+pub const TOUCH_CONTROL_HEIGHT: f32 = 36.0;
+const TOUCH_INTERACT_RADIUS: f32 = 8.0;
+
 /// Applies the design system (both light and dark variants) and the theme preference.
 pub fn install(ctx: &Context, mode: ThemeMode, accent: Color32) {
+    let touch = crate::widgets::touch_device(ctx);
     for theme in [Theme::Light, Theme::Dark] {
         let design = Design::for_theme(theme, accent);
         let t = &design.tokens;
@@ -39,6 +44,11 @@ pub fn install(ctx: &Context, mode: ThemeMode, accent: Color32) {
             style.spacing.item_spacing = egui::vec2(t.space.gap.stack, t.space.gap.row);
             style.spacing.button_padding = egui::vec2(t.space.pad.control, Tokens::SPACE_S);
             style.spacing.interact_size.y = t.size.control.md;
+            if touch {
+                // Taller controls, and a tap next to a small icon still reaches it.
+                style.spacing.interact_size.y = TOUCH_CONTROL_HEIGHT;
+                style.interaction.interact_radius = TOUCH_INTERACT_RADIUS;
+            }
             style.spacing.menu_margin = Margin::same(t.space.gap.inline as i8);
             style.spacing.window_margin = Margin::same(t.space.pad.regular as i8);
             style.animation_time = style

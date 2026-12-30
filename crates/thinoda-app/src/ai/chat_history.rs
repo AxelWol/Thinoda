@@ -637,7 +637,7 @@ impl ThinodaApp {
                     if ui.add_enabled(!active.is_empty(), egui::Button::new(t("Session-only conversation"))).clicked() && allowed {
                         self.select_session_chat(key);
                     }
-                    ui.add(egui::TextEdit::singleline(&mut self.ai.chat.history.name)
+                    ui.add(egui::TextEdit::singleline(&mut self.ai.chat.history.name).align(egui::Align2::LEFT_CENTER)
                         .id(egui::Id::unique("chat_thread_name"))
                         .hint_text(t("Thread name")).char_limit(80).desired_width(ui.available_width()));
                     ui.horizontal_wrapped(|ui| {
