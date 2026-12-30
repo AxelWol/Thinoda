@@ -217,20 +217,46 @@ impl InkInput {
         {
             return Err(InkInputError::InvalidTolerance(options.tolerance));
         }
+        self.stroke(options.smooth, |positions, pressures| {
+            simplify_indices(
+                positions,
+                pressures,
+                options.tolerance,
+                MAX_SIMPLIFICATION_CHECKS,
+            )
+        })
+    }
+
+    /// Like [`Self::finish`], but instead of simplifying by shape keep all samples, or as
+    /// many as a stroke can store, evenly spread and including both ends. This works for
+    /// every accepted buffer, however long or irregular it is.
+    pub fn finish_evenly(&self, smooth: bool) -> Result<InkStroke, InkInputError> {
+        self.stroke(smooth, |positions, _| {
+            let count = positions.len();
+            Ok(if count <= MAX_STROKE_POINTS {
+                (0..count).collect()
+            } else {
+                (0..MAX_STROKE_POINTS)
+                    .map(|index| index * (count - 1) / (MAX_STROKE_POINTS - 1))
+                    .collect()
+            })
+        })
+    }
+
+    fn stroke(
+        &self,
+        smooth: bool,
+        choose: impl FnOnce(&[Vec2], Option<&[f32]>) -> Result<Vec<usize>, InkInputError>,
+    ) -> Result<InkStroke, InkInputError> {
         if self.samples.is_empty() {
             return Err(InkInputError::EmptyStroke);
         }
         let mut positions: Vec<Vec2> = self.samples.iter().map(|sample| sample.position).collect();
-        if options.smooth {
+        if smooth {
             smooth_positions(&mut positions);
         }
         let pressures = interpolated_pressures(&self.samples);
-        let indices = simplify_indices(
-            &positions,
-            pressures.as_deref(),
-            options.tolerance,
-            MAX_SIMPLIFICATION_CHECKS,
-        )?;
+        let indices = choose(&positions, pressures.as_deref())?;
         if indices.len() > MAX_STROKE_POINTS {
             return Err(InkInputError::TooManyPoints {
                 count: indices.len(),
@@ -2514,6 +2540,40 @@ mod tests {
             &[Vec2::ZERO, Vec2::new(MAX_STROKE_POINTS as f32, 0.0)]
         );
         validate_object(&CanvasObject::ink(stroke)).unwrap();
+    }
+
+    #[test]
+    fn every_accepted_buffer_can_be_finished_evenly() {
+        for count in [
+            1,
+            2,
+            MAX_STROKE_POINTS,
+            MAX_STROKE_POINTS + 1,
+            MAX_INPUT_SAMPLES,
+        ] {
+            let mut drawing = input();
+            for index in 0..count {
+                let pressure = Some((index % 2) as f32);
+                drawing.push(sample(index as f32, 0.0, pressure)).unwrap();
+            }
+            if count > MAX_STROKE_POINTS {
+                // Coarser geometry does not help, because the pressure needs every sample.
+                assert!(drawing.finish(options(1000.0)).is_err());
+            }
+            let stroke = drawing.finish_evenly(false).unwrap();
+            assert_eq!(stroke.points.len(), count.min(MAX_STROKE_POINTS));
+            assert_eq!(stroke.points[0].x, 0.0);
+            assert_eq!(stroke.points.last().unwrap().x, (count - 1) as f32);
+            let largest_gap = stroke
+                .points
+                .windows(2)
+                .map(|pair| pair[1].x - pair[0].x)
+                .fold(0.0, f32::max);
+            assert!(largest_gap <= count.div_ceil(MAX_STROKE_POINTS) as f32 + 1.0);
+            for (point, pressure) in stroke.points.iter().zip(stroke.pressure.unwrap().iter()) {
+                assert_eq!(*pressure, (point.x as usize % 2) as f32);
+            }
+        }
     }
 
     #[test]
