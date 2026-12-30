@@ -6235,7 +6235,7 @@ impl ThinodaApp {
         let Some(id) = doc.view.primary() else { return };
         let resolved = thinoda_core::theme::resolve_style(doc.doc.sheet(), id, doc.view.dark);
         let ids = doc.view.selection.clone();
-        let owner = egui::Id::unique((doc.doc.instance_id(), doc.doc.state_id(), &ids));
+        let owner = color_ui::sheet_owner(&doc.doc, &ids);
         let mut shape = resolved.shape;
         egui::ComboBox::from_id_salt("context-topic-shape")
             .selected_text(t(shape.label()))
@@ -8848,12 +8848,8 @@ impl ThinodaApp {
         let border_enabled = targets.supports_color(sheet, StyleColor::Border);
         let text_enabled = targets.supports_color(sheet, StyleColor::Text);
         let single = targets.topics.len() + targets.shapes.len() == 1;
-        let owner = egui::Id::unique((
-            &doc.key,
-            doc.doc.state_id(),
-            &doc.view.selection,
-            &doc.view.board_selection,
-        ));
+        let owner =
+            color_ui::sheet_owner(&doc.doc, (&doc.view.selection, &doc.view.board_selection));
         if targets.locked {
             widgets::caption(ui, t("Locked"));
         }
@@ -8949,7 +8945,7 @@ impl ThinodaApp {
                 d.doc.state_id(),
             ))
         });
-        let color_owner = egui::Id::unique((&d.key, d.doc.state_id(), &sel));
+        let color_owner = color_ui::sheet_owner(&d.doc, &sel);
         let can_set_branch_side = sel.iter().all(|id| sheet.parent(*id) == Some(sheet.root))
             && matches!(
                 sheet.structure,
@@ -9673,7 +9669,7 @@ impl ThinodaApp {
             });
         }
         let color = color_ui::picker(ui, "relationship", t("Line Color"), rel.color)
-            .owner((&d.key, d.doc.state_id(), id))
+            .owner(color_ui::sheet_owner(&d.doc, id))
             .auto("Auto", rel.color.is_none())
             .row(ui);
         let layout = d.view.layout_for(&d.doc);
@@ -9955,7 +9951,7 @@ impl ThinodaApp {
             let background = Theme::for_settings(&ts).background(&ts, d.view.dark);
             if let Some(color) =
                 color_ui::picker(ui, "map-background", t("Background"), ts.background)
-                    .owner((&d.key, d.doc.active_index(), d.doc.state_id()))
+                    .owner(color_ui::sheet_owner(&d.doc, ()))
                     .start(background)
                     .auto("Auto", ts.background.is_none())
                     .row(ui)

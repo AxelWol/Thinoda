@@ -194,6 +194,7 @@ fn the_dialog_fits_phones_and_tablets_in_both_orientations() {
 
 #[test]
 fn a_board_template_leaves_the_outliner_that_cannot_show_it() {
+    let _guard = LOCALE.lock().unwrap_or_else(|e| e.into_inner());
     let mut app = ThinodaApp::new(Settings::default(), Services::default(), &[]);
     let ctx = egui::Context::default();
     app.exec(&ctx, Cmd::New);

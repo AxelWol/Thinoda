@@ -116,10 +116,11 @@ impl Painted {
     }
 }
 
-fn editor(size: Vec2, studio: bool, language: Language) -> Harness<'static, ThinodaApp> {
+fn editor(size: Vec2, studio: bool) -> Harness<'static, ThinodaApp> {
     let mut app = ThinodaApp::new(
         Settings {
-            language,
+            // One language for all tests: long labels find the most collisions.
+            language: Language::German,
             theme: ThemeMode::Dark,
             studio_workspace: Some(studio),
             ..Default::default()
@@ -177,7 +178,7 @@ fn text_keeps_its_distance_from_dividers_and_edges() {
     for size in [vec2(1280.0, 800.0), vec2(700.0, 900.0)] {
         for studio in [true, false] {
             for (name, cmd) in &views {
-                let mut h = editor(size, studio, Language::German);
+                let mut h = editor(size, studio);
                 if let Some(cmd) = cmd {
                     let ctx = h.ctx.clone();
                     h.state_mut().exec(&ctx, cmd.clone());
@@ -257,7 +258,7 @@ fn views_leave_no_gap_to_the_window_background() {
     let size = vec2(1280.0, 800.0);
     for studio in [true, false] {
         for mode in [CenterMode::Map, CenterMode::Outliner] {
-            let mut h = editor(size, studio, Language::English);
+            let mut h = editor(size, studio);
             h.state_mut().mode = mode;
             h.run_steps(4);
             for x in [120.0, 500.0] {

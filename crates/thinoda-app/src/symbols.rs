@@ -163,7 +163,12 @@ impl ThinodaApp {
                         .strong(),
                 );
             });
-            if color_control(ui, (id, index), &mut color, fallback) {
+            if color_control(
+                ui,
+                color_ui::sheet_owner(&d.doc, (id, index)),
+                &mut color,
+                fallback,
+            ) {
                 command = Some(Cmd::Canvas(Action::SetMarkerColor(id, index, color)));
             }
             if let Some(improved) = contrast(ui, marker, color.unwrap_or(fallback), bg) {
