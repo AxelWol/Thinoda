@@ -425,6 +425,7 @@ pub struct Document {
     state: u64,
     next_state: u64,
     saved_state: u64,
+    sheet_order: u64,
     history_budget: usize,
     edit_validator: Option<Arc<dyn DocumentEditValidator>>,
 }
@@ -446,6 +447,7 @@ impl Document {
             state: 0,
             next_state: 1,
             saved_state: 0,
+            sheet_order: 0,
             history_budget: MAX_HISTORY_BYTES,
             edit_validator: None,
         }
@@ -504,6 +506,7 @@ impl Document {
             state: self.state,
             next_state: self.next_state,
             saved_state: self.saved_state,
+            sheet_order: self.sheet_order,
             history_budget: self.history_budget,
             edit_validator: self.edit_validator.clone(),
         }
@@ -529,6 +532,13 @@ impl Document {
     /// Opaque id of the current content state (changes on every edit/undo/redo).
     pub fn state_id(&self) -> u64 {
         self.state
+    }
+
+    /// Changes whenever an index may refer to another sheet than before: after adding,
+    /// removing, moving or reloading sheets, also by undo and redo. Edits of the content
+    /// keep it.
+    pub fn sheet_order_id(&self) -> u64 {
+        self.sheet_order
     }
 
     /// Opaque identity of this in-memory document, distinct for clones and replacements.
@@ -753,6 +763,9 @@ impl Document {
                 if self.workbook.sheets != before.sheets
                     || self.workbook.metadata != before.metadata
                 {
+                    if self.workbook.sheets.len() != before.sheets.len() {
+                        self.sheet_order += 1;
+                    }
                     self.push(label, Snapshot::Workbook(Box::new(before)));
                 }
                 Ok(v)
@@ -767,6 +780,7 @@ impl Document {
     fn swap(&mut self, snapshot: Snapshot) -> Snapshot {
         match snapshot {
             Snapshot::Workbook(workbook) => {
+                self.sheet_order += 1;
                 Snapshot::Workbook(Box::new(std::mem::replace(&mut self.workbook, *workbook)))
             }
             Snapshot::Sheet { index, sheet } => {
@@ -847,6 +861,7 @@ impl Document {
         }
         if self.workbook != workbook {
             let previous = std::mem::replace(&mut self.workbook, workbook);
+            self.sheet_order += 1;
             self.push("Reload file", Snapshot::Workbook(Box::new(previous)));
         }
         self.mark_saved();
@@ -918,7 +933,9 @@ impl Document {
             wb.sheets.insert(to, s);
             wb.active_sheet = to;
             Ok(())
-        })
+        })?;
+        self.sheet_order += u64::from(from != to);
+        Ok(())
     }
 
     pub fn set_task(&mut self, topic: crate::model::TopicId, task: Option<Task>) -> EditResult<()> {

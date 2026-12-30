@@ -385,6 +385,7 @@ struct DocumentStamp {
     sheet: usize,
     document: u64,
     identity: usize,
+    order: u64,
 }
 
 impl DocumentStamp {
@@ -394,6 +395,7 @@ impl DocumentStamp {
             sheet: document.active_index(),
             document: document.instance_id(),
             identity: std::ptr::from_ref(document.sheet()) as usize,
+            order: document.sheet_order_id(),
         }
     }
 
@@ -968,6 +970,7 @@ impl InkController {
         // not end up on another sheet.
         if gesture.stamp.document != document.instance_id()
             || gesture.stamp.sheet != document.active_index()
+            || gesture.stamp.order != document.sheet_order_id()
         {
             return Err(InkControllerError::StaleDocument { sample: None });
         }
@@ -4259,6 +4262,46 @@ mod tests {
         assert_eq!(ink.points.len(), 3);
         assert!(document.undo());
         assert!(document.sheet().canvas.objects.is_empty());
+    }
+
+    #[test]
+    fn settling_never_applies_a_stroke_to_a_sheet_that_took_the_index() {
+        type Change = fn(&mut Document);
+        let changes: [Change; 3] = [
+            |document| document.remove_sheet(0).unwrap(),
+            |document| {
+                document.move_sheet(0, 1).unwrap();
+                document.set_active(0);
+            },
+            |document| assert!(document.undo()),
+        ];
+        for change in changes {
+            let mut document = Document::default();
+            document
+                .add_sheet(thinoda_core::Sheet::new("Other", "Other"))
+                .unwrap();
+            document.set_active(0);
+            let scene = scene(&document);
+            let mut controller = InkController::default();
+            let p = pos2(100.0, 100.0);
+            frame(
+                &mut controller,
+                &mut document,
+                &scene,
+                Some(InkMode::Pen),
+                InkSettings::default(),
+                xf(),
+                &[button(p, true), Event::PointerMoved(p + vec2(30.0, 0.0))],
+            );
+            assert!(controller.interrupt());
+            change(&mut document);
+            assert_eq!(document.active_index(), 0);
+            assert!(matches!(
+                controller.settle(&mut document, &scene),
+                Err(InkControllerError::StaleDocument { .. })
+            ));
+            assert!(document.sheet().canvas.objects.is_empty());
+        }
     }
 
     #[test]
