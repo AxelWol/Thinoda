@@ -1,4 +1,4 @@
-_Last updated: 2026-11-22 11:12:55 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-29 12:41:41 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # Nearby selection menu
 
