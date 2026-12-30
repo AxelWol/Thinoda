@@ -534,9 +534,8 @@ impl Document {
         self.state
     }
 
-    /// Changes whenever an index may refer to another sheet than before: after adding,
-    /// removing, moving or reloading sheets, also by undo and redo. Edits of the content
-    /// keep it.
+    /// Changes whenever an index may refer to another sheet than before: with every edit,
+    /// undo, redo or reload of the whole workbook. Edits of a single sheet keep it.
     pub fn sheet_order_id(&self) -> u64 {
         self.sheet_order
     }
@@ -763,9 +762,7 @@ impl Document {
                 if self.workbook.sheets != before.sheets
                     || self.workbook.metadata != before.metadata
                 {
-                    if self.workbook.sheets.len() != before.sheets.len() {
-                        self.sheet_order += 1;
-                    }
+                    self.sheet_order += 1;
                     self.push(label, Snapshot::Workbook(Box::new(before)));
                 }
                 Ok(v)
@@ -933,9 +930,7 @@ impl Document {
             wb.sheets.insert(to, s);
             wb.active_sheet = to;
             Ok(())
-        })?;
-        self.sheet_order += u64::from(from != to);
-        Ok(())
+        })
     }
 
     pub fn set_task(&mut self, topic: crate::model::TopicId, task: Option<Task>) -> EditResult<()> {

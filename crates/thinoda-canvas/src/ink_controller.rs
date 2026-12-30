@@ -4267,11 +4267,19 @@ mod tests {
     #[test]
     fn settling_never_applies_a_stroke_to_a_sheet_that_took_the_index() {
         type Change = fn(&mut Document);
-        let changes: [Change; 3] = [
+        let changes: [Change; 4] = [
             |document| document.remove_sheet(0).unwrap(),
             |document| {
                 document.move_sheet(0, 1).unwrap();
                 document.set_active(0);
+            },
+            |document| {
+                document
+                    .edit_book("Swap", |book| {
+                        book.sheets.swap(0, 1);
+                        Ok(())
+                    })
+                    .unwrap();
             },
             |document| assert!(document.undo()),
         ];
