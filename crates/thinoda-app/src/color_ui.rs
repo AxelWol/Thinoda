@@ -7,7 +7,7 @@ use egui::{
     Color32, Context, Response, Ui,
     containers::menu::{MenuButton, MenuConfig},
 };
-use thinoda_core::{Color, Sheet};
+use thinoda_core::{Color, Document, Sheet};
 use thinoda_ui::{ColorChoice, ColorLabels, ColorPicker, widgets};
 
 use crate::{
@@ -40,6 +40,17 @@ fn chosen(choice: ColorChoice) -> Option<Color> {
     }
 }
 
+/// The [`Picker::owner`] of a control for `target` on the visible sheet. Topic and object
+/// ids repeat on other sheets and in other documents, so a target alone is not enough.
+pub(crate) fn sheet_owner(doc: &Document, target: impl Hash + std::fmt::Debug) -> egui::Id {
+    egui::Id::unique((
+        doc.instance_id(),
+        doc.active_index(),
+        doc.state_id(),
+        target,
+    ))
+}
+
 #[must_use]
 pub(crate) struct Picker(ColorPicker<'static>);
 
@@ -65,7 +76,7 @@ pub(crate) fn picker(ui: &Ui, key: &'static str, name: &str, current: Option<Col
 }
 
 impl Picker {
-    /// The edited object and its revision; a pending edit is dropped when it changes.
+    /// What is edited, usually a [`sheet_owner`]; a pending edit is dropped when it changes.
     pub(crate) fn owner(self, owner: impl Hash + std::fmt::Debug) -> Self {
         Self(self.0.owner(owner))
     }

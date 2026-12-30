@@ -656,3 +656,70 @@ fn bar_drag_accumulates_motion_and_commits_only_once_on_release() {
         "An old pointer gesture cannot overwrite a newer revision"
     );
 }
+
+#[test]
+fn dragging_a_bar_to_a_nonworking_day_shows_a_readable_notice() {
+    let (mut app, _) = scheduled_app();
+    app.open_gantt();
+    let (key, sheet) = app.gantt.owner.clone().unwrap();
+    let before = app.doc().unwrap().doc.workbook().clone();
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1200.0, 600.0))
+        .build_ui_state(
+            |ui, app: &mut ThinodaApp| app.gantt_ui(ui, &key, sheet, false),
+            app,
+        );
+    h.run_steps(3);
+    let bar = h
+        .output()
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Rect(rect)
+                if (rect.rect.width() - 90.0).abs() < 0.1
+                    && (rect.rect.height() - 20.0).abs() < 0.1 =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .expect("five-day task bar");
+    let day = vec2(18.0, 0.0);
+    // Monday 2026-10-26 to Friday 2026-10-30; each drag ends on Saturday 2026-10-31.
+    for (grip, days, key) in [
+        (
+            bar.left_center() + vec2(12.0, 0.0),
+            5.0,
+            thinoda_core::schedule::START_NOT_WORKING_DAY_ERROR,
+        ),
+        (
+            bar.right_center() - vec2(2.0, 0.0),
+            1.0,
+            thinoda_core::schedule::FINISH_NOT_WORKING_DAY_ERROR,
+        ),
+    ] {
+        let target = grip + day * days;
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        h.event(egui::Event::PointerMoved(grip));
+        h.event(button(grip, true));
+        h.run_steps(1);
+        h.event(egui::Event::PointerMoved(target));
+        h.run_steps(1);
+        h.event(button(target, false));
+        h.run_steps(3);
+        // Other tests switch the process-wide language, so accept any translation.
+        let notice = h.state().toasts.texts().last().unwrap_or_default();
+        assert!(
+            crate::i18n::Lang::ALL.iter().any(|&language| {
+                crate::i18n::t_in(language, key).replace("{date}", "2026-10-31") == notice
+            }),
+            "{notice}"
+        );
+        assert_eq!(h.state().doc().unwrap().doc.workbook(), &before);
+    }
+}

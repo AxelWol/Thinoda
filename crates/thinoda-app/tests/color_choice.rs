@@ -2,7 +2,12 @@
 use egui::{Key, Modifiers, accesskit::Role, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use thinoda_app::app::{Cmd, FormatTab, Services, SidebarFamily, ThinodaApp};
-use thinoda_core::{CanvasObject, Color, ShapeKind, theme::Theme};
+use thinoda_canvas::ObjectSelection;
+use thinoda_core::{
+    CanvasObject, Card, CardKind, Color, Rect, ShapeKind, Vec2,
+    shape_style::{GradientDirection, ShapeGradient},
+    theme::Theme,
+};
 use thinoda_platform::settings::{Language, Settings};
 
 type App = Harness<'static, ThinodaApp>;
@@ -226,5 +231,123 @@ fn an_unfinished_background_color_stays_with_its_sheet() {
     assert_eq!(doc.doc.active_index(), 0);
     for sheet in &doc.doc.workbook().sheets {
         assert_eq!(sheet.theme.background, None, "{}", sheet.title);
+    }
+}
+
+/// Copied sheets repeat topic, object and relationship ids, and switching between them does
+/// not change the revision of the document.
+#[test]
+fn an_unfinished_color_stays_with_its_sheet_for_every_kind_of_target() {
+    for (what, well) in [
+        ("topic", "Fill · Custom color"),
+        ("card", "Fill"),
+        ("shape", "Fill"),
+        ("gradient", "Gradient color · Custom color"),
+        ("relationship", "Line Color · Custom color"),
+        ("symbol", "Symbol color"),
+    ] {
+        let mut h = harness(false);
+        let doc = h.state_mut().doc_mut().unwrap();
+        let root = doc.doc.sheet().root;
+        let mut topic = root;
+        let mut object = None;
+        let mut relationship = None;
+        doc.doc
+            .edit_sheet("Fixture", |sheet| {
+                match what {
+                    "card" => {
+                        topic = sheet.add_floating("Card", Vec2::new(20.0, 205.0));
+                        let card = Card::new(CardKind::Sticky, Vec2::new(160.0, 120.0));
+                        sheet.set_topic_card(topic, Some(card)).unwrap();
+                    }
+                    "shape" | "gradient" => {
+                        let mut shape = CanvasObject::shape(
+                            ShapeKind::Rectangle,
+                            Rect::from_center_size(Vec2::new(20.0, 205.0), Vec2::new(200.0, 90.0)),
+                        );
+                        if what == "gradient" {
+                            shape.style.gradient = Some(ShapeGradient {
+                                color: Color::BLACK,
+                                direction: GradientDirection::default(),
+                            });
+                        }
+                        object = Some(sheet.add_canvas_object(shape).unwrap());
+                    }
+                    "relationship" => {
+                        let other = sheet.add_child(root, None, "Other");
+                        relationship = Some(sheet.add_relationship(root, other)?);
+                    }
+                    "symbol" => sheet.toggle_marker(&[root], "flag-red")?,
+                    _ => {}
+                }
+                Ok(())
+            })
+            .unwrap();
+        doc.doc.duplicate_sheet(0).unwrap();
+        doc.doc.set_active(0);
+        let select = |h: &mut App| {
+            let view = &mut h.state_mut().doc_mut().unwrap().view;
+            if let Some(id) = object {
+                view.select_board_object(id);
+            } else {
+                view.select_only(topic);
+                view.selected_object = relationship.map(ObjectSelection::Relationship);
+            }
+        };
+        select(&mut h);
+        h.state_mut().format_tab = FormatTab::Style;
+        if what == "symbol" {
+            h.state_mut().sidebar_family = SidebarFamily::Symbols;
+        }
+        h.run_steps(6);
+        let open = |h: &mut App| {
+            if h.query_by_role_and_label(Role::TextInput, "Hex code")
+                .is_some()
+            {
+                return;
+            }
+            // The insertion color of the symbols panel comes first.
+            for click in [false, true] {
+                let well = h
+                    .get_all_by_role_and_label(Role::ColorWell, well)
+                    .last()
+                    .unwrap();
+                if click {
+                    well.click()
+                } else {
+                    well.scroll_to_me()
+                }
+                h.run_steps(8);
+            }
+        };
+        open(&mut h);
+        h.get_by_role_and_label(Role::TextInput, "Hex code").focus();
+        h.run_steps(3);
+        h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        h.get_by_role_and_label(Role::TextInput, "Hex code")
+            .type_text(FREE);
+        h.run_steps(3);
+        let typed = |h: &App| {
+            h.get_by_role_and_label(Role::TextInput, "Hex code")
+                .value()
+                .unwrap()
+        };
+        assert_eq!(typed(&h), FREE, "{what}");
+        let before = h.state().doc().unwrap().doc.workbook().sheets.clone();
+        h.state_mut().switch_sheet(1);
+        select(&mut h);
+        h.run_steps(3);
+        open(&mut h);
+        assert_eq!(h.state().doc().unwrap().doc.active_index(), 1, "{what}");
+        assert_ne!(typed(&h), FREE, "{what}: moved to the other sheet");
+        h.get_by_role_and_label(Role::TextInput, "Hex code").focus();
+        h.run_steps(3);
+        h.key_press(Key::Enter);
+        h.run_steps(5);
+        assert_eq!(
+            h.state().doc().unwrap().doc.workbook().sheets,
+            before,
+            "{what}"
+        );
     }
 }

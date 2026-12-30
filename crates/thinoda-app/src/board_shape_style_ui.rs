@@ -46,7 +46,11 @@ impl ShapeStyleChange {
     }
 }
 
-fn shape_style_controls(ui: &mut Ui, style: &ObjectStyle) -> Option<ShapeStyleChange> {
+fn shape_style_controls(
+    ui: &mut Ui,
+    owner: egui::Id,
+    style: &ObjectStyle,
+) -> Option<ShapeStyleChange> {
     let mut change = None;
     ui.strong(t("Shape style"));
     let mut dashed = style.dash.is_some();
@@ -107,7 +111,9 @@ fn shape_style_controls(ui: &mut Ui, style: &ObjectStyle) -> Option<ShapeStyleCh
                 .response
         });
         if let Some(Some(color)) =
-            color_ui::picker(ui, "gradient", t("Gradient color"), Some(gradient.color)).row(ui)
+            color_ui::picker(ui, "gradient", t("Gradient color"), Some(gradient.color))
+                .owner(owner)
+                .row(ui)
         {
             change = Some(ShapeStyleChange::Gradient(Some(ShapeGradient {
                 color,
@@ -178,10 +184,11 @@ impl ThinodaApp {
                     .any(|member| sheet.is_board_member_locked(*member))
             });
         let enabled = !locked && !view.has_active_canvas_gesture();
+        let owner = color_ui::sheet_owner(&doc.doc, &ids);
         let change = ui
             .push_id(("board_shape_style", ids[0]), |ui| {
                 ui.separator();
-                ui.add_enabled_ui(enabled, |ui| shape_style_controls(ui, &style))
+                ui.add_enabled_ui(enabled, |ui| shape_style_controls(ui, owner, &style))
                     .inner
             })
             .inner;

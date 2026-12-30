@@ -112,6 +112,14 @@ struct Draft {
     recolored: bool,
 }
 
+/// A typed color code that is not confirmed yet.
+#[derive(Clone)]
+struct HexDraft {
+    owner: Id,
+    text: String,
+    frame: u64,
+}
+
 /// See the [module documentation](self).
 #[derive(Clone, Debug)]
 pub struct ColorPicker<'a> {
@@ -467,14 +475,16 @@ impl<'a> ColorPicker<'a> {
         typed.or(picked).and_then(|color| self.changed(color))
     }
 
-    /// Commits on Enter or when the field is left, and keeps an invalid entry visible.
+    /// Commits on Enter or when the field is left, and keeps an invalid entry visible. The
+    /// entry ends with the field: a closed dialog never leaves it to the next one.
     fn hex_field(&self, ui: &mut Ui) -> Option<Rgba> {
         let id = ui.make_persistent_id((self.key, "hex"));
         let shown = to_hex(self.start);
+        let frame = ui.ctx().cumulative_frame_nr();
         let draft = ui
-            .data(|data| data.get_temp::<(Id, String)>(id))
-            .filter(|(owner, _)| *owner == self.owner)
-            .map(|(_, text)| text);
+            .data(|data| data.get_temp::<HexDraft>(id))
+            .filter(|draft| draft.owner == self.owner && frame <= draft.frame.saturating_add(1))
+            .map(|draft| draft.text);
         let mut text = draft.unwrap_or_else(|| shown.clone());
         let response = ui
             .horizontal(|ui| {
@@ -498,14 +508,21 @@ impl<'a> ColorPicker<'a> {
             || !touch_activation_allowed(ui.ctx())
             || ui.input(|input| input.key_pressed(Key::Escape));
         if response.lost_focus() && !canceled && color.is_some() {
-            ui.data_mut(|data| data.remove::<(Id, String)>(id));
+            ui.data_mut(|data| data.remove::<HexDraft>(id));
             return color.filter(|_| text != shown);
         }
         ui.data_mut(|data| {
             if canceled || text == shown {
-                data.remove::<(Id, String)>(id);
+                data.remove::<HexDraft>(id);
             } else {
-                data.insert_temp(id, (self.owner, text));
+                data.insert_temp(
+                    id,
+                    HexDraft {
+                        owner: self.owner,
+                        text,
+                        frame,
+                    },
+                );
             }
         });
         None
@@ -717,6 +734,7 @@ mod tests {
         changes: Vec<ColorChoice>,
         owner: u32,
         opaque: bool,
+        hidden: bool,
     }
 
     impl State {
@@ -862,6 +880,38 @@ mod tests {
         h.get_by_label("Invalid color");
         h.state_mut().owner = 1;
         h.run_steps(3);
+        assert!(h.query_by_label("Invalid color").is_none());
+        assert!(h.state().changes.is_empty());
+    }
+
+    /// A canceled dialog and its successor can use the same key and owner.
+    #[test]
+    fn hex_draft_ends_with_the_panel_that_showed_it() {
+        let mut h = Harness::builder()
+            .with_size(vec2(420.0, 700.0))
+            .build_ui_state(
+                |ui, state: &mut State| {
+                    if !state.hidden {
+                        let choice = state.picker().panel(ui);
+                        state.apply(choice);
+                    }
+                },
+                State::default(),
+            );
+        h.run_steps(3);
+        if h.query_by_role_and_label(Role::TextInput, "Hex code")
+            .is_none()
+        {
+            h.get_by_label("Custom color").click();
+            h.run_steps(20);
+        }
+        type_hex(&mut h, "#nothex");
+        h.get_by_label("Invalid color");
+        h.state_mut().hidden = true;
+        h.run_steps(3);
+        h.state_mut().hidden = false;
+        h.run_steps(3);
+        h.get_by_role_and_label(Role::TextInput, "Hex code");
         assert!(h.query_by_label("Invalid color").is_none());
         assert!(h.state().changes.is_empty());
     }

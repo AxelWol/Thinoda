@@ -39,7 +39,7 @@ fn topic_paste_checks_destination_calendar_atomically_and_supports_undo() {
     let error = sheet
         .paste(sheet.root, std::slice::from_ref(&subtree))
         .unwrap_err();
-    assert!(error.to_string().contains("nonworking"));
+    assert!(error.to_string().contains("not a working day"));
     assert_eq!(sheet, before);
 
     sheet
@@ -77,7 +77,7 @@ fn floating_topic_paste_uses_destination_calendar_and_rejects_mismatches() {
     let before = sheet.clone();
     let error = paste_floating_subtrees(&mut sheet, std::slice::from_ref(&subtree), Vec2::ZERO)
         .unwrap_err();
-    assert!(error.contains("nonworking"));
+    assert!(error.contains("not a working day"));
     assert_eq!(sheet, before);
 
     sheet
@@ -133,7 +133,7 @@ fn topic_paste_honors_destination_calendar_exceptions() {
                 .paste(denied.root, std::slice::from_ref(&subtree))
                 .map_err(|error| error.to_string())
         };
-        assert!(rejected.unwrap_err().contains("nonworking"));
+        assert!(rejected.unwrap_err().contains("not a working day"));
         assert_eq!(denied, before);
     }
 }
@@ -172,7 +172,7 @@ fn mixed_board_copy_does_not_export_the_source_calendar() {
     let mut destination = Sheet::new("Destination", "Root");
     let before = destination.clone();
     let error = paste_board_selection(&mut destination, &payload, Vec2::ZERO).unwrap_err();
-    assert!(error.contains("nonworking"));
+    assert!(error.contains("not a working day"));
     assert_eq!(destination, before);
     destination
         .scheduling

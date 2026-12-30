@@ -2684,6 +2684,8 @@ impl ThinodaApp {
         let previous_viewport = self.current_viewport;
         self.current_viewport = viewport;
         self.activate_document_window(viewport);
+        // Before any handler below can close a dialog.
+        let canvas_was_blocked = self.canvas_blocked();
         if self.mode == CenterMode::Map
             && !self.task_table_visible()
             && self
@@ -3265,6 +3267,9 @@ impl ThinodaApp {
             }
         }
         self.finish_deferred_card_text_operations(&ctx);
+        if canvas_was_blocked && !self.canvas_blocked() {
+            self.redraw_after_modal(&ctx);
+        }
         self.mark_card_text_input_scope(&ctx, viewport);
         if card_text_input_needs_repaint(&ctx, viewport) {
             request_card_text_input_repaint(&ctx, viewport);
@@ -3374,6 +3379,29 @@ impl ThinodaApp {
 
     fn workspace_blocked(&self) -> bool {
         self.palette.open || self.any_modal_open()
+    }
+
+    /// Whether a dialog replaces the interactive canvas with a snapshot.
+    fn canvas_blocked(&self) -> bool {
+        self.workspace_blocked() || self.dialogs.settings || self.dialogs.about
+    }
+
+    /// Runs another pass right after a dialog closed. egui routes a press to the
+    /// widgets of the previous pass, so without it a click that arrives before
+    /// two more frames were drawn hits the closed dialog or no canvas at all.
+    fn redraw_after_modal(&mut self, ctx: &Context) {
+        ctx.request_discard("dialog closed");
+        // Only a pass of this frame gets no input of its own.
+        self.modal_closed_pass = ctx
+            .will_discard()
+            .then(|| (ctx.viewport_id(), ctx.cumulative_pass_nr()));
+    }
+
+    /// Whether egui still reports the modal layer of a dialog closed in the last pass.
+    fn modal_just_closed(&self, ctx: &Context) -> bool {
+        self.modal_closed_pass.is_some_and(|(viewport, pass)| {
+            viewport == ctx.viewport_id() && pass + 1 == ctx.cumulative_pass_nr()
+        })
     }
 
     pub(crate) fn any_modal_open(&self) -> bool {
@@ -3862,10 +3890,8 @@ impl ThinodaApp {
 
     fn map(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        if self.workspace_blocked()
-            || self.dialogs.settings
-            || self.dialogs.about
-            || ctx.memory(|m| m.top_modal_layer().is_some())
+        if self.canvas_blocked()
+            || (ctx.memory(|m| m.top_modal_layer().is_some()) && !self.modal_just_closed(&ctx))
         {
             if let Some(d) = self.docs.get_mut(self.active) {
                 d.suspend_ink(&ctx);
@@ -6209,7 +6235,7 @@ impl ThinodaApp {
         let Some(id) = doc.view.primary() else { return };
         let resolved = thinoda_core::theme::resolve_style(doc.doc.sheet(), id, doc.view.dark);
         let ids = doc.view.selection.clone();
-        let owner = egui::Id::unique((doc.doc.instance_id(), doc.doc.state_id(), &ids));
+        let owner = color_ui::sheet_owner(&doc.doc, &ids);
         let mut shape = resolved.shape;
         egui::ComboBox::from_id_salt("context-topic-shape")
             .selected_text(t(shape.label()))
@@ -8822,12 +8848,8 @@ impl ThinodaApp {
         let border_enabled = targets.supports_color(sheet, StyleColor::Border);
         let text_enabled = targets.supports_color(sheet, StyleColor::Text);
         let single = targets.topics.len() + targets.shapes.len() == 1;
-        let owner = egui::Id::unique((
-            &doc.key,
-            doc.doc.state_id(),
-            &doc.view.selection,
-            &doc.view.board_selection,
-        ));
+        let owner =
+            color_ui::sheet_owner(&doc.doc, (&doc.view.selection, &doc.view.board_selection));
         if targets.locked {
             widgets::caption(ui, t("Locked"));
         }
@@ -8923,7 +8945,7 @@ impl ThinodaApp {
                 d.doc.state_id(),
             ))
         });
-        let color_owner = egui::Id::unique((&d.key, d.doc.state_id(), &sel));
+        let color_owner = color_ui::sheet_owner(&d.doc, &sel);
         let can_set_branch_side = sel.iter().all(|id| sheet.parent(*id) == Some(sheet.root))
             && matches!(
                 sheet.structure,
@@ -9568,7 +9590,7 @@ impl ThinodaApp {
                     }
                 }
                 Err(error) => {
-                    ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+                    ui.colored_label(ui.visuals().error_fg_color, i18n::model_error(error));
                 }
             }
         }
@@ -9647,7 +9669,7 @@ impl ThinodaApp {
             });
         }
         let color = color_ui::picker(ui, "relationship", t("Line Color"), rel.color)
-            .owner((&d.key, d.doc.state_id(), id))
+            .owner(color_ui::sheet_owner(&d.doc, id))
             .auto("Auto", rel.color.is_none())
             .row(ui);
         let layout = d.view.layout_for(&d.doc);
@@ -9929,7 +9951,7 @@ impl ThinodaApp {
             let background = Theme::for_settings(&ts).background(&ts, d.view.dark);
             if let Some(color) =
                 color_ui::picker(ui, "map-background", t("Background"), ts.background)
-                    .owner((&d.key, d.doc.active_index(), d.doc.state_id()))
+                    .owner(color_ui::sheet_owner(&d.doc, ()))
                     .start(background)
                     .auto("Auto", ts.background.is_none())
                     .row(ui)

@@ -1,4 +1,4 @@
-_Last updated: 2026-12-18 11:05:39 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
+_Last updated: 2026-12-30 03:05:08 UTC (non-binding repository metadata)._ <!-- docs-stamp -->
 
 # Changelog
 
@@ -38,6 +38,39 @@ while the version is `0.x`, breaking changes bump the minor version). See
   notes/changelog and download links (no automatic native installation).
 - Dismissible update notices in all ten languages and light/dark mode,
   bounded networking/backoff, lifecycle tests and updated privacy documentation.
+
+## [1.2.0](https://github.com/AxelWol/Thinoda/compare/v1.1.0...v1.2.0) (2026-12-30)
+
+
+### Features
+
+* release unified controls, sheet templates and phone layouts ([25449d5](https://github.com/AxelWol/Thinoda/commit/25449d56b3f30c3e39499988cc7bd655f457c913))
+* **ui:** sheet templates, phone and tablet layout, drawing without a dialog ([718ba6b](https://github.com/AxelWol/Thinoda/commit/718ba6bc802a802a8cc3c953032633887700860c))
+* **ui:** unify controls and colors, add sheet templates and phone layouts ([91ad85f](https://github.com/AxelWol/Thinoda/commit/91ad85f69a2953a732c0e6732977416fcfa0ecda))
+* **ui:** unify header, status bar and color controls ([5c0539d](https://github.com/AxelWol/Thinoda/commit/5c0539da84a25f567eb5d58960de99b3c92676aa))
+
+
+### Bug Fixes
+
+* **app:** keep clicks and taps that follow a closed dialog ([c6faff2](https://github.com/AxelWol/Thinoda/commit/c6faff2ac5c387bb6d516e0a0254c68af59b2ca8))
+* **app:** keep clicks that follow a canceled sheet rename ([4396acb](https://github.com/AxelWol/Thinoda/commit/4396acba0089d4a61b343bd2152c7e1adfaca660))
+* **core:** count every workbook edit as a possible sheet reorder ([d4ef949](https://github.com/AxelWol/Thinoda/commit/d4ef94987088285c791bb6d0e03854670ad1175a))
+* **gantt:** show readable notices for non-working dates ([e845065](https://github.com/AxelWol/Thinoda/commit/e8450658b85ceae4a91357303377d47a67f4d3d7))
+* **gantt:** show readable notices for non-working dates ([c94577c](https://github.com/AxelWol/Thinoda/commit/c94577c508020ede59ae872ca6e8b1d3e8c4c0a5))
+* **ui:** end color drafts with their field and guard strokes by sheet order ([252c22f](https://github.com/AxelWol/Thinoda/commit/252c22fe532fe7a1f92f4992e5f808b444984d6e))
+* **ui:** keep dialog and panel content clear of dividers and scroll bars ([39604bb](https://github.com/AxelWol/Thinoda/commit/39604bb83fd0a7699836d146cb8697d9522d4cdf))
+* **ui:** keep New Tab inside narrow and zoomed ribbon windows ([b1fe579](https://github.com/AxelWol/Thinoda/commit/b1fe579b5473c22dd3e0c726452d52ca5e2a112b))
+* **ui:** keep sheet templates and color edits with their target ([a65db0b](https://github.com/AxelWol/Thinoda/commit/a65db0bd5c769c30fc3adde6f12f59818ffd77cb))
+* **ui:** keep the selection and the outline visible on phones ([36bd4e9](https://github.com/AxelWol/Thinoda/commit/36bd4e91a499e1cd947e69c8c70fc6140cc42475))
+* **ui:** keep unfinished colors with their sheet and document ([19feda8](https://github.com/AxelWol/Thinoda/commit/19feda8b720afa24fcd25a53f6eae03951542279))
+* **ui:** never lose a long pen stroke that cannot be simplified ([66013fc](https://github.com/AxelWol/Thinoda/commit/66013fc17f5aa1dcdda5ad175d5f17bdcbcad5bf))
+* **ui:** repair moved oval shapes and the tree table margin ([1dd2258](https://github.com/AxelWol/Thinoda/commit/1dd22585efac1ca3fbad4da1d6276101a51ab48c))
+
+
+### Documentation
+
+* link the five-minute video tour in the README ([e458e96](https://github.com/AxelWol/Thinoda/commit/e458e96156054bdd400c9e525938be1423737732))
+* mention the English subtitles of the video tour ([0c5aa59](https://github.com/AxelWol/Thinoda/commit/0c5aa59546e5e9ee3d2ee52112947cb19108d3e5))
 
 ## [1.1.0](https://github.com/AxelWol/Thinoda/compare/v1.0.0...v1.1.0) (2026-12-18)
 

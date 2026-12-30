@@ -385,6 +385,7 @@ struct DocumentStamp {
     sheet: usize,
     document: u64,
     identity: usize,
+    order: u64,
 }
 
 impl DocumentStamp {
@@ -394,6 +395,7 @@ impl DocumentStamp {
             sheet: document.active_index(),
             document: document.instance_id(),
             identity: std::ptr::from_ref(document.sheet()) as usize,
+            order: document.sheet_order_id(),
         }
     }
 
@@ -968,6 +970,7 @@ impl InkController {
         // not end up on another sheet.
         if gesture.stamp.document != document.instance_id()
             || gesture.stamp.sheet != document.active_index()
+            || gesture.stamp.order != document.sheet_order_id()
         {
             return Err(InkControllerError::StaleDocument { sample: None });
         }
@@ -979,19 +982,19 @@ impl InkController {
             gesture.settings.finish = StrokeFinishOptions::default();
             result = finish_gesture(&gesture, document, scene);
         }
-        // A very long stroke needs a coarser simplification than the chosen one.
-        for _ in 0..8 {
-            if !matches!(
-                result,
-                Err(InkControllerError::Ink(
-                    InkInputError::TooManyPoints { .. }
-                        | InkInputError::SimplificationTooComplex { .. }
-                ))
-            ) {
-                break;
-            }
-            gesture.settings.finish.tolerance = gesture.settings.finish.tolerance.max(0.25) * 2.0;
-            result = finish_gesture(&gesture, document, scene);
+        // Too long or too irregular for the chosen simplification.
+        if matches!(
+            result,
+            Err(InkControllerError::Ink(
+                InkInputError::TooManyPoints { .. }
+                    | InkInputError::SimplificationTooComplex { .. }
+            ))
+        ) && let GestureBuffer::Draw(input) = &gesture.buffer
+        {
+            result = input
+                .finish_evenly(gesture.settings.finish.smooth)
+                .map_err(InkControllerError::Ink)
+                .and_then(|stroke| add_stroke(stroke, &gesture.settings, document));
         }
         result.map(Some)
     }
@@ -1754,6 +1757,20 @@ fn valid_path_sample(sample: InkSample) -> bool {
             .is_none_or(|pressure| pressure.is_finite() && (0.0..=1.0).contains(&pressure))
 }
 
+fn add_stroke(
+    stroke: thinoda_core::InkStroke,
+    settings: &InkSettings,
+    document: &mut Document,
+) -> Result<InkOutcome, InkControllerError> {
+    let mut object = CanvasObject::ink(stroke);
+    object.band = settings.band;
+    object.style.opacity = settings.opacity;
+    document
+        .add_canvas_object(object)
+        .map(InkOutcome::Drawn)
+        .map_err(InkControllerError::Edit)
+}
+
 fn finish_gesture(
     gesture: &Gesture,
     document: &mut Document,
@@ -1764,13 +1781,7 @@ fn finish_gesture(
             let stroke = input
                 .finish(gesture.settings.finish)
                 .map_err(InkControllerError::Ink)?;
-            let mut object = CanvasObject::ink(stroke);
-            object.band = gesture.settings.band;
-            object.style.opacity = gesture.settings.opacity;
-            document
-                .add_canvas_object(object)
-                .map(InkOutcome::Drawn)
-                .map_err(InkControllerError::Edit)
+            add_stroke(stroke, &gesture.settings, document)
         }
         GestureBuffer::Path(samples) => {
             let path: Vec<_> = samples.iter().map(|sample| sample.position).collect();
@@ -4262,6 +4273,54 @@ mod tests {
     }
 
     #[test]
+    fn settling_never_applies_a_stroke_to_a_sheet_that_took_the_index() {
+        type Change = fn(&mut Document);
+        let changes: [Change; 4] = [
+            |document| document.remove_sheet(0).unwrap(),
+            |document| {
+                document.move_sheet(0, 1).unwrap();
+                document.set_active(0);
+            },
+            |document| {
+                document
+                    .edit_book("Swap", |book| {
+                        book.sheets.swap(0, 1);
+                        Ok(())
+                    })
+                    .unwrap();
+            },
+            |document| assert!(document.undo()),
+        ];
+        for change in changes {
+            let mut document = Document::default();
+            document
+                .add_sheet(thinoda_core::Sheet::new("Other", "Other"))
+                .unwrap();
+            document.set_active(0);
+            let scene = scene(&document);
+            let mut controller = InkController::default();
+            let p = pos2(100.0, 100.0);
+            frame(
+                &mut controller,
+                &mut document,
+                &scene,
+                Some(InkMode::Pen),
+                InkSettings::default(),
+                xf(),
+                &[button(p, true), Event::PointerMoved(p + vec2(30.0, 0.0))],
+            );
+            assert!(controller.interrupt());
+            change(&mut document);
+            assert_eq!(document.active_index(), 0);
+            assert!(matches!(
+                controller.settle(&mut document, &scene),
+                Err(InkControllerError::StaleDocument { .. })
+            ));
+            assert!(document.sheet().canvas.objects.is_empty());
+        }
+    }
+
+    #[test]
     fn settling_repairs_finish_options_and_long_strokes() {
         // More samples than a stroke can store, unless it is simplified.
         let points: Vec<_> = (0..24_000)
@@ -4299,6 +4358,39 @@ mod tests {
             ));
             assert_eq!(document.sheet().canvas.objects.len(), 1);
         }
+    }
+
+    #[test]
+    fn settling_keeps_a_long_stroke_with_restless_pressure() {
+        let mut document = Document::default();
+        let scene = scene(&document);
+        let mut controller = InkController::default();
+        frame(
+            &mut controller,
+            &mut document,
+            &scene,
+            Some(InkMode::Pen),
+            InkSettings::default(),
+            xf(),
+            &[button(pos2(100.0, 100.0), true)],
+        );
+        let mut input = InkInput::new(InkTool::Pen, Color::BLACK, 2.0).unwrap();
+        for index in 0..=thinoda_core::board::MAX_STROKE_POINTS {
+            let position = Vec2::new(index as f32, 0.0);
+            input
+                .push(InkSample::new(position, Some((index % 2) as f32)))
+                .unwrap();
+        }
+        controller.gesture.as_mut().unwrap().buffer = GestureBuffer::Draw(input);
+        assert!(controller.interrupt());
+        let settled = controller.settle(&mut document, &scene);
+        assert!(
+            matches!(settled, Ok(Some(InkOutcome::Drawn(_)))),
+            "{settled:?}"
+        );
+        assert_eq!(document.sheet().canvas.objects.len(), 1);
+        assert!(document.undo());
+        assert!(document.sheet().canvas.objects.is_empty());
     }
 
     #[test]

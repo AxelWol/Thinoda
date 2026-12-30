@@ -192,6 +192,7 @@ fn choice<T: Copy + PartialEq>(
 fn color_option(
     ui: &mut Ui,
     label: &'static str,
+    owner: LabelControlOwner,
     current: Option<Color>,
     fallback: Color,
 ) -> Option<Option<Color>> {
@@ -205,6 +206,7 @@ fn color_option(
             if let Some(color) = current
                 && let (_, Some(Some(picked))) =
                     color_ui::picker(ui, "label", t(label), Some(color))
+                        .owner((owner.identity, owner.revision))
                         .opaque()
                         .well(ui)
             {
@@ -386,12 +388,17 @@ fn label_advanced_controls(
     if ui.checkbox(&mut vertical, t("Vertical text")).changed() {
         change = Some(LabelStyleChange::Vertical(vertical));
     }
-    if let Some(color) = color_option(ui, "Label background", style.background, DEFAULT_BACKGROUND)
-    {
+    if let Some(color) = color_option(
+        ui,
+        "Label background",
+        owner,
+        style.background,
+        DEFAULT_BACKGROUND,
+    ) {
         change = Some(LabelStyleChange::Background(color));
     }
     ui.push_id("label_border", |ui| {
-        if let Some(color) = color_option(ui, "Label border", style.border, DEFAULT_BORDER) {
+        if let Some(color) = color_option(ui, "Label border", owner, style.border, DEFAULT_BORDER) {
             change = Some(LabelStyleChange::Border(color));
         }
     });

@@ -408,6 +408,8 @@ pub struct ThinodaApp {
     pub(crate) pitch: crate::pitch::PitchState,
     pub(crate) fim: crate::fim::FimState,
     pub(crate) label_editor: Option<crate::labels::LabelEditor>,
+    /// Pass in which the last open dialog closed; see `redraw_after_modal`.
+    pub(crate) modal_closed_pass: Option<(egui::ViewportId, u64)>,
     pub(crate) image_request: Option<crate::images::ImageRequest>,
     pub(crate) attachment_request: Option<crate::images::ImageRequest>,
     pub(crate) fonts: thinoda_ui::fonts::SystemFonts,
@@ -542,6 +544,7 @@ impl ThinodaApp {
             pitch: Default::default(),
             fim,
             label_editor: None,
+            modal_closed_pass: None,
             image_request: None,
             attachment_request: None,
             fonts: Default::default(),

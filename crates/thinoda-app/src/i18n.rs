@@ -5,6 +5,7 @@
 //! is checked against the English keys in tests.
 
 use std::{
+    borrow::Cow,
     collections::HashMap,
     sync::{
         OnceLock,
@@ -238,12 +239,35 @@ pub(crate) fn import_warning_label(warning: thinoda_io::ImportWarning) -> &'stat
     }
 }
 
-pub(crate) fn localize_model_error(error: &str) -> &str {
+/// [`localize_model_error`] for `map_err` on any displayable model error.
+pub(crate) fn model_error(error: impl std::fmt::Display) -> String {
+    localize_model_error(&error.to_string()).into_owned()
+}
+
+pub(crate) fn localize_model_error(error: &str) -> Cow<'_, str> {
     localize_model_error_in(lang(), error)
 }
 
-fn localize_model_error_in(language: Lang, error: &str) -> &str {
-    match error {
+/// Schedule errors that name a rejected date, optionally behind a context prefix
+/// such as `sheet 0: `.
+fn localize_dated_error_in(language: Lang, error: &str) -> Option<String> {
+    use thinoda_core::schedule::{FINISH_NOT_WORKING_DAY_ERROR, START_NOT_WORKING_DAY_ERROR};
+
+    [START_NOT_WORKING_DAY_ERROR, FINISH_NOT_WORKING_DAY_ERROR]
+        .into_iter()
+        .find_map(|key| {
+            let (before, after) = key.split_once("{date}")?;
+            let (_, date) = error.strip_suffix(after)?.rsplit_once(before)?;
+            let date = date.parse::<thinoda_core::LocalDate>().ok()?;
+            Some(t_in(language, key).replace("{date}", &date.to_string()))
+        })
+}
+
+fn localize_model_error_in(language: Lang, error: &str) -> Cow<'_, str> {
+    if let Some(message) = localize_dated_error_in(language, error) {
+        return message.into();
+    }
+    let message = match error {
         _ if error.ends_with(thinoda_core::sankey::ROTATED_ENDPOINT_ERROR) => {
             t_in(language, thinoda_core::sankey::ROTATED_ENDPOINT_ERROR)
         }
@@ -304,7 +328,8 @@ fn localize_model_error_in(language: Lang, error: &str) -> &str {
             )
         }
         _ => error,
-    }
+    };
+    message.into()
 }
 
 /// Whether a dynamic label key has German and all additional-locale entries.
@@ -4545,6 +4570,14 @@ const DE: &[(&str, &str)] = &[
     ),
     ("Non-working day", "Arbeitsfreier Tag"),
     (
+        "This task can't start on {date} because it is not a working day.",
+        "Diese Aufgabe kann nicht am {date} beginnen, da dies kein Arbeitstag ist.",
+    ),
+    (
+        "This task can't finish on {date} because it is not a working day.",
+        "Diese Aufgabe kann nicht am {date} enden, da dies kein Arbeitstag ist.",
+    ),
+    (
         "Dates use YYYY-MM-DD. Duration counts inclusive working days.",
         "Datumsformat: JJJJ-MM-TT. Die Dauer zählt Arbeitstage einschließlich Start- und Endtag.",
     ),
@@ -5897,6 +5930,40 @@ mod tests {
                 assert_eq!(localized, t_in(language, message));
                 if language != Lang::En {
                     assert_ne!(localized, message, "{language:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn nonworking_day_errors_are_localized_in_every_language() {
+        use thinoda_core::{
+            ScheduleError,
+            schedule::{FINISH_NOT_WORKING_DAY_ERROR, START_NOT_WORKING_DAY_ERROR},
+        };
+
+        let date = "2027-02-13".parse().unwrap();
+        for language in Lang::ALL {
+            for (error, key) in [
+                (
+                    ScheduleError::StartIsNotWorkingDay(date),
+                    START_NOT_WORKING_DAY_ERROR,
+                ),
+                (
+                    ScheduleError::FinishIsNotWorkingDay(date),
+                    FINISH_NOT_WORKING_DAY_ERROR,
+                ),
+            ] {
+                let template = t_in(language, key);
+                if language != Lang::En {
+                    assert_ne!(template, key, "{language:?}");
+                }
+                assert_eq!(template.matches("{date}").count(), 1, "{language:?}");
+                let expected = template.replace("{date}", "2027-02-13");
+                for error in [error.to_string(), format!("sheet 0: {error}")] {
+                    let localized = localize_model_error_in(language, &error);
+                    assert_eq!(localized, expected, "{language:?}");
+                    assert!(!localized.contains("LocalDate") && !localized.contains('{'));
                 }
             }
         }

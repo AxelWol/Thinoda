@@ -4048,7 +4048,7 @@ impl ThinodaApp {
             id,
         );
         let gesture_active = doc.view.has_active_canvas_gesture();
-        let color_owner = egui::Id::unique(("board-object", doc.doc.instance_id(), id));
+        let color_owner = color_ui::sheet_owner(&doc.doc, id);
         let mut edited = original.clone();
         let mut clear_waypoints = false;
         let mut open_link = None;
@@ -4266,7 +4266,7 @@ impl ThinodaApp {
                         widgets::caption(ui, t("This route uses only the first waypoint as its routing hint; later waypoints are kept but ignored."));
                     }
                     line_jump_fields(ui, id, connector.route, &mut connector.line_jumps);
-                    edge_shape_fields(ui, id, connector.line_jumps.is_some(), &mut connector.edge_shape);
+                    edge_shape_fields(ui, id, color_owner, connector.line_jumps.is_some(), &mut connector.edge_shape);
                     clear_waypoints = ui
                         .push_id(("clear-connector-waypoints", inspector_owner), |ui| {
                             ui.add_enabled(
@@ -4603,13 +4603,14 @@ impl ThinodaApp {
                     .iter()
                     .any(|member| sheet.is_board_member_locked(*member))
             });
+        let color_owner = color_ui::sheet_owner(&doc.doc, id);
         let mut edited = card;
         widgets::section(ui, t("Card"), true, |ui| {
             if locked {
                 widgets::caption(ui, t("Locked"));
             }
             ui.add_enabled_ui(!locked, |ui| {
-                if fill { optional_color(ui, egui::Id::unique(id), "Fill", &mut edited.color, Color::WHITE); }
+                if fill { optional_color(ui, color_owner, "Fill", &mut edited.color, Color::WHITE); }
                 for (label, value) in [
                     ("Width", &mut edited.size.x),
                     ("Height", &mut edited.size.y),
@@ -6040,6 +6041,7 @@ fn edge_shape_width_field(ui: &mut Ui, label: &'static str, value: &mut Option<f
 fn edge_shape_fields(
     ui: &mut Ui,
     id: CanvasObjectId,
+    color_owner: egui::Id,
     line_jumps: bool,
     shape: &mut Option<EdgeShape>,
 ) {
@@ -6081,7 +6083,7 @@ fn edge_shape_fields(
     if shape.kind.has_fill() {
         optional_color(
             ui,
-            ui.scope_id(),
+            color_owner,
             "Line shape fill",
             &mut shape.fill,
             Color::WHITE,

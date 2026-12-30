@@ -118,7 +118,7 @@ impl GanttState {
         let schedule = match schedule {
             Ok(schedule) => schedule,
             Err(error) => {
-                ui.colored_label(palette.danger, error.to_string());
+                ui.colored_label(palette.danger, crate::i18n::model_error(error));
                 return Ok(None);
             }
         };
@@ -716,7 +716,7 @@ impl ThinodaApp {
                     .set_task(topic, Some(task))
                     .map_err(|error| thinoda_core::EditError::Invalid(error.to_string()))
             })
-            .map_err(|error| error.to_string())
+            .map_err(crate::i18n::model_error)
     }
 }
 
@@ -740,7 +740,7 @@ fn drag_task(
         edited.duration_days = Some(
             calendar
                 .working_duration(start, finish)
-                .map_err(|error| error.to_string())?,
+                .map_err(crate::i18n::model_error)?,
         );
     } else {
         edited.start_date = Some(
